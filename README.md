@@ -1,2 +1,8 @@
-# contract-management-app
-Contract Management App — Onramp Cohort 6, Group 5
+# Contract Management App
+
+Onramp Cohort 6 — Group 5
+
+## Team
+- Adham Batlouni
+- Dima Kammoun
+- Hasan Farhat
