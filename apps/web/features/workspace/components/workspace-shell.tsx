@@ -207,8 +207,9 @@ export function WorkspaceShell({
                   type="button"
                   key={o.id}
                   onClick={() => {
-                    onSwitchOrganization(o)
                     setOrgMenu(false)
+                    organizationToggleRef.current?.focus()
+                    onSwitchOrganization(o)
                   }}
                 >
                   {o.name}
@@ -303,8 +304,9 @@ export function WorkspaceShell({
                 size="sm"
                 type="button"
                 onClick={() => {
-                  onProfileSettings()
                   setProfileMenu(false)
+                  profileToggleRef.current?.focus()
+                  onProfileSettings()
                 }}
               >
                 Profile settings
