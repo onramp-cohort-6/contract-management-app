@@ -175,9 +175,15 @@ export function ContractComparison({
                     {comparison.map(({ source, ...row }) => (
                       <TableRow key={row.topic}>
                         <TableCell>{row.topic}</TableCell>
-                        <TableCell>{row.standard}</TableCell>
                         <TableCell>
-                          {row.current}
+                          <div className="whitespace-pre-wrap">
+                            {row.standard}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="whitespace-pre-wrap">
+                            {row.current}
+                          </div>
                           {source && (
                             <div>
                               <Button
