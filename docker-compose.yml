@@ -1,0 +1,70 @@
+name: pactly
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_USER: pactly
+      POSTGRES_PASSWORD: pactly_dev
+      POSTGRES_DB: pactly
+    ports:
+      - '127.0.0.1:15433:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./infra/postgres/01-vector.sql:/docker-entrypoint-initdb.d/01-vector.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U pactly -d pactly']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    command:
+      [
+        'redis-server',
+        '--appendonly',
+        'yes',
+        '--maxmemory-policy',
+        'noeviction',
+      ]
+    ports:
+      - '127.0.0.1:6380:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - '127.0.0.1:8025:8025'
+      - '127.0.0.1:1025:1025'
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    ports:
+      - '127.0.0.1:${RUSTFS_HOST_PORT:-19000}:9000'
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:?Run node scripts/setup-env.mjs to create RustFS credentials}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:?Run node scripts/setup-env.mjs to create RustFS credentials}
+      RUSTFS_REGION: ${S3_REGION:-us-east-1}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_CONSOLE_ENABLE: 'false'
+    volumes:
+      - rustfs_data:/data
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'curl',
+          '--fail',
+          '--silent',
+          'http://127.0.0.1:9000/health/ready',
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  postgres_data:
+  redis_data:
+  rustfs_data:
