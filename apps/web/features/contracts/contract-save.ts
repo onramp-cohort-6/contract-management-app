@@ -1,10 +1,25 @@
 import type { DemoSession } from '@/features/workspace/demo-session'
 import type { Contract } from '@/lib/demo-models'
+import type { Suggestion } from './mock-analysis'
 import { changeContractStatus } from './contract-status'
 
 type DocumentRevision = Pick<Contract, 'documentKey' | 'documentVersion'>
 
 export type ContractDraft = Contract & { originalDocument?: DocumentRevision }
+export type ContractDetailPatch = Partial<
+  Pick<Contract, Suggestion['key'] | 'summaryGenerated'>
+>
+
+export function activeWorkspaceContract(session: DemoSession, id: string) {
+  if (
+    !session.authenticated ||
+    !session.accessibleOrgIds.includes(session.orgId)
+  )
+    return
+  return session.organizations
+    .find((org) => org.id === session.orgId)
+    ?.contracts.find((contract) => contract.id === id)
+}
 
 export function matchesDocument(
   current: DocumentRevision,
@@ -120,6 +135,36 @@ export function removeContract(
             contracts: item.contracts.filter(({ id }) => id !== current.id),
           }
         : item,
+    ),
+  }
+}
+
+export function updateContractDetails(
+  session: DemoSession,
+  orgId: string,
+  original: Contract,
+  update: (current: Contract) => Contract,
+): DemoSession {
+  assertDemoContractAccess(session, orgId, 'edit')
+  const current = activeWorkspaceContract(session, original.id)
+  if (!current || !matchesDocument(current, original)) {
+    throw new Error(
+      'This contract has changed. Reopen it before making changes.',
+    )
+  }
+
+  const next = update(current)
+  return {
+    ...session,
+    organizations: session.organizations.map((org) =>
+      org.id === orgId
+        ? {
+            ...org,
+            contracts: org.contracts.map((record) =>
+              record.id === next.id ? next : record,
+            ),
+          }
+        : org,
     ),
   }
 }
