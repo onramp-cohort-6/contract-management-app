@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import {
+  findDemoMemberships,
   initialDemoSession,
   type DemoSession,
 } from '@/features/workspace/demo-session'
@@ -17,14 +18,19 @@ export function WorkspaceSignIn() {
   function signIn(
     identity: Pick<
       DemoSession,
-      'orgId' | 'accessibleOrgIds' | 'profileName' | 'profileEmail' | 'role'
+      'orgId' | 'profileName' | 'profileEmail' | 'role'
     >,
     organizations = session.organizations,
+    accessibleOrgIds = findDemoMemberships(
+      organizations,
+      identity.profileEmail,
+    ).map(({ org }) => org.id),
   ) {
     updateSession((current) => ({
       ...current,
       ...identity,
       organizations,
+      accessibleOrgIds,
       authenticated: true,
     }))
     router.push('/dashboard')
@@ -34,23 +40,21 @@ export function WorkspaceSignIn() {
     <AuthScreen
       organizations={session.organizations}
       onLogin={(email) => {
-        const accounts = session.organizations.flatMap((org) => {
-          const member = org.members.find(
-            (item) => item.email.toLowerCase() === email.trim().toLowerCase(),
-          )
-          return member ? [{ org, member }] : []
-        })
+        const accounts = findDemoMemberships(session.organizations, email)
         const account = accounts[0]
         const defaults = initialDemoSession
-        signIn({
-          orgId: account?.org.id ?? defaults.orgId,
-          accessibleOrgIds: account
+        signIn(
+          {
+            orgId: account?.org.id ?? defaults.orgId,
+            profileName: account?.member.name ?? defaults.profileName,
+            profileEmail: account?.member.email ?? defaults.profileEmail,
+            role: account?.member.role ?? defaults.role,
+          },
+          session.organizations,
+          account
             ? accounts.map(({ org }) => org.id)
             : defaults.accessibleOrgIds,
-          profileName: account?.member.name ?? defaults.profileName,
-          profileEmail: account?.member.email ?? defaults.profileEmail,
-          role: account?.member.role ?? defaults.role,
-        })
+        )
       }}
       onRegister={(name, organizationName, email) => {
         const id = `o${Date.now()}`
@@ -58,7 +62,6 @@ export function WorkspaceSignIn() {
         signIn(
           {
             orgId: id,
-            accessibleOrgIds: [id],
             profileName: name,
             profileEmail: email,
             role,
@@ -118,7 +121,6 @@ export function WorkspaceSignIn() {
         signIn(
           {
             orgId,
-            accessibleOrgIds: [orgId],
             profileName: name,
             profileEmail: invitation.email,
             role: invitation.role,
