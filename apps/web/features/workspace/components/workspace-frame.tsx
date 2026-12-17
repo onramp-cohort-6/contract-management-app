@@ -2,6 +2,8 @@
 
 import { useParams, usePathname, useRouter } from 'next/navigation'
 import type { ReactNode } from 'react'
+import { LoadingHeading, LoadingLayout } from '@/components/loading-layout'
+import { Skeleton } from '@/components/ui/skeleton'
 import { WorkspaceSignIn } from '@/features/auth/components/workspace-sign-in'
 import { useNotification, useWorkspace } from '../workspace-provider'
 import { WorkspaceShell } from './workspace-shell'
@@ -22,14 +24,20 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const notify = useNotification()
   const { ready, session, organization, updateSession, setRole } =
     useWorkspace()
-  const {
-    authenticated,
-    profileEmail,
-    profileName,
-    role,
-    accessibleOrgIds,
-    organizations,
-  } = session
+  if (!ready) {
+    return (
+      <main className="mx-auto min-h-dvh max-w-[1560px] px-[clamp(18px,3vw,40px)] pt-8">
+        <LoadingLayout label="Restoring workspace">
+          <LoadingHeading />
+          <Skeleton className="h-48 w-full" />
+        </LoadingLayout>
+      </main>
+    )
+  }
+  if (!session.authenticated) return <WorkspaceSignIn />
+
+  const { profileEmail, profileName, role, accessibleOrgIds, organizations } =
+    session
   const section =
     Object.entries(pages).find(
       ([segment]) => pathname.split('/')[1] === segment,
@@ -38,8 +46,6 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     section === 'Contracts'
       ? organization.contracts.find((item) => item.id === id)
       : undefined
-
-  if (ready && !authenticated) return <WorkspaceSignIn />
 
   return (
     <div className="min-h-dvh">
@@ -54,7 +60,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         profileEmail={profileEmail}
         role={role}
         onSwitchOrganization={(next) => {
-          if (!ready || !accessibleOrgIds.includes(next.id)) return
+          if (!accessibleOrgIds.includes(next.id)) return
           updateSession((current) => ({
             ...current,
             orgId: next.id,
@@ -68,12 +74,10 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
           router.push('/dashboard')
         }}
         onSignOut={() => {
-          if (ready)
-            updateSession((current) => ({ ...current, authenticated: false }))
+          updateSession((current) => ({ ...current, authenticated: false }))
         }}
         onProfileSettings={() => router.push('/settings?tab=personal')}
         onRoleChange={(next) => {
-          if (!ready) return
           setRole(next)
           notify(`Prototype role: ${next}`)
         }}
