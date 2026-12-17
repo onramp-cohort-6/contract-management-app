@@ -35,6 +35,7 @@ export function createStorage(env: StorageEnv) {
   })
 
   return {
+    // HEAD and creation establish bucket availability only.
     async initializeBucket(): Promise<void> {
       const abortSignal = AbortSignal.timeout(10000)
       try {

@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { readStorageEnv } from '../src/config/storage-env.js'
 import { storageKey } from '../src/storage/storage-service.js'
 
@@ -59,4 +64,43 @@ test('storage keys separate organizations and accept UUIDs only', () => {
   assert.notEqual(storageKey(first, object), storageKey(second, object))
   assert.throws(() => storageKey('organization/../other', object))
   assert.throws(() => storageKey(first, 'agreement.pdf'))
+})
+
+test('storage init reports bucket availability without claiming to verify its permissions', async () => {
+  const requests: string[] = []
+  const server = createServer((request, response) => {
+    requests.push(`${request.method} ${request.url}`)
+    response.writeHead(request.method === 'HEAD' ? 200 : 403).end()
+  }).listen(0, '127.0.0.1')
+
+  try {
+    await once(server, 'listening')
+    const address = server.address()
+    assert.ok(address && typeof address !== 'string')
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        fileURLToPath(new URL('../src/storage/cli.ts', import.meta.url)),
+        'init',
+      ],
+      {
+        env: {
+          ...process.env,
+          ...settings,
+          NODE_ENV: 'test',
+          S3_ENDPOINT: `http://127.0.0.1:${address.port}`,
+        },
+        timeout: 15_000,
+      },
+    )
+    assert.match(
+      stdout,
+      /Bucket privacy and object permissions were not verified/,
+    )
+    assert.deepEqual(requests, ['HEAD /pactly-documents/'])
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
 })
