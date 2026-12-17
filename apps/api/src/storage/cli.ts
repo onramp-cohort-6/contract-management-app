@@ -75,7 +75,9 @@ try {
     await smoke(storage, env)
     process.stdout.write('Storage smoke test passed\n')
   } else {
-    process.stdout.write('Storage bucket is ready\n')
+    process.stdout.write(
+      'Storage bucket exists. Bucket privacy and object permissions were not verified. Run pnpm storage:smoke for local verification.\n',
+    )
   }
 } catch {
   process.stderr.write(
