@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { useSearchParams } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { ConfirmationDialog } from '@/components/confirmation-dialog'
 import { useWorkspace } from '@/features/workspace/workspace-provider'
 import type { Contract } from '@/lib/demo-models'
@@ -14,6 +14,7 @@ import { ContractLibrarySkeleton } from './contract-library-skeleton'
 
 export function ContractLibrary() {
   const { ready, organization, canEdit, owner } = useWorkspace()
+  const router = useRouter()
   const query = readContractQuery(useSearchParams())
   const actions = useContractActions()
   const [dialog, setDialog] = useState<
@@ -36,6 +37,13 @@ export function ContractLibrary() {
 
   if (!ready) return <ContractLibrarySkeleton />
 
+  function open(id: string) {
+    const current = readContractQuery(
+      new URLSearchParams(window.location.search),
+    )
+    router.push(contractHref({ id, query: current }))
+  }
+
   return (
     <>
       <ContractsPage
@@ -51,6 +59,7 @@ export function ContractLibrary() {
         onEdit={(contract) => {
           if (canEdit) setDialog({ type: 'edit', contract })
         }}
+        onOpen={open}
         onDownload={actions.download}
         onDelete={(contract) => {
           if (owner) setDialog({ type: 'delete', contract })
@@ -65,6 +74,7 @@ export function ContractLibrary() {
           onSave={(contract) => {
             actions.save(contract)
             setDialog(null)
+            open(contract.id)
           }}
         />
       )}
