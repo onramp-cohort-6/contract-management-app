@@ -28,6 +28,7 @@ export function ExtractionReview({
   canEdit: boolean
   values: Record<string, string>
   onValue: (key: string, value: string) => void
+  // The accepted value reflects any edits. The source still cites the document.
   onAccept: (suggestion: Suggestion) => void
   onDismiss: (key: string) => void
   onSource: (source: Source) => void
@@ -179,7 +180,7 @@ export function ExtractionReview({
                         size="sm"
                         type="button"
                         aria-label={`Accept ${s.label}`}
-                        onClick={() => onAccept(s)}
+                        onClick={() => onAccept({ ...s, value })}
                         disabled={same || !value.trim() || Boolean(invalid)}
                       >
                         <Check size={14} /> {same ? 'No change' : 'Accept'}
