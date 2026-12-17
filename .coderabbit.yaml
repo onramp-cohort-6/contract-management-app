@@ -1,0 +1,16 @@
+language: en-US
+reviews:
+  profile: assertive
+  auto_review:
+    enabled: true
+  path_instructions:
+    - path: 'apps/api/**'
+      instructions: 'Check authentication, role and tenant validation, soft-deletion filtering, safe errors, request validation and queue context.'
+    - path: 'packages/database/**'
+      instructions: 'Check migration safety, constraints, tenant-aware relations and indexes. Preserve historical records.'
+    - path: 'apps/web/**'
+      instructions: 'Check accessible UI, data handling and loading/error states. Demo data is not authoritative.'
+    - path: 'packages/contracts/**'
+      instructions: 'Check wire schemas and consistent shared validation.'
+chat:
+  auto_reply: true
