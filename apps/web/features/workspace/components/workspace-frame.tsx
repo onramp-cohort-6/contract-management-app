@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { LoadingHeading, LoadingLayout } from '@/components/loading-layout'
 import { Skeleton } from '@/components/ui/skeleton'
 import { WorkspaceSignIn } from '@/features/auth/components/workspace-sign-in'
+import { activeWorkspaceContract } from '@/features/contracts/contract-save'
 import { useNotification, useWorkspace } from '../workspace-provider'
 import { WorkspaceShell } from './workspace-shell'
 
@@ -43,8 +44,8 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
       ([segment]) => pathname.split('/')[1] === segment,
     )?.[1] ?? 'Dashboard'
   const contract =
-    section === 'Contracts'
-      ? organization.contracts.find((item) => item.id === id)
+    section === 'Contracts' && id
+      ? activeWorkspaceContract(session, id)
       : undefined
 
   return (
@@ -76,7 +77,6 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         onSignOut={() => {
           updateSession((current) => ({ ...current, authenticated: false }))
         }}
-        onProfileSettings={() => router.push('/settings?tab=personal')}
         onRoleChange={(next) => {
           setRole(next)
           notify(`Prototype role: ${next}`)
