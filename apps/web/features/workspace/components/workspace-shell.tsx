@@ -1,0 +1,433 @@
+'use client'
+
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import Link from 'next/link'
+import { cn } from '@/lib/utils'
+import {
+  Bell,
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  HelpCircle,
+  LayoutDashboard,
+  Layers,
+  LogOut,
+  MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings,
+  Users,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { PactlySelect } from '@/components/pactly-select'
+import { roleSchema, type Organization, type Role } from '@/lib/demo-models'
+import type { WorkspacePage } from './workspace-frame'
+
+const navigation: {
+  name: WorkspacePage
+  icon: typeof FileText
+}[] = [
+  { name: 'Dashboard', icon: LayoutDashboard },
+  { name: 'Contracts', icon: FileText },
+  { name: 'Templates', icon: BookOpen },
+  { name: 'Members', icon: Users },
+  { name: 'Settings', icon: Settings },
+]
+
+export function WorkspaceShell({
+  children,
+  org,
+  workspaces,
+  page,
+  contract,
+  profileName,
+  profileEmail,
+  role,
+  onSwitchOrganization,
+  onSignOut,
+  onProfileSettings,
+  onRoleChange,
+  notify,
+}: {
+  children: ReactNode
+  org: Organization
+  workspaces: Organization[]
+  page: WorkspacePage
+  contract?: { id: string; title: string }
+  profileName: string
+  profileEmail: string
+  role: Role
+  onSwitchOrganization: (organization: Organization) => void
+  onSignOut: () => void
+  onProfileSettings: () => void
+  onRoleChange: (role: Role) => void
+  notify: (text: string) => void
+}) {
+  const [collapsed, setCollapsed] = useState(false)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [orgMenu, setOrgMenu] = useState(false)
+  const [profileMenu, setProfileMenu] = useState(false)
+  const drawerRef = useRef<HTMLElement>(null)
+  const mobileToggleRef = useRef<HTMLButtonElement>(null)
+  const organizationToggleRef = useRef<HTMLButtonElement>(null)
+  const profileToggleRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!mobileNavOpen) return
+    const media = window.matchMedia('(max-width:820px)')
+    const close = () => {
+      if (!media.matches) setMobileNavOpen(false)
+    }
+    media.addEventListener('change', close)
+    return () => media.removeEventListener('change', close)
+  }, [mobileNavOpen])
+  useEffect(() => {
+    setMobileNavOpen(false)
+    setOrgMenu(false)
+    setProfileMenu(false)
+  }, [page, contract?.id])
+  useEffect(() => {
+    if (!mobileNavOpen) return
+    const drawer = drawerRef.current
+    const toggle = mobileToggleRef.current
+    const focusable = () =>
+      Array.from(
+        drawer?.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
+        ) || [],
+      ).filter((element) => element.getClientRects().length > 0)
+    focusable()[0]?.focus()
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setMobileNavOpen(false)
+        return
+      }
+      if (event.key === 'Tab') {
+        const items = focusable()
+        if (!items.length) return
+        const first = items[0],
+          last = items[items.length - 1]
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault()
+          first.focus()
+        }
+      }
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('keydown', handleKey)
+      toggle?.focus()
+    }
+  }, [mobileNavOpen])
+  return (
+    <>
+      {mobileNavOpen && (
+        <button
+          type="button"
+          className="fixed inset-0 z-[39] hidden bg-[#17213866] max-[820px]:block"
+          tabIndex={-1}
+          aria-label="Close navigation"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+      <aside
+        id="workspace-navigation"
+        data-collapsed={collapsed}
+        ref={drawerRef}
+        className={`group/sidebar fixed inset-y-0 left-0 z-40 flex w-(--sidebar-width) flex-col border-r border-border bg-card transition-[width] duration-[180ms] max-[820px]:invisible max-[820px]:w-[min(280px,calc(100vw-48px))] max-[820px]:[transform:translateX(-100%)] max-[820px]:transition-[transform,visibility] ${collapsed ? 'min-[821px]:w-18' : ''} ${mobileNavOpen ? 'max-[820px]:visible max-[820px]:[transform:translateX(0)]' : ''}`}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || (!orgMenu && !profileMenu)) return
+          event.preventDefault()
+          event.stopPropagation()
+          setOrgMenu(false)
+          setProfileMenu(false)
+          const trigger = orgMenu ? organizationToggleRef : profileToggleRef
+          trigger.current?.focus()
+        }}
+      >
+        <div className="flex h-[72px] shrink-0 items-center gap-2.5 px-5 text-xl font-bold tracking-tight group-data-[collapsed=true]/sidebar:min-[821px]:justify-center group-data-[collapsed=true]/sidebar:min-[821px]:px-0">
+          <span className="grid size-8 shrink-0 place-items-center rounded-[9px] bg-primary text-white">
+            <Layers size={17} />
+          </span>
+          <span className="group-data-[collapsed=true]/sidebar:min-[821px]:hidden">
+            pactly
+          </span>
+        </div>
+        <div className="relative">
+          <button
+            type="button"
+            className="mx-3.5 mb-6 flex min-h-14 w-[calc(100%-28px)] min-w-0 items-center gap-2.5 rounded-lg border border-border bg-card p-2 text-left hover:bg-muted/50 max-[820px]:px-3 group-data-[collapsed=true]/sidebar:min-[821px]:justify-center group-data-[collapsed=true]/sidebar:min-[821px]:border-0 group-data-[collapsed=true]/sidebar:min-[821px]:px-0"
+            ref={organizationToggleRef}
+            onClick={() => {
+              setOrgMenu(!orgMenu)
+              setProfileMenu(false)
+            }}
+            aria-label="Switch organization"
+            aria-expanded={orgMenu}
+          >
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-xs font-semibold text-primary">
+              {org.name
+                .split(' ')
+                .map((x) => x[0])
+                .slice(0, 2)
+                .join('')
+                .toUpperCase()}
+            </span>
+            <span
+              className={cn(
+                'min-w-0 flex-1 [&_strong]:block [&_strong]:truncate [&_strong]:text-[13px] [&_strong]:font-semibold [&_:is(span,small)]:block [&_:is(span,small)]:truncate [&_:is(span,small)]:text-xs [&_:is(span,small)]:text-muted-foreground',
+                'group-data-[collapsed=true]/sidebar:min-[821px]:hidden',
+              )}
+            >
+              <strong>{org.name}</strong>
+              <span>Workspace</span>
+            </span>
+            <ChevronDown
+              className="group-data-[collapsed=true]/sidebar:min-[821px]:hidden"
+              size={14}
+              color="#9aa5b4"
+            />
+          </button>
+          {orgMenu && (
+            <div
+              className={cn(
+                'z-[45] rounded-xl border border-border bg-card p-1.5 shadow-xl motion-safe:animate-[menu-in_0.15s_ease-out] [&_.button]:w-full [&_.button]:justify-start [&_.button]:border-0 [&_.button]:text-left [&_.button]:whitespace-normal [&_.button]:shadow-none [&_.button]:[overflow-wrap:anywhere]',
+                'absolute top-[calc(100%-16px)] left-3.5 w-[210px] group-data-[collapsed=true]/sidebar:min-[821px]:top-0 group-data-[collapsed=true]/sidebar:min-[821px]:left-[62px]',
+              )}
+            >
+              {workspaces.map((o) => (
+                <Button
+                  variant="outline"
+                  size="default"
+                  type="button"
+                  key={o.id}
+                  onClick={() => {
+                    onSwitchOrganization(o)
+                    setOrgMenu(false)
+                  }}
+                >
+                  {o.name}
+                  {o.id === org.id ? ' ✓' : ''}
+                </Button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div
+          className={cn(
+            'mb-2 px-6 text-[10px] font-semibold tracking-widest text-muted-foreground',
+            'group-data-[collapsed=true]/sidebar:min-[821px]:hidden',
+          )}
+        >
+          WORKSPACE
+        </div>
+        <nav
+          className="flex min-h-0 flex-col gap-1 overflow-y-auto px-3 [&_a]:flex [&_a]:min-h-11 [&_a]:items-center [&_a]:gap-3 [&_a]:rounded-lg [&_a]:px-3 [&_a]:text-left [&_a]:text-[13px] [&_a]:font-medium [&_a]:text-muted-foreground [&_a]:transition-colors [&_a:hover]:bg-muted [&_a:hover]:text-foreground group-data-[collapsed=true]/sidebar:min-[821px]:[&_a]:justify-center group-data-[collapsed=true]/sidebar:min-[821px]:[&_a]:px-0"
+          aria-label="Main navigation"
+        >
+          {navigation.map(({ name, icon: Icon }) => (
+            <Link
+              href={`/${name.toLowerCase()}`}
+              className={
+                page === name
+                  ? 'bg-accent font-semibold! text-primary! shadow-[inset_0_0_0_1px_#dce0ff]'
+                  : ''
+              }
+              key={name}
+              onClick={() => {
+                setMobileNavOpen(false)
+                setOrgMenu(false)
+                setProfileMenu(false)
+              }}
+              title={name}
+              aria-current={page === name ? 'page' : undefined}
+            >
+              <Icon size={17} />
+              <span className="group-data-[collapsed=true]/sidebar:min-[821px]:hidden">
+                {name}
+              </span>
+            </Link>
+          ))}
+        </nav>
+        <div className="relative mt-auto shrink-0 border-t border-border p-3.5">
+          <button
+            type="button"
+            className={cn(
+              'flex min-w-0 items-center gap-2.5 rounded-lg p-1.5 hover:bg-muted max-[820px]:px-3 group-data-[collapsed=true]/sidebar:min-[821px]:justify-center group-data-[collapsed=true]/sidebar:min-[821px]:px-0',
+              'w-full border-0 bg-transparent text-left',
+            )}
+            ref={profileToggleRef}
+            onClick={() => {
+              setProfileMenu(!profileMenu)
+              setOrgMenu(false)
+            }}
+            aria-label="Account menu"
+            aria-expanded={profileMenu}
+          >
+            <span className="avatar grid size-9 shrink-0 place-items-center rounded-full bg-[#e4e9f3] text-xs font-semibold text-[#465b81]">
+              {profileName
+                .split(' ')
+                .map((x) => x[0])
+                .slice(0, 2)
+                .join('')}
+            </span>
+            <span
+              className={cn(
+                'min-w-0 flex-1 [&_strong]:block [&_strong]:truncate [&_strong]:text-[13px] [&_strong]:font-semibold [&_:is(span,small)]:block [&_:is(span,small)]:truncate [&_:is(span,small)]:text-xs [&_:is(span,small)]:text-muted-foreground',
+                'group-data-[collapsed=true]/sidebar:min-[821px]:hidden',
+              )}
+            >
+              <strong>{profileName}</strong>
+              <small>{profileEmail}</small>
+            </span>
+            <MoreHorizontal
+              className="group-data-[collapsed=true]/sidebar:min-[821px]:hidden"
+              size={16}
+              color="#929dab"
+            />
+          </button>
+          {profileMenu && (
+            <div
+              className={cn(
+                'absolute bottom-[calc(100%+4px)] left-3 grid w-[200px] gap-[3px] max-[820px]:left-3.5 group-data-[collapsed=true]/sidebar:min-[821px]:left-[62px]',
+                'z-[45] rounded-xl border border-border bg-card p-1.5 shadow-xl motion-safe:animate-[menu-in_0.15s_ease-out] [&_.button]:w-full [&_.button]:justify-start [&_.button]:border-0 [&_.button]:text-left [&_.button]:whitespace-normal [&_.button]:shadow-none [&_.button]:[overflow-wrap:anywhere]',
+              )}
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                onClick={() => {
+                  onProfileSettings()
+                  setProfileMenu(false)
+                }}
+              >
+                Profile settings
+              </Button>{' '}
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                onClick={() => {
+                  onSignOut()
+                  setProfileMenu(false)
+                }}
+              >
+                <LogOut size={13} /> Sign out
+              </Button>
+            </div>
+          )}
+        </div>
+      </aside>
+      <main
+        inert={mobileNavOpen}
+        className={`ml-(--sidebar-width) min-h-dvh w-[calc(100%-var(--sidebar-width))] min-w-0 transition-[width,margin-left] duration-[180ms] max-[820px]:ml-0 max-[820px]:w-full ${collapsed ? 'min-[821px]:ml-18 min-[821px]:w-[calc(100%-72px)]' : ''}`}
+      >
+        <header className="flex min-h-16 items-center justify-between gap-3 border-b border-border bg-card px-7 py-2 max-[820px]:px-4 max-[520px]:gap-1.5 max-[520px]:px-3">
+          <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground [&_strong]:truncate [&_strong]:font-medium [&_strong]:text-foreground max-[520px]:gap-[5px] max-[520px]:[&>span]:hidden max-[520px]:[&>svg]:hidden max-[520px]:[&>strong:not(:last-child)]:hidden">
+            <Button
+              variant="ghost"
+              size="icon-lg"
+              type="button"
+              className={cn(
+                'icon-button inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-primary',
+                'max-[820px]:hidden',
+              )}
+              onClick={() => setCollapsed(!collapsed)}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              {collapsed ? (
+                <PanelLeftOpen size={16} />
+              ) : (
+                <PanelLeftClose size={16} />
+              )}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-lg"
+              type="button"
+              data-mobile-nav-toggle
+              ref={mobileToggleRef}
+              className={cn(
+                'icon-button inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-primary',
+                'hidden max-[820px]:inline-flex',
+              )}
+              onClick={() => setMobileNavOpen(!mobileNavOpen)}
+              aria-label={
+                mobileNavOpen ? 'Close navigation' : 'Open navigation'
+              }
+              aria-controls="workspace-navigation"
+              aria-expanded={mobileNavOpen}
+            >
+              <PanelLeftOpen size={18} />
+            </Button>
+            <span>Workspace</span>
+            <ChevronRight size={13} />
+            <strong>{page}</strong>
+            {contract && (
+              <>
+                <ChevronRight size={13} />
+                <strong>{contract.title}</strong>
+              </>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-2 max-[520px]:[&>.icon-button]:hidden max-[520px]:[&>.avatar]:hidden">
+            <Label className="flex min-w-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground [&_[data-slot=select-trigger]]:min-w-0">
+              <span className="max-[520px]:hidden">Demo role</span>{' '}
+              <PactlySelect
+                aria-label="Prototype role switcher"
+                className="min-h-0! border-0! p-0! text-[11px]! text-[#59647a]! max-[520px]:text-xs!"
+                value={role}
+                items={roleSchema.options}
+                onValueChange={onRoleChange}
+              />
+            </Label>
+            <Button
+              variant="ghost"
+              size="icon-lg"
+              type="button"
+              className="icon-button inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-primary"
+              aria-label="Help"
+              onClick={() =>
+                notify(
+                  'Demo only: use sample documents. Records are stored in this browser session; AI and authentication are simulated.',
+                )
+              }
+            >
+              <HelpCircle size={17} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-lg"
+              type="button"
+              className="icon-button inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-primary"
+              aria-label="Notifications"
+              onClick={() => notify('You’re all caught up.')}
+            >
+              <Bell size={17} />
+            </Button>
+            <span className="avatar grid size-9 shrink-0 place-items-center rounded-full bg-[#e4e9f3] text-xs font-semibold text-[#465b81] size-[30px]">
+              {profileName
+                .split(' ')
+                .map((x) => x[0])
+                .slice(0, 2)
+                .join('')
+                .toUpperCase()}
+            </span>
+          </div>
+        </header>
+        <div
+          className="@container/workspace mx-auto max-w-[1560px] min-w-0 px-[clamp(18px,3vw,40px)] pt-8 pb-14 max-[820px]:px-4 max-[820px]:pt-6 max-[820px]:pb-10 max-[520px]:px-3.5"
+          key={org.id}
+        >
+          {children}
+        </div>
+      </main>
+    </>
+  )
+}
