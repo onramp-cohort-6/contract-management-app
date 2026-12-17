@@ -1,10 +1,11 @@
 'use client'
 import { modalBodyClass, modalFooterClass } from '@/components/layout-classes'
 import { Button } from '@/components/ui/button'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { type Contract, emptyContract } from '@/lib/demo-data'
-import { deletePdf, savePdf, validatePdf } from '@/lib/demo-documents'
+import { savePdf, validatePdf } from '@/lib/demo-documents'
+import { useWorkspace } from '@/features/workspace/workspace-provider'
 import {
   extractFields,
   EXTRACTABLE_FIELDS,
@@ -12,20 +13,23 @@ import {
   type ExtractedFields,
 } from '@/features/contracts/extract-fields'
 import { Modal } from '@/components/modal'
+import { saveContractDocument, type ContractDraft } from '../contract-save'
 import {
   ContractDocumentStep,
   type DocumentMethod,
 } from './contract-document-step'
 import { ContractMetadataFields } from './contract-metadata-fields'
 export function ContractForm({
-  initial,
+  initial: initialContract,
   onClose,
   onSave,
 }: {
   initial?: Contract
   onClose: () => void
-  onSave: (c: Contract) => void
+  onSave: (c: ContractDraft) => void | Promise<void>
 }) {
+  const { stagePdf, finishPdf } = useWorkspace()
+  const [initial] = useState(initialContract)
   const [c, setC] = useState<Contract>(() =>
     initial ? { ...initial } : emptyContract(),
   )
@@ -47,8 +51,10 @@ export function ContractForm({
   const [currencyEdited, setCurrencyEdited] = useState(false)
   const [error, setError] = useState(''),
     [saving, setSaving] = useState(false)
-  const set = <Key extends keyof Contract>(key: Key, value: Contract[Key]) =>
-    setC((v) => ({ ...v, [key]: value }))
+  const savingRef = useRef(false)
+  const set = <Key extends keyof Contract>(key: Key, value: Contract[Key]) => {
+    if (!savingRef.current) setC((v) => ({ ...v, [key]: value }))
+  }
   const chooseFile = (f?: File) => {
     if (!f) return
     const issue = validatePdf(f)
@@ -93,7 +99,7 @@ export function ContractForm({
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
-    if (saving) return
+    if (savingRef.current) return
     if (step === 'document') {
       review()
       return
@@ -106,43 +112,53 @@ export function ContractForm({
       setError('Expiry date must not be earlier than the effective date.')
       return
     }
+    savingRef.current = true
     setSaving(true)
     setError('')
     try {
       const keepPdf = method === 'upload',
         nextText = method === 'manual' ? '' : text.trim(),
         fileName = keepPdf ? file?.name || initial?.fileName : undefined
-      const documentKey = keepPdf
-        ? file
-          ? await savePdf(file)
-          : initial?.documentKey
-        : undefined
-      if (!form.isConnected) {
-        if (file && keepPdf) await deletePdf(documentKey)
-        return
-      }
       const changed =
         Boolean(file && keepPdf) ||
         nextText !== (initial?.text || '') ||
         fileName !== initial?.fileName
       const hasDocument = Boolean(nextText)
-      onSave({
-        ...c,
-        title: c.title.trim(),
-        counterparty: c.counterparty.trim(),
-        text: nextText,
-        fileName,
-        documentKey,
-        processing: changed
-          ? hasDocument
-            ? 'Processing'
-            : 'Pending'
-          : c.processing,
-        summaryGenerated: changed ? false : c.summaryGenerated,
-        documentVersion: changed
-          ? (c.documentVersion || 0) + 1
-          : c.documentVersion,
-      })
+      await saveContractDocument(
+        keepPdf ? file : undefined,
+        async (uploadedKey) => {
+          if (!form.isConnected) return false
+          await onSave({
+            ...c,
+            originalDocument: initial && {
+              documentKey: initial.documentKey,
+              documentVersion: initial.documentVersion,
+            },
+            title: c.title.trim(),
+            counterparty: c.counterparty.trim(),
+            text: nextText,
+            fileName,
+            documentKey: keepPdf
+              ? (uploadedKey ?? initial?.documentKey)
+              : undefined,
+            processing: changed
+              ? hasDocument
+                ? 'Processing'
+                : 'Pending'
+              : c.processing,
+            summaryGenerated: changed ? false : c.summaryGenerated,
+            documentVersion: changed
+              ? (c.documentVersion || 0) + 1
+              : c.documentVersion,
+          })
+          return true
+        },
+        {
+          stage: stagePdf,
+          save: savePdf,
+          finish: finishPdf,
+        },
+      )
     } catch (e) {
       if (!form.isConnected) return
       setError(
@@ -151,6 +167,7 @@ export function ContractForm({
           : 'The PDF could not be stored in this browser.',
       )
     } finally {
+      savingRef.current = false
       if (form.isConnected) setSaving(false)
     }
   }
@@ -159,7 +176,7 @@ export function ContractForm({
       title={initial ? 'Edit contract' : 'Add a contract'}
       description="Review the document and confirm the details used to manage it."
       onClose={() => {
-        if (!saving) onClose()
+        if (!savingRef.current) onClose()
       }}
     >
       <form onSubmit={submit}>
@@ -222,8 +239,10 @@ export function ContractForm({
               </div>
               <ContractMetadataFields
                 contract={c}
+                disabled={saving}
                 onFieldChange={set}
                 onCurrencyChange={(currency) => {
+                  if (savingRef.current) return
                   setCurrencyEdited(true)
                   set('currency', currency)
                 }}

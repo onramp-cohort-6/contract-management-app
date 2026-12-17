@@ -22,15 +22,17 @@ function openDatabase(): Promise<IDBDatabase> {
     request.onerror = () => reject(request.error)
   })
 }
-export async function savePdf(file: File): Promise<string> {
+export async function savePdf(
+  file: File,
+  key = crypto.randomUUID(),
+): Promise<string> {
   const error = validatePdf(file)
   if (error) throw new Error(error)
   if (
     new TextDecoder().decode(await file.slice(0, 5).arrayBuffer()) !== '%PDF-'
   )
     throw new Error('The selected file is not a valid PDF.')
-  const key = crypto.randomUUID(),
-    db = await openDatabase()
+  const db = await openDatabase()
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite')

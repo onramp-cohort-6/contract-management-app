@@ -11,6 +11,7 @@ const sessionSchema = z.object({
   profileName: z.string(),
   profileEmail: z.string(),
   authenticated: z.boolean(),
+  pendingPdfDeletes: z.array(z.string()).optional(),
 })
 export type DemoSession = z.infer<typeof sessionSchema>
 
@@ -64,7 +65,8 @@ export function readDemoSession(): DemoSession | null {
 export function writeDemoSession(value: DemoSession) {
   try {
     sessionStorage.setItem(KEY, JSON.stringify(value))
+    return true
   } catch {
-    /* The demo still works in memory when browser storage is unavailable. */
+    return false
   }
 }

@@ -8,10 +8,12 @@ import { contractStatusSchema, type Contract } from '@/lib/demo-models'
 
 export function ContractMetadataFields({
   contract,
+  disabled,
   onFieldChange,
   onCurrencyChange,
 }: {
   contract: Contract
+  disabled: boolean
   onFieldChange: <Key extends keyof Contract>(
     key: Key,
     value: Contract[Key],
@@ -19,7 +21,10 @@ export function ContractMetadataFields({
   onCurrencyChange: (currency: string) => void
 }) {
   return (
-    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 [&>*]:min-w-0">
+    <fieldset
+      disabled={disabled}
+      className="grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2 [&>*]:min-w-0"
+    >
       <div className={`${fieldClass}`}>
         <Label htmlFor="contract-title">Contract title *</Label>
         <Input
@@ -44,6 +49,7 @@ export function ContractMetadataFields({
         <Label htmlFor="contract-status">Status</Label>
         <PactlySelect
           id="contract-status"
+          disabled={disabled}
           value={contract.status}
           items={contractStatusSchema.options}
           onValueChange={(status) => onFieldChange('status', status)}
@@ -67,6 +73,7 @@ export function ContractMetadataFields({
         <Label htmlFor="effective">Effective date</Label>
         <DatePicker
           id="effective"
+          disabled={disabled}
           value={contract.effective}
           onChange={(value) => onFieldChange('effective', value)}
         />
@@ -75,6 +82,7 @@ export function ContractMetadataFields({
         <Label htmlFor="expiry">Expiry date</Label>
         <DatePicker
           id="expiry"
+          disabled={disabled}
           value={contract.expiry}
           onChange={(value) => onFieldChange('expiry', value)}
         />
@@ -92,6 +100,7 @@ export function ContractMetadataFields({
         <Label htmlFor="currency">Currency</Label>
         <PactlySelect
           id="currency"
+          disabled={disabled}
           value={contract.currency}
           items={['USD', 'EUR', 'GBP', 'CAD', 'LBP']}
           onValueChange={onCurrencyChange}
@@ -126,6 +135,6 @@ export function ContractMetadataFields({
           placeholder="Add a note for your team..."
         />
       </div>
-    </div>
+    </fieldset>
   )
 }

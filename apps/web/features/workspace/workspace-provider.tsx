@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import type { Organization, Role } from '@/lib/demo-models'
+import { deletePdf } from '@/lib/demo-documents'
 import {
   initialDemoSession,
   readDemoSession,
@@ -24,6 +25,10 @@ type Workspace = {
   canEdit: boolean
   owner: boolean
   updateSession: (update: (current: DemoSession) => DemoSession) => void
+  persistSession: (update: (current: DemoSession) => DemoSession) => void
+  stagePdf: () => string
+  finishPdf: (key: string, saved: boolean) => Promise<void>
+  discardPdf: (key: string) => Promise<boolean>
   updateOrganization: (
     update: (current: Organization) => Partial<Organization>,
   ) => void
@@ -34,22 +39,106 @@ const WorkspaceContext = createContext<Workspace | null>(null)
 const NotificationsContext = createContext<((message: string) => void) | null>(
   null,
 )
+const activePdfUploads = new Set<string>()
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [storedSession, setSession] = useState<DemoSession | null>(null)
+  const latestSession = useRef(initialDemoSession)
+  const mounted = useRef(false)
   const session = storedSession ?? initialDemoSession
   const organization =
     session.organizations.find((item) => item.id === session.orgId) ??
     session.organizations[0]
 
-  useEffect(() => setSession(readDemoSession() ?? initialDemoSession), [])
-  useEffect(() => {
-    if (storedSession) writeDemoSession(storedSession)
-  }, [storedSession])
+  const updateSession = useCallback(
+    (
+      update: (current: DemoSession) => DemoSession,
+      requirePersistence = false,
+    ) => {
+      if (!mounted.current) {
+        if (requirePersistence)
+          throw new Error('The workspace is no longer open.')
+        return
+      }
+      const next = update(latestSession.current)
+      if (!writeDemoSession(next) && requirePersistence) {
+        throw new Error(
+          'The browser could not save the contract record. Try again.',
+        )
+      }
+      latestSession.current = next
+      setSession(next)
+    },
+    [],
+  )
 
-  function updateSession(update: (current: DemoSession) => DemoSession) {
-    setSession((current) => update(current ?? initialDemoSession))
+  const persistSession = useCallback(
+    (update: (current: DemoSession) => DemoSession) =>
+      updateSession(update, true),
+    [updateSession],
+  )
+
+  const discardPdf = useCallback(
+    async (key: string) => {
+      const session = latestSession.current
+      if (
+        activePdfUploads.has(key) ||
+        !session.pendingPdfDeletes?.includes(key)
+      )
+        return true
+      if (
+        session.organizations.some(({ contracts, templates }) =>
+          [...contracts, ...templates].some(
+            ({ documentKey }) => documentKey === key,
+          ),
+        )
+      )
+        return true
+
+      try {
+        await deletePdf(key)
+        if (mounted.current) {
+          persistSession((current) => ({
+            ...current,
+            pendingPdfDeletes: current.pendingPdfDeletes?.filter(
+              (entry) => entry !== key,
+            ),
+          }))
+        }
+        return true
+      } catch {
+        // Keep the queued key for the next workspace restoration.
+        return false
+      }
+    },
+    [persistSession],
+  )
+
+  function stagePdf() {
+    const key = crypto.randomUUID()
+    // Record the cleanup key before IndexedDB can store the blob.
+    persistSession((current) => ({
+      ...current,
+      pendingPdfDeletes: [...(current.pendingPdfDeletes ?? []), key],
+    }))
+    activePdfUploads.add(key)
+    return key
   }
+
+  async function finishPdf(key: string, saved: boolean) {
+    activePdfUploads.delete(key)
+    if (!saved) await discardPdf(key)
+  }
+
+  useEffect(() => {
+    mounted.current = true
+    const restored = readDemoSession() ?? initialDemoSession
+    updateSession(() => restored)
+    for (const key of restored.pendingPdfDeletes ?? []) void discardPdf(key)
+    return () => {
+      mounted.current = false
+    }
+  }, [discardPdf, updateSession])
 
   function updateOrganization(
     update: (current: Organization) => Partial<Organization>,
@@ -71,6 +160,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         canEdit: session.role !== 'Viewer',
         owner: session.role === 'Owner',
         updateSession,
+        persistSession,
+        stagePdf,
+        finishPdf,
+        discardPdf,
         updateOrganization,
         setRole: (role) => updateSession((current) => ({ ...current, role })),
       }}
