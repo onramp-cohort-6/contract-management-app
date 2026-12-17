@@ -18,7 +18,6 @@ export function DashboardView() {
   const { ready, organization, session, canEdit } = useWorkspace()
   const actions = useContractActions()
   const [adding, setAdding] = useState(false)
-  const open = (id: string) => router.push(contractHref({ id }))
 
   if (!ready) return <DashboardSkeleton />
 
@@ -28,8 +27,9 @@ export function DashboardView() {
         userName={session.profileName}
         contracts={organization.contracts}
         canEdit={canEdit}
-        onAdd={() => setAdding(true)}
-        onOpen={open}
+        onAdd={() => {
+          if (canEdit) setAdding(true)
+        }}
         onFilter={(status) =>
           router.push(
             contractHref({
@@ -46,7 +46,7 @@ export function DashboardView() {
           onSave={(contract) => {
             actions.save(contract)
             setAdding(false)
-            open(contract.id)
+            router.push(contractHref())
           }}
         />
       )}
