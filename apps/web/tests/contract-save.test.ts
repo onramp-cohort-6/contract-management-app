@@ -2,12 +2,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { extractFields } from '../features/contracts/extract-fields'
 import {
+  removeContract,
   saveContractDocument,
   saveContractDraft,
   type ContractDraft,
 } from '../features/contracts/contract-save'
 import { initialDemoSession } from '../features/workspace/demo-session'
 import { emptyContract } from '../lib/demo-data'
+import { deletePdf } from '../lib/demo-documents'
 
 test('extracts unambiguous symbols and preserves explicit currency and signs', () => {
   const cases = [
@@ -73,7 +75,7 @@ test('replacement retires the old key in the same session update and rejects sta
   assert.deepEqual(next.pendingPdfDeletes, ['old-pdf'])
 })
 
-test('waits for staged PDF storage and cleans only the new key after a failed save', async () => {
+test('waits for staged PDF storage and retains the key after a failed record save', async () => {
   const { session, org, draft } = replacement()
   const upload = Promise.withResolvers<void>()
   const calls: string[] = []
@@ -99,20 +101,55 @@ test('waits for staged PDF storage and cleans only the new key after a failed sa
         calls.push(`upload:${key}`)
         await upload.promise
       },
-      finish: async (key, saved) => {
-        assert.equal(saved, false)
-        calls.push(`discard:${key}`)
-      },
     },
   )
   assert.deepEqual(calls, ['stage:new-pdf', 'upload:new-pdf'])
   upload.resolve()
   await assert.rejects(operation, recordError)
-  assert.deepEqual(calls, [
-    'stage:new-pdf',
-    'upload:new-pdf',
-    'commit',
-    'discard:new-pdf',
-  ])
+  assert.deepEqual(calls, ['stage:new-pdf', 'upload:new-pdf', 'commit'])
   assert.deepEqual(session.pendingPdfDeletes, ['new-pdf'])
+})
+
+test('contract mutations enforce the current simulated workspace role', () => {
+  const { session, org, draft } = replacement()
+  const original = org.contracts[0]
+  assert.throws(
+    () => saveContractDraft({ ...session, role: 'Viewer' }, org.id, draft),
+    /cannot edit/,
+  )
+  assert.throws(
+    () =>
+      saveContractDraft({ ...session, authenticated: false }, org.id, draft),
+    /cannot edit/,
+  )
+  assert.throws(
+    () => saveContractDraft({ ...session, orgId: 'another' }, org.id, draft),
+    /cannot edit/,
+  )
+  assert.throws(
+    () =>
+      saveContractDraft({ ...session, accessibleOrgIds: [] }, org.id, draft),
+    /cannot edit/,
+  )
+  assert.equal(
+    saveContractDraft({ ...session, role: 'Editor' }, org.id, draft)
+      .organizations[0].contracts[0].documentKey,
+    'new-pdf',
+  )
+  assert.throws(
+    () => removeContract({ ...session, role: 'Editor' }, org.id, original),
+    /cannot delete/,
+  )
+  const replaced = saveContractDraft(session, org.id, draft)
+  assert.throws(
+    () => removeContract(replaced, org.id, original),
+    /contract has changed/,
+  )
+  const deleted = removeContract(session, org.id, original)
+  assert.deepEqual(deleted.organizations[0].contracts, [])
+  assert.deepEqual(deleted.pendingPdfDeletes, ['new-pdf', 'old-pdf'])
+})
+
+test('shared storage refuses physical deletion when cross-tab references are unknown', async () => {
+  await assert.rejects(deletePdf('old-pdf'), /retained in browser storage/)
 })

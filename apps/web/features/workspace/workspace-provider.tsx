@@ -10,7 +10,6 @@ import {
   type ReactNode,
 } from 'react'
 import type { Organization, Role } from '@/lib/demo-models'
-import { deletePdf } from '@/lib/demo-documents'
 import {
   initialDemoSession,
   readDemoSession,
@@ -26,9 +25,6 @@ type Workspace = {
   owner: boolean
   updateSession: (update: (current: DemoSession) => DemoSession) => void
   persistSession: (update: (current: DemoSession) => DemoSession) => void
-  stagePdf: () => string
-  finishPdf: (key: string, saved: boolean) => Promise<void>
-  discardPdf: (key: string) => Promise<boolean>
   updateOrganization: (
     update: (current: Organization) => Partial<Organization>,
   ) => void
@@ -39,7 +35,6 @@ const WorkspaceContext = createContext<Workspace | null>(null)
 const NotificationsContext = createContext<((message: string) => void) | null>(
   null,
 )
-const activePdfUploads = new Set<string>()
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [storedSession, setSession] = useState<DemoSession | null>(null)
@@ -78,67 +73,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [updateSession],
   )
 
-  const discardPdf = useCallback(
-    async (key: string) => {
-      const session = latestSession.current
-      if (
-        activePdfUploads.has(key) ||
-        !session.pendingPdfDeletes?.includes(key)
-      )
-        return true
-      if (
-        session.organizations.some(({ contracts, templates }) =>
-          [...contracts, ...templates].some(
-            ({ documentKey }) => documentKey === key,
-          ),
-        )
-      )
-        return true
-
-      try {
-        await deletePdf(key)
-        if (mounted.current) {
-          persistSession((current) => ({
-            ...current,
-            pendingPdfDeletes: current.pendingPdfDeletes?.filter(
-              (entry) => entry !== key,
-            ),
-          }))
-        }
-        return true
-      } catch {
-        // Keep the queued key for the next workspace restoration.
-        return false
-      }
-    },
-    [persistSession],
-  )
-
-  function stagePdf() {
-    const key = crypto.randomUUID()
-    // Record the cleanup key before IndexedDB can store the blob.
-    persistSession((current) => ({
-      ...current,
-      pendingPdfDeletes: [...(current.pendingPdfDeletes ?? []), key],
-    }))
-    activePdfUploads.add(key)
-    return key
-  }
-
-  async function finishPdf(key: string, saved: boolean) {
-    activePdfUploads.delete(key)
-    if (!saved) await discardPdf(key)
-  }
-
   useEffect(() => {
     mounted.current = true
     const restored = readDemoSession() ?? initialDemoSession
     updateSession(() => restored)
-    for (const key of restored.pendingPdfDeletes ?? []) void discardPdf(key)
     return () => {
       mounted.current = false
     }
-  }, [discardPdf, updateSession])
+  }, [updateSession])
 
   function updateOrganization(
     update: (current: Organization) => Partial<Organization>,
@@ -161,9 +103,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         owner: session.role === 'Owner',
         updateSession,
         persistSession,
-        stagePdf,
-        finishPdf,
-        discardPdf,
         updateOrganization,
         setRole: (role) => updateSession((current) => ({ ...current, role })),
       }}

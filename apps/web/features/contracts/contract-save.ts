@@ -16,11 +16,30 @@ export function matchesDocument(
   )
 }
 
+export function assertDemoContractAccess(
+  session: DemoSession,
+  orgId: string,
+  action: 'edit' | 'delete',
+) {
+  if (
+    !session.authenticated ||
+    session.orgId !== orgId ||
+    !session.accessibleOrgIds.includes(orgId) ||
+    session.role === 'Viewer' ||
+    (action === 'delete' && session.role !== 'Owner')
+  ) {
+    throw new Error(
+      `Your current demo role cannot ${action} contracts in this workspace.`,
+    )
+  }
+}
+
 export function saveContractDraft(
   session: DemoSession,
   orgId: string,
   draft: ContractDraft,
 ): DemoSession {
+  assertDemoContractAccess(session, orgId, 'edit')
   const org = session.organizations.find(({ id }) => id === orgId)
   const { originalDocument, ...contract } = draft
   const current = org?.contracts.find(({ id }) => id === contract.id)
@@ -77,24 +96,46 @@ export function saveContractDraft(
   }
 }
 
+export function removeContract(
+  session: DemoSession,
+  orgId: string,
+  contract: Contract,
+): DemoSession {
+  assertDemoContractAccess(session, orgId, 'delete')
+  const org = session.organizations.find(({ id }) => id === orgId)
+  const current = org?.contracts.find(({ id }) => id === contract.id)
+  if (!current || !matchesDocument(current, contract)) {
+    throw new Error('This contract has changed. Reopen it before deleting it.')
+  }
+
+  const pending = new Set(session.pendingPdfDeletes)
+  if (current.documentKey) pending.add(current.documentKey)
+  return {
+    ...session,
+    pendingPdfDeletes: [...pending],
+    organizations: session.organizations.map((item) =>
+      item.id === orgId
+        ? {
+            ...item,
+            contracts: item.contracts.filter(({ id }) => id !== current.id),
+          }
+        : item,
+    ),
+  }
+}
+
 export async function saveContractDocument(
   file: File | undefined,
-  submit: (uploadedKey?: string) => boolean | Promise<boolean>,
+  submit: (uploadedKey?: string) => void | Promise<void>,
   storage: {
     stage: () => string
     save: (file: File, key: string) => Promise<unknown>
-    finish: (key: string, saved: boolean) => Promise<void>
   },
 ) {
   let key: string | undefined
-  let saved = false
-  try {
-    if (file) {
-      key = storage.stage()
-      await storage.save(file, key)
-    }
-    saved = await submit(key)
-  } finally {
-    if (key) await storage.finish(key, saved)
+  if (file) {
+    key = storage.stage()
+    await storage.save(file, key)
   }
+  await submit(key)
 }

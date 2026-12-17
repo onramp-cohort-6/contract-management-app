@@ -36,7 +36,7 @@ export async function savePdf(
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite')
-      tx.objectStore(STORE).put(file, key)
+      tx.objectStore(STORE).add(file, key)
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)
       tx.onabort = () => reject(tx.error)
@@ -64,18 +64,8 @@ export async function getPdf(key: string): Promise<Blob | undefined> {
 }
 export async function deletePdf(key?: string) {
   if (!key) return
-  const db = await openDatabase()
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readwrite')
-      tx.objectStore(STORE).delete(key)
-      tx.oncomplete = () => resolve()
-      tx.onerror = () => reject(tx.error)
-      tx.onabort = () => reject(tx.error)
-    })
-  } finally {
-    db.close()
-  }
+  // IndexedDB is shared across tabs, and there is no shared record of references.
+  throw new Error('Demo PDFs are retained in browser storage.')
 }
 export async function downloadDocument(
   doc: { documentKey?: string; fileName?: string; text: string },
