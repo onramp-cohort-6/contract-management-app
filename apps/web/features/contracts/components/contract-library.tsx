@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import { ConfirmationDialog } from '@/components/confirmation-dialog'
 import { useWorkspace } from '@/features/workspace/workspace-provider'
 import type { Contract } from '@/lib/demo-models'
@@ -14,7 +14,6 @@ import { ContractLibrarySkeleton } from './contract-library-skeleton'
 
 export function ContractLibrary() {
   const { ready, organization, canEdit, owner } = useWorkspace()
-  const router = useRouter()
   const query = readContractQuery(useSearchParams())
   const actions = useContractActions()
   const [dialog, setDialog] = useState<
@@ -35,10 +34,6 @@ export function ContractLibrary() {
     else window.history.pushState(null, '', url)
   }
 
-  function open(id: string) {
-    router.push(contractHref({ id, query }))
-  }
-
   if (!ready) return <ContractLibrarySkeleton />
 
   return (
@@ -50,11 +45,16 @@ export function ContractLibrary() {
         onClear={() =>
           changeQuery({ status: 'All', search: '', tags: [], from: '', to: '' })
         }
-        onAdd={() => setDialog({ type: 'edit' })}
-        onOpen={open}
-        onEdit={(contract) => setDialog({ type: 'edit', contract })}
+        onAdd={() => {
+          if (canEdit) setDialog({ type: 'edit' })
+        }}
+        onEdit={(contract) => {
+          if (canEdit) setDialog({ type: 'edit', contract })
+        }}
         onDownload={actions.download}
-        onDelete={(contract) => setDialog({ type: 'delete', contract })}
+        onDelete={(contract) => {
+          if (owner) setDialog({ type: 'delete', contract })
+        }}
         canEdit={canEdit}
         owner={owner}
       />
@@ -65,7 +65,6 @@ export function ContractLibrary() {
           onSave={(contract) => {
             actions.save(contract)
             setDialog(null)
-            open(contract.id)
           }}
         />
       )}

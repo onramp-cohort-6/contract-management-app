@@ -7,7 +7,6 @@ import {
   ArrowRight,
   CalendarClock,
   CheckCircle2,
-  ChevronRight,
   CircleAlert,
   FileText,
   Plus,
@@ -26,7 +25,6 @@ import {
 type DashboardProps = {
   contracts: Contract[]
   onFilter: (status: ContractStatusFilter) => void
-  onOpen: (id: string) => void
   onAdd: () => void
   canEdit: boolean
   userName?: string | null
@@ -47,7 +45,6 @@ function remainingLabel(days: number) {
 export function Dashboard({
   contracts,
   onFilter,
-  onOpen,
   onAdd,
   canEdit,
   userName,
@@ -193,14 +190,10 @@ export function Dashboard({
             </button>
           </div>
           {upcoming.length > 0 ? (
-            <ul className="m-0 list-none p-0 [&>li]:min-w-0 [&>li]:border-t [&>li]:border-border [&>li:last-child>button]:rounded-b-[11px]">
+            <ul className="m-0 list-none p-0 [&>li]:min-w-0 [&>li]:border-t [&>li]:border-border">
               {upcoming.slice(0, 4).map(({ contract, days }) => (
                 <li key={contract.id}>
-                  <button
-                    type="button"
-                    className="group grid w-full min-w-0 grid-cols-[36px_minmax(0,1fr)_auto_16px] items-center gap-3 border-0 bg-transparent px-(--space-panel) py-[15px] text-left transition-colors duration-[160ms] hover:bg-(--surface-subtle) focus-visible:outline-offset-[-3px] @max-[480px]/pactly-dashboard:grid-cols-[32px_minmax(0,1fr)_16px] @max-[480px]/pactly-dashboard:gap-x-2.5 @max-[480px]/pactly-dashboard:gap-y-1.5 @max-[480px]/pactly-dashboard:px-3.5 @max-[480px]/pactly-dashboard:py-[13px]"
-                    onClick={() => onOpen(contract.id)}
-                  >
+                  <div className="grid w-full min-w-0 grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-3 px-(--space-panel) py-[15px] @max-[480px]/pactly-dashboard:grid-cols-[32px_minmax(0,1fr)] @max-[480px]/pactly-dashboard:gap-x-2.5 @max-[480px]/pactly-dashboard:gap-y-1.5 @max-[480px]/pactly-dashboard:px-3.5 @max-[480px]/pactly-dashboard:py-[13px]">
                     <span className="grid h-10 w-9 place-items-center rounded-[9px] bg-accent text-primary @max-[480px]/pactly-dashboard:row-span-2 @max-[480px]/pactly-dashboard:row-start-1 @max-[480px]/pactly-dashboard:h-9 @max-[480px]/pactly-dashboard:w-8 @max-[480px]/pactly-dashboard:self-start">
                       <FileText size={17} aria-hidden="true" />
                     </span>
@@ -221,12 +214,7 @@ export function Dashboard({
                         {remainingLabel(days)}
                       </span>
                     </span>
-                    <ChevronRight
-                      size={16}
-                      className="text-[#8290a3] transition-colors duration-[160ms] group-hover:text-primary @max-[480px]/pactly-dashboard:col-start-3 @max-[480px]/pactly-dashboard:row-span-2 @max-[480px]/pactly-dashboard:row-start-1"
-                      aria-hidden="true"
-                    />
-                  </button>
+                  </div>
                 </li>
               ))}
             </ul>
