@@ -24,6 +24,19 @@ export const initialDemoSession: DemoSession = {
   authenticated: true,
 }
 
+export function findDemoMemberships(
+  organizations: DemoSession['organizations'],
+  email: string,
+) {
+  const normalizedEmail = email.trim().toLowerCase()
+  return organizations.flatMap((org) => {
+    const member = org.members.find(
+      (item) => item.email.toLowerCase() === normalizedEmail,
+    )
+    return member ? [{ org, member }] : []
+  })
+}
+
 export function parseDemoSession(value: unknown): DemoSession | null {
   const result = sessionSchema.safeParse(value)
   if (!result.success) return null
