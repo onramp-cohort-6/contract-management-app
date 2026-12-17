@@ -1,0 +1,135 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+/* Shared Pactly tokens. Keep primitives here; use utilities for page composition. */
+@theme inline {
+  --font-sans: var(--font-inter, Arial), Arial, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: #4149b5;
+  --color-control-hover: #b9c3d4;
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--text-muted);
+  --color-accent: var(--surface-accent);
+  --color-accent-foreground: var(--primary);
+  --color-destructive: #b43c49;
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+:root {
+  --background: #f5f6f9;
+  --foreground: #202b40;
+  --card: #ffffff;
+  --primary: #4e55c7;
+  --primary-foreground: #ffffff;
+  --muted: #f0f2f6;
+  --text-muted: #627086;
+  --muted-foreground: var(--text-muted);
+  --text-secondary: #46546a;
+  --border: #dfe4ec;
+  --ring: #747de0;
+  --surface-subtle: #f8f9fc;
+  --surface-accent: #eef0ff;
+  --radius: 10px;
+  --space-panel: 22px;
+  --shadow-panel: 0 1px 2px #18243808, 0 4px 12px #18243804;
+  --sidebar-width: 236px;
+}
+@layer base {
+  body {
+    @apply m-0 bg-background text-foreground font-sans text-sm antialiased;
+    line-height: 1.55;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+  :is(button, a, input, textarea, select):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+  svg {
+    flex-shrink: 0;
+  }
+  h1 {
+    @apply text-[27px] font-bold leading-tight tracking-[-.035em] text-foreground;
+    overflow-wrap: anywhere;
+  }
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.99;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+html,
+body {
+  min-height: 100%;
+  height: auto;
+  overflow-y: visible;
+}
+html {
+  overflow-y: auto;
+}
+@media (max-width: 520px) {
+  :root {
+    --space-panel: 16px;
+  }
+  h1 {
+    font-size: 24px;
+  }
+}
