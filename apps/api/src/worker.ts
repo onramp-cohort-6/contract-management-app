@@ -1,12 +1,12 @@
 import { Worker } from 'bullmq'
-import { readQueueEnv } from './config/env.js'
-import { redisConnection } from './config/redis.js'
-import { SMOKE_JOB, SMOKE_QUEUE, type SmokeResult } from './queue.js'
+import {
+  localSmokeConnection,
+  SMOKE_JOB,
+  SMOKE_QUEUE,
+  type SmokeResult,
+} from './queue.js'
 
-const { NODE_ENV, REDIS_URL } = readQueueEnv()
-if (NODE_ENV === 'production')
-  throw new Error('Infrastructure smoke worker is local-only')
-const connection = { ...redisConnection(REDIS_URL), maxRetriesPerRequest: null }
+const connection = { ...localSmokeConnection(), maxRetriesPerRequest: null }
 const worker = new Worker<Record<string, never>, SmokeResult>(
   SMOKE_QUEUE,
   async (job) => {
