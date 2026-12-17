@@ -1,13 +1,13 @@
 import { Queue, QueueEvents } from 'bullmq'
-import { readQueueEnv } from './config/env.js'
-import { redisConnection } from './config/redis.js'
-import { SMOKE_JOB, SMOKE_QUEUE, type SmokeResult } from './queue.js'
+import {
+  localSmokeConnection,
+  runSmokeJob,
+  SMOKE_QUEUE,
+  type SmokeResult,
+} from './queue.js'
 
-const { NODE_ENV, REDIS_URL } = readQueueEnv()
-if (NODE_ENV === 'production')
-  throw new Error('Infrastructure smoke jobs are local-only')
 const connection = {
-  ...redisConnection(REDIS_URL),
+  ...localSmokeConnection(),
   commandTimeout: 4000,
   retryStrategy: () => null,
 }
@@ -31,16 +31,7 @@ try {
   if (connections.some(({ status }) => status === 'rejected')) {
     throw new Error('Could not initialize queue connections')
   }
-  const job = await queue.add(
-    SMOKE_JOB,
-    {},
-    {
-      removeOnComplete: { age: 60, count: 20 },
-      removeOnFail: { age: 3600, count: 20 },
-    },
-  )
-  const result = await job.waitUntilFinished(events, 10_000)
-  if (result?.status !== 'ok') throw new Error('Unexpected worker response')
+  await runSmokeJob(queue, (job) => job.waitUntilFinished(events, 10_000))
   process.stdout.write('Queue smoke test passed\n')
 } catch {
   process.stderr.write(
