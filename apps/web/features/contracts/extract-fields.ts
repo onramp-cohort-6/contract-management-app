@@ -43,12 +43,32 @@ export function extractFields(text: string): ExtractedFields {
     /^(?:expiry|expiration|end) date\s*:\s*(\d{4}-\d{2}-\d{2})\b/i,
   )
   const amount = field(/^(?:contract value|total value|amount)\s*:\s*(.+)$/i)
+  const [, sign, prefix, digits, suffix] =
+    amount?.match(
+      /^(-)?\s*(USD|EUR|GBP|CAD|LBP|\$|€|£)?\s*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)\s*(USD|EUR|GBP|CAD|LBP|\$|€|£)?$/i,
+    ) ?? []
+  const value =
+    digits && !(sign && digits.startsWith('-'))
+      ? `${sign ?? ''}${digits}`
+      : undefined
+  const tokens = value ? [prefix, suffix].filter(Boolean) : []
+  const amountCodes = value
+    ? tokens.filter((token) => /^(USD|EUR|GBP|CAD|LBP)$/i.test(token))
+    : (amount?.match(/\b(USD|EUR|GBP|CAD|LBP)\b/gi) ?? [])
+  const codes = new Set(amountCodes.map((code) => code.toUpperCase()))
+  const symbols = new Set(
+    tokens.filter((token) => token === '€' || token === '£' || token === '$'),
+  )
+  const symbol = symbols.size === 1 ? [...symbols][0] : undefined
+  const symbolCurrency =
+    symbol === '€' ? 'EUR' : symbol === '£' ? 'GBP' : undefined
   const currency =
     field(/^currency\s*:\s*(USD|EUR|GBP|CAD|LBP)\b/i) ||
-    amount?.match(/\b(USD|EUR|GBP|CAD|LBP)\b/i)?.[1]
-  const value = amount?.match(
-    /^(?:USD|EUR|GBP|CAD|LBP|\$|€|£)?\s*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)\s*(?:USD|EUR|GBP|CAD|LBP)?$/i,
-  )?.[1]
+    (codes.size === 1
+      ? [...codes][0]
+      : codes.size === 0
+        ? symbolCurrency
+        : undefined)
   const payment = field(/^payment terms?\s*:\s*(.+)$/i)
   const renewal = field(/^renewal(?: terms?| clause)?\s*:\s*(.+)$/i)
   if (title) result.title = title
