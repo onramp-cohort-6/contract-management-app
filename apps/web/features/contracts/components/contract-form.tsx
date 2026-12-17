@@ -13,7 +13,11 @@ import {
   type ExtractedFields,
 } from '@/features/contracts/extract-fields'
 import { Modal } from '@/components/modal'
-import { saveContractDocument, type ContractDraft } from '../contract-save'
+import {
+  assertDemoContractAccess,
+  saveContractDocument,
+  type ContractDraft,
+} from '../contract-save'
 import {
   ContractDocumentStep,
   type DocumentMethod,
@@ -28,7 +32,7 @@ export function ContractForm({
   onClose: () => void
   onSave: (c: ContractDraft) => void | Promise<void>
 }) {
-  const { stagePdf, finishPdf } = useWorkspace()
+  const { organization, persistSession } = useWorkspace()
   const [initial] = useState(initialContract)
   const [c, setC] = useState<Contract>(() =>
     initial ? { ...initial } : emptyContract(),
@@ -127,7 +131,7 @@ export function ContractForm({
       await saveContractDocument(
         keepPdf ? file : undefined,
         async (uploadedKey) => {
-          if (!form.isConnected) return false
+          if (!form.isConnected) return
           await onSave({
             ...c,
             originalDocument: initial && {
@@ -151,12 +155,21 @@ export function ContractForm({
               ? (c.documentVersion || 0) + 1
               : c.documentVersion,
           })
-          return true
         },
         {
-          stage: stagePdf,
+          stage: () => {
+            const key = crypto.randomUUID()
+            // Keep the key even if the blob is written but the contract save fails.
+            persistSession((current) => {
+              assertDemoContractAccess(current, organization.id, 'edit')
+              return {
+                ...current,
+                pendingPdfDeletes: [...(current.pendingPdfDeletes ?? []), key],
+              }
+            })
+            return key
+          },
           save: savePdf,
-          finish: finishPdf,
         },
       )
     } catch (e) {

@@ -8,19 +8,15 @@ import { downloadDocument } from '@/lib/demo-documents'
 import type { Contract, Status } from '@/lib/demo-models'
 import {
   matchesDocument,
+  removeContract,
   saveContractDraft,
   type ContractDraft,
 } from './contract-save'
 import { changeContractStatus } from './contract-status'
 
 export function useContractActions() {
-  const {
-    organization,
-    updateOrganization,
-    persistSession,
-    discardPdf,
-    session,
-  } = useWorkspace()
+  const { organization, updateOrganization, persistSession, session } =
+    useWorkspace()
   const notify = useNotification()
 
   function update(id: string, replace: (current: Contract) => Contract) {
@@ -45,16 +41,6 @@ export function useContractActions() {
     )
   }
 
-  function removePdf(key: string | undefined) {
-    if (key)
-      void discardPdf(key).then((deleted) => {
-        if (!deleted)
-          notify(
-            'The local PDF could not be removed. Cleanup will retry when the workspace reloads.',
-          )
-      })
-  }
-
   return {
     save(contract: ContractDraft) {
       const previous = contract.originalDocument
@@ -62,8 +48,6 @@ export function useContractActions() {
         saveContractDraft(current, organization.id, contract),
       )
       notify(previous ? 'Contract updated' : 'Contract added')
-      if (previous?.documentKey !== contract.documentKey)
-        removePdf(previous?.documentKey)
       if (
         contract.processing === 'Processing' &&
         !matchesDocument(contract, previous ?? {})
@@ -94,40 +78,10 @@ export function useContractActions() {
     },
     remove(contract: Contract) {
       try {
-        persistSession((current) => {
-          const org = current.organizations.find(
-            ({ id }) => id === organization.id,
-          )
-          const record = org?.contracts.find(({ id }) => id === contract.id)
-          if (!record || !matchesDocument(record, contract)) {
-            throw new Error(
-              'This contract has changed. Reopen it before deleting it.',
-            )
-          }
-          return {
-            ...current,
-            pendingPdfDeletes: record.documentKey
-              ? [
-                  ...new Set([
-                    ...(current.pendingPdfDeletes ?? []),
-                    record.documentKey,
-                  ]),
-                ]
-              : current.pendingPdfDeletes,
-            organizations: current.organizations.map((item) =>
-              item.id === organization.id
-                ? {
-                    ...item,
-                    contracts: item.contracts.filter(
-                      ({ id }) => id !== record.id,
-                    ),
-                  }
-                : item,
-            ),
-          }
-        })
+        persistSession((current) =>
+          removeContract(current, organization.id, contract),
+        )
         notify('Contract deleted')
-        removePdf(contract.documentKey)
       } catch (error) {
         notify(
           error instanceof Error
