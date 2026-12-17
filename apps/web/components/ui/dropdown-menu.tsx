@@ -17,7 +17,7 @@ export function DropdownMenuContent({
         <Menu.Popup
           data-slot="dropdown-menu-content"
           className={cn(
-            'rounded-xl border border-border bg-card text-foreground shadow-xl origin-(--transform-origin) transition-[opacity,transform] duration-150 ease-[ease] data-starting-style:opacity-0 data-ending-style:opacity-0 data-starting-style:[transform:translateY(-3px)_scale(.98)] data-ending-style:[transform:translateY(-3px)_scale(.98)] min-w-44 max-w-[calc(100vw-24px)] p-1.5',
+            'rounded-xl border border-border bg-card text-foreground shadow-xl origin-(--transform-origin) transition-[opacity,transform] duration-150 ease-[ease] data-starting-style:opacity-0 data-ending-style:opacity-0 data-starting-style:[transform:translateY(-3px)_scale(.98)] data-ending-style:[transform:translateY(-3px)_scale(.98)] max-h-(--available-height) min-w-44 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain p-1.5',
             className,
           )}
           {...props}
