@@ -9,6 +9,7 @@ import { dateFromNow, emptyContract } from '../lib/demo-data'
 
 const contract = {
   ...emptyContract(),
+  id: 'sample id',
   title: 'Upcoming sample agreement',
   counterparty: 'Example company',
   status: 'Active' as const,
@@ -16,7 +17,7 @@ const contract = {
 }
 const noop = () => {}
 
-test('the filtered library shows contract names as text and exposes no viewer edit entry', () => {
+test('the filtered library links to details while preserving the query and viewer restrictions', () => {
   const markup = renderToStaticMarkup(
     createElement(ContractsPage, {
       contracts: [
@@ -27,6 +28,7 @@ test('the filtered library shows contract names as text and exposes no viewer ed
       onChange: noop,
       onClear: noop,
       onAdd: noop,
+      onOpen: noop,
       onEdit: noop,
       onDownload: noop,
       onDelete: noop,
@@ -34,13 +36,16 @@ test('the filtered library shows contract names as text and exposes no viewer ed
       owner: false,
     }),
   )
-  assert.match(markup, /<span[^>]*>Upcoming sample agreement<\/span>/)
-  assert.doesNotMatch(markup, /Other agreement|View contract|Add contract/)
+  assert.match(
+    markup,
+    /<a[^>]*href="\/contracts\/sample%20id\?search=Upcoming"[^>]*>Upcoming sample agreement<\/a>/,
+  )
+  assert.doesNotMatch(markup, /Other agreement|Add contract/)
   assert.match(markup, /role="columnheader"/)
   assert.match(markup, /aria-label="Sort contracts"/)
 })
 
-test('the dashboard keeps upcoming dates and counterparties without a detail action', () => {
+test('the dashboard links upcoming contracts and keeps dates and counterparties visible', () => {
   const markup = renderToStaticMarkup(
     createElement(Dashboard, {
       contracts: [contract],
@@ -53,5 +58,5 @@ test('the dashboard keeps upcoming dates and counterparties without a detail act
   assert.match(upcoming, /Upcoming sample agreement/)
   assert.match(upcoming, /Example company/)
   assert.match(upcoming, /<time\b/)
-  assert.doesNotMatch(upcoming, /<(?:a|button)\b/)
+  assert.match(upcoming, /href="\/contracts\/sample%20id"/)
 })

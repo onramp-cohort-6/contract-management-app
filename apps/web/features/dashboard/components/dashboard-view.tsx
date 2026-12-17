@@ -46,7 +46,7 @@ export function DashboardView() {
           onSave={(contract) => {
             actions.save(contract)
             setAdding(false)
-            router.push(contractHref())
+            router.push(contractHref({ id: contract.id }))
           }}
         />
       )}

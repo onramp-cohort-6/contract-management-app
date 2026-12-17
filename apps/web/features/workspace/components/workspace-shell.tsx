@@ -28,13 +28,16 @@ import type { WorkspacePage } from './workspace-frame'
 const navigation: {
   name: WorkspacePage
   icon: typeof FileText
+  href?: string
 }[] = [
-  { name: 'Dashboard', icon: LayoutDashboard },
-  { name: 'Contracts', icon: FileText },
+  { name: 'Dashboard', icon: LayoutDashboard, href: '/dashboard' },
+  { name: 'Contracts', icon: FileText, href: '/contracts' },
   { name: 'Templates', icon: BookOpen },
   { name: 'Members', icon: Users },
   { name: 'Settings', icon: Settings },
 ]
+const navItemClass =
+  'flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-[13px] font-medium text-muted-foreground group-data-[collapsed=true]/sidebar:min-[821px]:justify-center group-data-[collapsed=true]/sidebar:min-[821px]:px-0'
 
 export function WorkspaceShell({
   children,
@@ -61,7 +64,7 @@ export function WorkspaceShell({
   role: Role
   onSwitchOrganization: (organization: Organization) => void
   onSignOut: () => void
-  onProfileSettings: () => void
+  onProfileSettings?: () => void
   onRoleChange: (role: Role) => void
   notify: (text: string) => void
 }) {
@@ -228,32 +231,51 @@ export function WorkspaceShell({
           WORKSPACE
         </div>
         <nav
-          className="flex min-h-0 flex-col gap-1 overflow-y-auto px-3 [&_a]:flex [&_a]:min-h-11 [&_a]:items-center [&_a]:gap-3 [&_a]:rounded-lg [&_a]:px-3 [&_a]:text-left [&_a]:text-[13px] [&_a]:font-medium [&_a]:text-muted-foreground [&_a]:transition-colors [&_a:hover]:bg-muted [&_a:hover]:text-foreground group-data-[collapsed=true]/sidebar:min-[821px]:[&_a]:justify-center group-data-[collapsed=true]/sidebar:min-[821px]:[&_a]:px-0"
+          className="flex min-h-0 flex-col gap-1 overflow-y-auto px-3"
           aria-label="Main navigation"
         >
-          {navigation.map(({ name, icon: Icon }) => (
-            <Link
-              href={`/${name.toLowerCase()}`}
-              className={
-                page === name
-                  ? 'bg-accent font-semibold! text-primary! shadow-[inset_0_0_0_1px_#dce0ff]'
-                  : ''
-              }
-              key={name}
-              onClick={() => {
-                setMobileNavOpen(false)
-                setOrgMenu(false)
-                setProfileMenu(false)
-              }}
-              title={name}
-              aria-current={page === name ? 'page' : undefined}
-            >
-              <Icon size={17} />
-              <span className="group-data-[collapsed=true]/sidebar:min-[821px]:hidden">
-                {name}
+          {navigation.map(({ name, icon: Icon, href }) => {
+            const label = (
+              <>
+                <Icon size={17} />
+                <span className="group-data-[collapsed=true]/sidebar:min-[821px]:hidden">
+                  {name}
+                </span>
+              </>
+            )
+            return href ? (
+              <Link
+                href={href}
+                className={cn(
+                  navItemClass,
+                  'transition-colors hover:bg-muted hover:text-foreground',
+                  page === name &&
+                    'bg-accent font-semibold! text-primary! shadow-[inset_0_0_0_1px_#dce0ff]',
+                )}
+                key={name}
+                onClick={() => {
+                  setMobileNavOpen(false)
+                  setOrgMenu(false)
+                  setProfileMenu(false)
+                }}
+                title={name}
+                aria-current={page === name ? 'page' : undefined}
+              >
+                {label}
+              </Link>
+            ) : (
+              <span
+                key={name}
+                role="link"
+                aria-disabled="true"
+                aria-label={name}
+                title={`${name} is unavailable`}
+                className={cn(navItemClass, 'opacity-50')}
+              >
+                {label}
               </span>
-            </Link>
-          ))}
+            )
+          })}
         </nav>
         <div className="relative mt-auto shrink-0 border-t border-border p-3.5">
           <button
@@ -303,10 +325,11 @@ export function WorkspaceShell({
                 variant="outline"
                 size="sm"
                 type="button"
+                disabled={!onProfileSettings}
                 onClick={() => {
                   setProfileMenu(false)
                   profileToggleRef.current?.focus()
-                  onProfileSettings()
+                  onProfileSettings?.()
                 }}
               >
                 Profile settings
