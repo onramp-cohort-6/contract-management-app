@@ -1,0 +1,302 @@
+// Pactly | Group 5 | Proposed MVP data model | 12 Dec 2026
+// Import into dbdiagram.io. Logical schema, not an executable migration.
+Project pactly {
+  database_type: 'PostgreSQL'
+  Note: 'Tenant-scoped contract management. Composite tenant foreign keys prevent cross-tenant links. Soft deletion is supported for organizations, contracts and templates. Deleted resources and dependent data are excluded from normal access. Business checks must be implemented in migrations/services.'
+}
+
+Enum membership_role {
+  owner
+  editor
+  viewer
+}
+
+Enum contract_status {
+  draft
+  active
+  expired
+  terminated
+}
+
+Enum processing_status {
+  pending
+  processing
+  completed
+  failed
+}
+
+Enum document_source {
+  pdf
+  text
+  rich_text
+}
+
+Enum analysis_kind {
+  summary
+  risk_flags
+  extraction
+  comparison
+}
+
+Table users {
+  id uuid [pk]
+  email varchar(320) [not null, unique]
+  name varchar(200) [not null]
+  password_hash text [not null]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  Note: 'Logical identity model; align names, password and refresh-token storage with the provided starter kit. Normalize email before enforcing uniqueness.'
+}
+
+Table organizations {
+  id uuid [pk]
+  name varchar(200) [not null]
+  description text
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+}
+
+Table memberships {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  user_id uuid [not null]
+  role membership_role [not null]
+  joined_at timestamptz [not null, default: `now()`]
+  indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, user_id) [unique]
+    user_id
+  }
+  Note: 'One role per organization. Enforce the last-owner rule transactionally.'
+}
+
+Table invitations {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  email varchar(320) [not null]
+  role membership_role [not null]
+  token_hash text [not null, unique]
+  invited_by uuid [not null]
+  expires_at timestamptz [not null]
+  accepted_at timestamptz
+  revoked_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, email)
+  }
+  Note: 'Pending/expired/accepted/revoked derived from dates. Verify recipient email and consume the token atomically.'
+}
+
+Table contracts {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  title varchar(250) [note: 'Nullable during initial document processing; required upon user confirmation']
+  counterparty varchar(250) [note: 'Nullable during initial document processing; required upon user confirmation']
+  status contract_status [not null, default: 'draft']
+  effective_date date
+  expiry_date date
+  contract_value decimal(19,4)
+  currency char(3)
+  payment_terms text
+  renewal_terms text
+  notes text
+  created_by uuid [not null]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+  indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, status, expiry_date)
+    (tenant_id, updated_at)
+  }
+  Note: 'Confirmed searchable metadata. Currency ISO 4217 incl. LBP. No PDF bytes here. Nullable dates are allowed; validate value/currency pairing and date order.'
+}
+
+Table tags {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  name varchar(80) [not null]
+  created_at timestamptz [not null, default: `now()`]
+  indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, name) [unique]
+  }
+  Note: 'Normalize tag names; tags are reusable within a tenant.'
+}
+
+Table contract_tags {
+  tenant_id uuid [not null]
+  contract_id uuid [not null]
+  tag_id uuid [not null]
+  indexes {
+    (tenant_id, contract_id, tag_id) [pk]
+    (tenant_id, tag_id, contract_id)
+  }
+}
+
+Table contract_status_history {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  contract_id uuid [not null]
+  previous_status contract_status
+  new_status contract_status [not null]
+  changed_by uuid
+  changed_at timestamptz [not null, default: `now()`]
+  indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, contract_id, changed_at)
+  }
+  Note: 'Append-only. Null previous_status for creation; null changed_by for system expiry. Update status and append event in one transaction.'
+}
+
+Table templates {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  name varchar(250) [not null]
+  description text
+  created_by uuid [not null]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+  indexes {
+    (tenant_id, id) [unique]
+  }
+  Note: 'Reference agreements for comparison, not a contract generation workflow.'
+}
+
+Table contract_documents {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  contract_id uuid [not null]
+  version_number integer [not null]
+  source_type document_source [not null]
+  storage_key text
+  original_filename text
+  content_text text
+  content_json jsonb
+  processing_status processing_status [not null, default: 'pending']
+  error_message text
+  created_by uuid [not null]
+  created_at timestamptz [not null, default: `now()`]
+  indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, contract_id, version_number) [unique]
+  }
+  Note: 'Immutable content per version; processing fields can change. Highest version is current. PDF source retains private object key; pasted text is stored in content_text. content_json reserved for future editor.'
+}
+
+Table template_versions {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  template_id uuid [not null]
+  version_number integer [not null]
+  source_type document_source [not null]
+  storage_key text
+  original_filename text
+  content_text text
+  content_json jsonb
+  processing_status processing_status [not null, default: 'pending']
+  error_message text
+  created_by uuid [not null]
+  created_at timestamptz [not null, default: `now()`]
+  indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, template_id, version_number) [unique]
+  }
+  Note: 'Versioned reference document so saved comparisons stay reproducible. Highest version is current. Same source rules as contract documents.'
+}
+
+Table document_chunks {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  contract_document_id uuid [not null]
+  chunk_index integer [not null]
+  content text [not null]
+  page_number integer
+  start_offset integer
+  end_offset integer
+  embedding vector
+  embedding_model varchar(150) [not null]
+  created_at timestamptz [not null, default: `now()`]
+  indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, contract_document_id, chunk_index) [unique]
+  }
+  Note: 'pgvector required; choose one embedding model and fixed vector dimension before migration. Search filters tenant AND selected current document. Page/offset locator enables citations.'
+}
+
+Table ai_analyses {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  contract_document_id uuid [not null]
+  template_version_id uuid
+  kind analysis_kind [not null]
+  status processing_status [not null, default: 'pending']
+  result jsonb
+  reviewed_fields jsonb
+  model varchar(150)
+  error_message text
+  requested_by uuid [not null]
+  created_at timestamptz [not null, default: `now()`]
+  completed_at timestamptz
+  indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, contract_document_id, kind, created_at)
+    (tenant_id, status)
+  }
+  Note: 'One analysis run per record. JSON result validated per kind: summary, risk flags with severity/evidence, proposed extraction fields, or comparison differences. reviewed_fields records accepted/dismissed values and actors for extraction only. Comparison requires template_version_id; other kinds must leave it null.'
+}
+
+Table contract_questions {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  contract_document_id uuid [not null]
+  asked_by uuid [not null]
+  question text [not null]
+  answer text
+  citations jsonb
+  model varchar(150)
+  status processing_status [not null, default: 'pending']
+  created_at timestamptz [not null, default: `now()`]
+  indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, contract_document_id, asked_by, created_at)
+  }
+  Note: 'Proposed lightweight per-user Q&A history (no chat threads in MVP). Citations contain validated chunk identifiers and source locators; unsupported answers explicitly say so. Retention subject to team agreement.'
+}
+
+// Composite tenant FKs require matching unique keys on the parent.
+Ref: memberships.user_id > users.id
+Ref: memberships.tenant_id > organizations.id
+Ref: invitations.tenant_id > organizations.id
+Ref: contracts.tenant_id > organizations.id
+Ref: tags.tenant_id > organizations.id
+Ref: templates.tenant_id > organizations.id
+Ref: contract_tags.(tenant_id, contract_id) > contracts.(tenant_id, id)
+Ref: contract_tags.(tenant_id, tag_id) > tags.(tenant_id, id)
+Ref: contract_status_history.(tenant_id, contract_id) > contracts.(tenant_id, id)
+Ref: contract_documents.(tenant_id, contract_id) > contracts.(tenant_id, id)
+Ref: template_versions.(tenant_id, template_id) > templates.(tenant_id, id)
+Ref: document_chunks.(tenant_id, contract_document_id) > contract_documents.(tenant_id, id)
+Ref: ai_analyses.(tenant_id, contract_document_id) > contract_documents.(tenant_id, id)
+Ref: ai_analyses.(tenant_id, template_version_id) > template_versions.(tenant_id, id)
+Ref: contract_questions.(tenant_id, contract_document_id) > contract_documents.(tenant_id, id)
+Ref: contract_tags.tenant_id > organizations.id
+Ref: contract_status_history.tenant_id > organizations.id
+Ref: contract_documents.tenant_id > organizations.id
+Ref: template_versions.tenant_id > organizations.id
+Ref: document_chunks.tenant_id > organizations.id
+Ref: ai_analyses.tenant_id > organizations.id
+Ref: contract_questions.tenant_id > organizations.id
+Ref: invitations.invited_by > users.id
+Ref: contracts.created_by > users.id
+Ref: contract_status_history.changed_by > users.id
+Ref: templates.created_by > users.id
+Ref: contract_documents.created_by > users.id
+Ref: template_versions.created_by > users.id
+Ref: ai_analyses.requested_by > users.id
+Ref: contract_questions.asked_by > users.id
+
+// All deletion, retention, status and source-type checks are specified in the review notes.
