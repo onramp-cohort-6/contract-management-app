@@ -4,12 +4,23 @@ import {
   useNotification,
   useWorkspace,
 } from '@/features/workspace/workspace-provider'
-import { deletePdf, downloadDocument } from '@/lib/demo-documents'
+import { downloadDocument } from '@/lib/demo-documents'
 import type { Contract, Status } from '@/lib/demo-models'
+import {
+  matchesDocument,
+  saveContractDraft,
+  type ContractDraft,
+} from './contract-save'
 import { changeContractStatus } from './contract-status'
 
 export function useContractActions() {
-  const { organization, updateOrganization, session } = useWorkspace()
+  const {
+    organization,
+    updateOrganization,
+    persistSession,
+    discardPdf,
+    session,
+  } = useWorkspace()
   const notify = useNotification()
 
   function update(id: string, replace: (current: Contract) => Contract) {
@@ -26,7 +37,7 @@ export function useContractActions() {
       () =>
         update(contract.id, (current) =>
           current.processing === 'Processing' &&
-          current.documentVersion === contract.documentVersion
+          matchesDocument(current, contract)
             ? { ...current, processing: 'Completed' }
             : current,
         ),
@@ -36,66 +47,43 @@ export function useContractActions() {
 
   function removePdf(key: string | undefined) {
     if (key)
-      void deletePdf(key).catch(() =>
-        notify('The local PDF could not be removed.'),
-      )
+      void discardPdf(key).then((deleted) => {
+        if (!deleted)
+          notify(
+            'The local PDF could not be removed. Cleanup will retry when the workspace reloads.',
+          )
+      })
   }
 
   return {
-    save(contract: Contract) {
-      const previous = organization.contracts.find(
-        (record) => record.id === contract.id,
+    save(contract: ContractDraft) {
+      const previous = contract.originalDocument
+      persistSession((current) =>
+        saveContractDraft(current, organization.id, contract),
       )
-      const next = changeContractStatus(
-        {
-          ...contract,
-          status: previous?.status ?? contract.status,
-          tags: [
-            ...new Set(contract.tags.map((tag) => tag.trim()).filter(Boolean)),
-          ],
-        },
-        contract.status,
-        session.profileName,
-      )
-
-      if (previous) {
-        update(contract.id, (current) =>
-          current.documentVersion === next.documentVersion
-            ? {
-                ...next,
-                processing: current.processing,
-                summaryGenerated: current.summaryGenerated,
-              }
-            : next,
-        )
-      } else {
-        updateOrganization(({ contracts }) => ({
-          contracts: [next, ...contracts],
-        }))
-      }
       notify(previous ? 'Contract updated' : 'Contract added')
-      if (previous?.documentKey !== next.documentKey)
+      if (previous?.documentKey !== contract.documentKey)
         removePdf(previous?.documentKey)
       if (
-        next.processing === 'Processing' &&
-        next.documentVersion !== previous?.documentVersion
+        contract.processing === 'Processing' &&
+        !matchesDocument(contract, previous ?? {})
       ) {
-        completeProcessing(next, 1500)
+        completeProcessing(contract, 1500)
       }
     },
     patch(contract: Contract, fields: Partial<Contract>) {
       update(contract.id, (current) =>
-        current.documentVersion === contract.documentVersion
+        matchesDocument(current, contract)
           ? { ...current, ...fields }
           : current,
       )
     },
     process(contract: Contract) {
-      update(contract.id, (current) => ({
-        ...current,
-        processing: 'Processing',
-        summaryGenerated: false,
-      }))
+      update(contract.id, (current) =>
+        matchesDocument(current, contract)
+          ? { ...current, processing: 'Processing', summaryGenerated: false }
+          : current,
+      )
       completeProcessing(contract, 900)
     },
     setStatus(contract: Contract, status: Status) {
@@ -105,11 +93,48 @@ export function useContractActions() {
       notify('Contract status updated')
     },
     remove(contract: Contract) {
-      updateOrganization(({ contracts }) => ({
-        contracts: contracts.filter((record) => record.id !== contract.id),
-      }))
-      notify('Contract deleted')
-      removePdf(contract.documentKey)
+      try {
+        persistSession((current) => {
+          const org = current.organizations.find(
+            ({ id }) => id === organization.id,
+          )
+          const record = org?.contracts.find(({ id }) => id === contract.id)
+          if (!record || !matchesDocument(record, contract)) {
+            throw new Error(
+              'This contract has changed. Reopen it before deleting it.',
+            )
+          }
+          return {
+            ...current,
+            pendingPdfDeletes: record.documentKey
+              ? [
+                  ...new Set([
+                    ...(current.pendingPdfDeletes ?? []),
+                    record.documentKey,
+                  ]),
+                ]
+              : current.pendingPdfDeletes,
+            organizations: current.organizations.map((item) =>
+              item.id === organization.id
+                ? {
+                    ...item,
+                    contracts: item.contracts.filter(
+                      ({ id }) => id !== record.id,
+                    ),
+                  }
+                : item,
+            ),
+          }
+        })
+        notify('Contract deleted')
+        removePdf(contract.documentKey)
+      } catch (error) {
+        notify(
+          error instanceof Error
+            ? error.message
+            : 'The contract could not be deleted.',
+        )
+      }
     },
     download(contract: Contract) {
       void downloadDocument(contract, contract.title)
