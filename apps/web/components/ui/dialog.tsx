@@ -19,7 +19,7 @@ export function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          'flex max-h-[calc(100dvh-32px)] w-[calc(100%-32px)] max-w-[680px] min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl motion-safe:animate-[dialog-in_0.18s_ease-out] [&>form]:flex [&>form]:min-h-0 [&>form]:flex-1 [&>form]:flex-col max-[520px]:max-h-[calc(100dvh-20px)] max-[520px]:w-[calc(100%-20px)] fixed top-1/2 left-1/2 z-[51] -translate-x-1/2 -translate-y-1/2 outline-none',
+          'flex max-h-[calc(100dvh-32px)] w-[calc(100%-32px)] max-w-[680px] min-w-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain rounded-xl border border-border bg-card shadow-2xl motion-safe:animate-[dialog-in_0.18s_ease-out] [&>form]:flex [&>form]:min-h-0 [&>form]:flex-1 [&>form]:flex-col max-[520px]:max-h-[calc(100dvh-20px)] max-[520px]:w-[calc(100%-20px)] fixed top-1/2 left-1/2 z-[51] -translate-x-1/2 -translate-y-1/2 outline-none',
           className,
         )}
         {...props}
