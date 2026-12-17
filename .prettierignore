@@ -1,0 +1,12 @@
+node_modules
+.next
+.turbo
+dist
+coverage
+pnpm-lock.yaml
+packages/database/src/generated
+*.dbml
+*.pdf
+*.svg
+*.tsbuildinfo
+next-env.d.ts
