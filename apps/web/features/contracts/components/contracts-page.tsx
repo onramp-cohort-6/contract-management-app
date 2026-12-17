@@ -1,4 +1,5 @@
 'use client'
+import Link from 'next/link'
 import {
   contractsTableClass,
   pageHeadingClass,
@@ -40,12 +41,14 @@ import {
   type SortField,
 } from '@/features/contracts/contract-query'
 import { ContractFilters } from '@/features/contracts/components/contract-filters'
+import { contractHref } from '../contract-routes'
 export function ContractsPage({
   contracts,
   query,
   onChange,
   onClear,
   onAdd,
+  onOpen,
   onEdit,
   onDownload,
   onDelete,
@@ -57,6 +60,7 @@ export function ContractsPage({
   onChange: (patch: Partial<ContractQuery>, replace?: boolean) => void
   onClear: () => void
   onAdd: () => void
+  onOpen: (id: string) => void
   onEdit: (c: Contract) => void
   onDownload: (c: Contract) => void
   onDelete: (c: Contract) => void
@@ -180,9 +184,12 @@ export function ContractsPage({
                       <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent text-primary">
                         <FileText size={15} />
                       </span>
-                      <span className="min-w-0 text-[13px] leading-snug font-semibold text-foreground [overflow-wrap:anywhere]">
+                      <Link
+                        href={contractHref({ id: c.id, query })}
+                        className="table-link min-w-0 text-left text-[13px] leading-snug font-semibold text-foreground underline-offset-3 [overflow-wrap:anywhere] hover:text-primary hover:underline"
+                      >
                         {c.title}
-                      </span>
+                      </Link>
                     </div>
                   </TableCell>
                   <TableCell role="cell">{c.counterparty}</TableCell>
@@ -208,6 +215,7 @@ export function ContractsPage({
                     <RowActions
                       label={`Actions for ${c.title}`}
                       actions={[
+                        { label: 'View contract', onClick: () => onOpen(c.id) },
                         ...(canEdit
                           ? [
                               {
