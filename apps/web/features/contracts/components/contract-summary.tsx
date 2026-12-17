@@ -99,7 +99,8 @@ export function ContractSummary({
             {(
               [
                 ['Parties', analysis.parties],
-                ['Important dates', analysis.dates],
+                ['Effective date', analysis.effectiveDate],
+                ['Expiry date', analysis.expiryDate],
                 ['Payment conditions', analysis.payment],
                 ['Renewal terms', analysis.renewal],
                 ['Termination', analysis.termination],
@@ -126,7 +127,8 @@ export function ContractSummary({
               !analysis.renewal &&
               !analysis.termination &&
               !analysis.liability &&
-              !analysis.dates && (
+              !analysis.effectiveDate &&
+              !analysis.expiryDate && (
                 <div className={`${emptyClass}`}>
                   <strong>No supported summary found</strong>
                   <p>Review the document directly.</p>
