@@ -146,6 +146,10 @@ test('day counts use calendar dates across a daylight-saving transition', () => 
   try {
     assert.equal(daysUntil('2027-10-31', new Date(2027, 9, 30, 23)), 1)
     assert.equal(daysUntil('2027-10-30', new Date(2027, 9, 31, 1)), -1)
+    const afterTransition = new Date(2027, 10, 1, 12)
+    assert.equal(new Date(2027, 9, 31).getTimezoneOffset(), -180)
+    assert.equal(afterTransition.getTimezoneOffset(), -120)
+    assert.equal(daysUntil('2027-10-31', afterTransition), -1)
   } finally {
     if (previous === undefined) delete process.env.TZ
     else process.env.TZ = previous
