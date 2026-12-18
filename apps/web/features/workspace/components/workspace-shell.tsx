@@ -32,7 +32,7 @@ const navigation: {
 }[] = [
   { name: 'Dashboard', icon: LayoutDashboard, href: '/dashboard' },
   { name: 'Contracts', icon: FileText, href: '/contracts' },
-  { name: 'Templates', icon: BookOpen },
+  { name: 'Templates', icon: BookOpen, href: '/templates' },
   { name: 'Members', icon: Users },
   { name: 'Settings', icon: Settings },
 ]
