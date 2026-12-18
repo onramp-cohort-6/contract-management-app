@@ -12,7 +12,9 @@ import {
 import type { Organization, Role } from '@/lib/demo-models'
 import {
   initialDemoSession,
+  permittedRolePreviews,
   readDemoSession,
+  reconcileDemoSession,
   writeDemoSession,
   type DemoSession,
 } from './demo-session'
@@ -28,7 +30,8 @@ type Workspace = {
   updateOrganization: (
     update: (current: Organization) => Partial<Organization>,
   ) => void
-  setRole: (role: Role) => void
+  previewRole: Role
+  setRolePreview: (role: Role) => void
 }
 
 const WorkspaceContext = createContext<Workspace | null>(null)
@@ -38,9 +41,15 @@ const NotificationsContext = createContext<((message: string) => void) | null>(
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [storedSession, setSession] = useState<DemoSession | null>(null)
+  const [restorationFailed, setRestorationFailed] = useState(false)
+  const [rolePreview, setRolePreview] = useState<Role>()
   const latestSession = useRef(initialDemoSession)
   const mounted = useRef(false)
   const session = storedSession ?? initialDemoSession
+  const previewRole =
+    rolePreview && permittedRolePreviews(session.role).includes(rolePreview)
+      ? rolePreview
+      : session.role
   const organization =
     session.organizations.find((item) => item.id === session.orgId) ??
     session.organizations[0]
@@ -55,7 +64,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           throw new Error('The workspace is no longer open.')
         return
       }
-      const next = update(latestSession.current)
+      const previous = latestSession.current
+      const next = reconcileDemoSession(update(previous))
       if (!writeDemoSession(next) && requirePersistence) {
         throw new Error(
           'The browser could not save this workspace change. Try again.',
@@ -63,6 +73,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
       latestSession.current = next
       setSession(next)
+      if (
+        next.orgId !== previous.orgId ||
+        next.profileEmail !== previous.profileEmail ||
+        next.role !== previous.role ||
+        next.authenticated !== previous.authenticated
+      ) {
+        setRolePreview(undefined)
+      }
     },
     [],
   )
@@ -75,8 +93,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     mounted.current = true
-    const restored = readDemoSession() ?? initialDemoSession
-    updateSession(() => restored)
+    try {
+      const restored = readDemoSession() ?? initialDemoSession
+      updateSession(() => restored)
+    } catch {
+      setRestorationFailed(true)
+    }
     return () => {
       mounted.current = false
     }
@@ -93,18 +115,30 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }))
   }
 
+  if (restorationFailed) {
+    return (
+      <main className="p-6">
+        <p role="alert">
+          The saved demo session could not be restored. Your browser data was
+          kept.
+        </p>
+      </main>
+    )
+  }
+
   return (
     <WorkspaceContext
       value={{
         ready: storedSession !== null,
         session,
         organization,
-        canEdit: session.role !== 'Viewer',
-        owner: session.role === 'Owner',
+        canEdit: session.authenticated && previewRole !== 'Viewer',
+        owner: session.authenticated && previewRole === 'Owner',
         updateSession,
         persistSession,
         updateOrganization,
-        setRole: (role) => updateSession((current) => ({ ...current, role })),
+        previewRole,
+        setRolePreview,
       }}
     >
       <Notifications>{children}</Notifications>

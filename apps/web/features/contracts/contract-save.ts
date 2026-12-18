@@ -1,4 +1,7 @@
-import type { DemoSession } from '@/features/workspace/demo-session'
+import {
+  activeDemoMembership,
+  type DemoSession,
+} from '@/features/workspace/demo-session'
 import { today } from '@/lib/demo-data'
 import type { Contract } from '@/lib/demo-models'
 import type { Suggestion } from './mock-analysis'
@@ -23,14 +26,9 @@ export function applyContractDetailPatch(
 }
 
 export function activeWorkspaceContract(session: DemoSession, id: string) {
-  if (
-    !session.authenticated ||
-    !session.accessibleOrgIds.includes(session.orgId)
+  return activeDemoMembership(session, session.orgId)?.org.contracts.find(
+    (contract) => contract.id === id,
   )
-    return
-  return session.organizations
-    .find((org) => org.id === session.orgId)
-    ?.contracts.find((contract) => contract.id === id)
 }
 
 export function matchesDocument(
@@ -48,13 +46,8 @@ export function assertDemoContractAccess(
   orgId: string,
   action: 'edit' | 'delete',
 ) {
-  if (
-    !session.authenticated ||
-    session.orgId !== orgId ||
-    !session.accessibleOrgIds.includes(orgId) ||
-    session.role === 'Viewer' ||
-    (action === 'delete' && session.role !== 'Owner')
-  ) {
+  const role = activeDemoMembership(session, orgId)?.member.role
+  if (!role || role === 'Viewer' || (action === 'delete' && role !== 'Owner')) {
     throw new Error(
       `Your current demo role cannot ${action} contracts in this workspace.`,
     )

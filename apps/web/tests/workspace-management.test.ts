@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { initialDemoSession } from '../features/workspace/demo-session'
+import {
+  initialDemoSession,
+  parseDemoSession,
+  signInDemoMember,
+} from '../features/workspace/demo-session'
+import { withMembershipRole } from './fixtures/demo-membership'
 import {
   acceptWorkspaceInvitation,
   changeWorkspaceMember,
@@ -20,7 +25,7 @@ test('workspace mutations require the active workspace and owner role', () => {
   assert.throws(
     () =>
       createWorkspaceInvitation(
-        { ...session, role: 'Editor' },
+        withMembershipRole(session, 'Editor'),
         first.id,
         'new@example.test',
         'Viewer',
@@ -30,7 +35,7 @@ test('workspace mutations require the active workspace and owner role', () => {
   assert.throws(
     () =>
       revokeWorkspaceInvitation(
-        { ...session, role: 'Viewer' },
+        withMembershipRole(session, 'Viewer'),
         first.id,
         'any',
       ),
@@ -80,8 +85,27 @@ test('last owner is protected and the active role changes in the same snapshot a
   )
   const removed = changeWorkspaceMember(promoted, first.id, owner.id)
   assert.ok(!removed.accessibleOrgIds.includes(first.id))
-  assert.equal(removed.orgId, second.id)
+  assert.equal(removed.authenticated, false)
   assert.ok(!removed.organizations[0].members.some((m) => m.id === owner.id))
+  assert.throws(
+    () => signInDemoMember(removed, owner.email),
+    /current demo member/,
+  )
+  const restored = parseDemoSession({
+    ...removed,
+    role: 'Owner',
+    accessibleOrgIds: [first.id, second.id],
+    authenticated: true,
+  })
+  assert.equal(restored?.authenticated, false)
+  assert.deepEqual(restored?.accessibleOrgIds, [])
+  assert.equal(
+    restored?.organizations[0].members.some((m) => m.id === owner.id),
+    false,
+  )
+  const signedIn = signInDemoMember(removed, colleague.email)
+  assert.equal(signedIn.profileEmail, colleague.email)
+  assert.deepEqual(signedIn.accessibleOrgIds, [first.id])
   assert.equal(session.role, 'Owner')
 })
 
@@ -178,7 +202,7 @@ test('settings validate input and update a profile across memberships without ch
   assert.throws(
     () =>
       saveOrganizationSettings(
-        { ...session, role: 'Editor' },
+        withMembershipRole(session, 'Editor'),
         first.id,
         'Name',
         '',
@@ -249,5 +273,53 @@ test('settings validate input and update a profile across memberships without ch
   assert.equal(
     profile.organizations[0].members.find((m) => m.id === colleague.id),
     colleague,
+  )
+})
+
+test('email changes refuse live invitations in any workspace where the profile has a membership', () => {
+  const email = 'pending@example.test'
+  const invite = {
+    id: 'email-conflict',
+    email,
+    status: 'Pending' as const,
+    expiry: '2099-01-01',
+    role: 'Owner' as const,
+  }
+  const other = { ...second, invitations: [...second.invitations, invite] }
+  const unrelated = { ...session, organizations: [first, other] }
+  assert.equal(
+    saveProfileSettings(unrelated, first.id, owner.email, owner.name, email)
+      .profileEmail,
+    email,
+  )
+  const related = {
+    ...session,
+    organizations: [first, { ...other, members: [...other.members, owner] }],
+  }
+  assert.throws(
+    () =>
+      saveProfileSettings(
+        related,
+        first.id,
+        owner.email,
+        owner.name,
+        email.toUpperCase(),
+      ),
+    /pending invitation/,
+  )
+  const expired = {
+    ...related,
+    organizations: [
+      first,
+      {
+        ...related.organizations[1],
+        invitations: [{ ...invite, expiry: '2000-01-01' }],
+      },
+    ],
+  }
+  assert.equal(
+    saveProfileSettings(expired, first.id, owner.email, owner.name, email)
+      .profileEmail,
+    email,
   )
 })

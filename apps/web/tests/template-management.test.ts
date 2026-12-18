@@ -11,6 +11,7 @@ import {
 } from '../features/templates/template-records'
 import { initialDemoSession } from '../features/workspace/demo-session'
 import { emptyContract, today } from '../lib/demo-data'
+import { withMembershipRole } from './fixtures/demo-membership'
 
 const [first, second] = initialDemoSession.organizations
 const original = {
@@ -24,7 +25,7 @@ const session = {
 }
 
 test('viewers can resolve their active workspace but cannot stage or save template changes', () => {
-  const viewer = { ...session, role: 'Viewer' as const }
+  const viewer = withMembershipRole(session, 'Viewer')
   assert.equal(templateWorkspace(viewer, first.id)?.templates[0], original)
   assert.equal(templateWorkspace(viewer, second.id), undefined)
   assert.equal(
@@ -46,7 +47,7 @@ test('viewers can resolve their active workspace but cannot stage or save templa
 })
 
 test('editors can save text templates with trimmed metadata and compare full provisions', () => {
-  const editor = { ...session, role: 'Editor' as const }
+  const editor = withMembershipRole(session, 'Editor')
   const text = 'Payment due within 30 days. Late fees require written notice.'
   const draft = {
     id: 'text-template',
@@ -114,7 +115,7 @@ test('replacement and removal retain PDF keys without modifying the earlier snap
     /template has changed/,
   )
   assert.throws(
-    () => removeTemplate({ ...saved, role: 'Editor' }, first.id, latest),
+    () => removeTemplate(withMembershipRole(saved, 'Editor'), first.id, latest),
     /cannot delete/,
   )
   const removed = removeTemplate(saved, first.id, latest)

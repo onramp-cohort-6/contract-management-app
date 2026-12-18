@@ -6,6 +6,9 @@ import { AuthScreen } from '../features/auth/components/auth-screen'
 import {
   findDemoMemberships,
   initialDemoSession,
+  parseDemoSession,
+  permittedRolePreviews,
+  signInDemoMember,
 } from '../features/workspace/demo-session'
 
 test('demo login labels its password for browser autocomplete', () => {
@@ -20,6 +23,26 @@ test('demo login labels its password for browser autocomplete', () => {
   assert.match(
     markup,
     /<input(?=[^>]*id="password")[^>]*autocomplete="current-password"/i,
+  )
+})
+
+test('role previews are capped by membership and legacy session grants are reconciled', () => {
+  const [first, second] = initialDemoSession.organizations
+  const editor = first.members.find((member) => member.role === 'Editor')
+  assert.ok(editor)
+  const restored = parseDemoSession({
+    ...initialDemoSession,
+    profileEmail: editor.email,
+    role: 'Owner',
+    accessibleOrgIds: [first.id, second.id],
+  })
+  assert.equal(restored?.role, 'Editor')
+  assert.deepEqual(restored?.accessibleOrgIds, [first.id])
+  assert.deepEqual(permittedRolePreviews('Editor'), ['Editor', 'Viewer'])
+  assert.deepEqual(permittedRolePreviews('Viewer'), ['Viewer'])
+  assert.throws(
+    () => signInDemoMember(initialDemoSession, 'unknown@example.test'),
+    /current demo member/,
   )
 })
 

@@ -10,6 +10,7 @@ import {
 import { initialDemoSession } from '../features/workspace/demo-session'
 import { emptyContract } from '../lib/demo-data'
 import { deletePdf } from '../lib/demo-documents'
+import { withMembershipRole } from './fixtures/demo-membership'
 
 test('extracts unambiguous symbols and preserves explicit currency and signs', () => {
   const cases = [
@@ -114,7 +115,8 @@ test('contract mutations enforce the current simulated workspace role', () => {
   const { session, org, draft } = replacement()
   const original = org.contracts[0]
   assert.throws(
-    () => saveContractDraft({ ...session, role: 'Viewer' }, org.id, draft),
+    () =>
+      saveContractDraft(withMembershipRole(session, 'Viewer'), org.id, draft),
     /cannot edit/,
   )
   assert.throws(
@@ -132,12 +134,13 @@ test('contract mutations enforce the current simulated workspace role', () => {
     /cannot edit/,
   )
   assert.equal(
-    saveContractDraft({ ...session, role: 'Editor' }, org.id, draft)
+    saveContractDraft(withMembershipRole(session, 'Editor'), org.id, draft)
       .organizations[0].contracts[0].documentKey,
     'new-pdf',
   )
   assert.throws(
-    () => removeContract({ ...session, role: 'Editor' }, org.id, original),
+    () =>
+      removeContract(withMembershipRole(session, 'Editor'), org.id, original),
     /cannot delete/,
   )
   const replaced = saveContractDraft(session, org.id, draft)

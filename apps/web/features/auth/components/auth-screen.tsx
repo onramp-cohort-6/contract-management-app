@@ -15,7 +15,7 @@ export function AuthScreen({
   onAccept,
 }: {
   organizations: Organization[]
-  onLogin: (email: string) => void
+  onLogin: (email: string) => string | void
   onRegister: (name: string, org: string, email: string) => void
   onAccept: (orgId: string, invitationId: string, name: string) => boolean
 }) {
@@ -178,7 +178,8 @@ export function AuthScreen({
               }
               setError('')
               if (mode === 'login') {
-                onLogin(email)
+                const issue = onLogin(email)
+                if (issue) setError(issue)
               } else {
                 onRegister(name.trim(), org.trim(), email.trim())
               }

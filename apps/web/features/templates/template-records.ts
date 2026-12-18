@@ -1,14 +1,11 @@
-import type { DemoSession } from '@/features/workspace/demo-session'
+import {
+  activeDemoMembership,
+  type DemoSession,
+} from '@/features/workspace/demo-session'
 import { today, type Template } from '@/lib/demo-data'
 
 export function templateWorkspace(session: DemoSession, orgId: string) {
-  if (
-    !session.authenticated ||
-    session.orgId !== orgId ||
-    !session.accessibleOrgIds.includes(orgId)
-  )
-    return
-  return session.organizations.find((org) => org.id === orgId)
+  return activeDemoMembership(session, orgId)?.org
 }
 
 function writableTemplate(
@@ -18,16 +15,17 @@ function writableTemplate(
   original: Template | undefined,
   action: 'edit' | 'delete' = 'edit',
 ) {
-  const workspace = templateWorkspace(session, orgId)
+  const membership = activeDemoMembership(session, orgId)
   if (
-    !workspace ||
-    session.role === 'Viewer' ||
-    (action === 'delete' && session.role !== 'Owner')
+    !membership ||
+    membership.member.role === 'Viewer' ||
+    (action === 'delete' && membership.member.role !== 'Owner')
   ) {
     throw new Error(
       `Your current demo role cannot ${action} templates in this workspace.`,
     )
   }
+  const workspace = membership.org
   const current = workspace.templates.find((template) => template.id === id)
   if (
     original
