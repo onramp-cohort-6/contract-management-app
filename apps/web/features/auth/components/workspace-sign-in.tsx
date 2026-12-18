@@ -6,14 +6,19 @@ import {
   initialDemoSession,
   type DemoSession,
 } from '@/features/workspace/demo-session'
-import { useWorkspace } from '@/features/workspace/workspace-provider'
+import { acceptWorkspaceInvitation } from '@/features/workspace/workspace-management'
+import {
+  useNotification,
+  useWorkspace,
+} from '@/features/workspace/workspace-provider'
 import { today } from '@/lib/demo-data'
 import type { Role } from '@/lib/demo-models'
 import { AuthScreen } from './auth-screen'
 
 export function WorkspaceSignIn() {
   const router = useRouter()
-  const { session, updateSession } = useWorkspace()
+  const { session, updateSession, persistSession } = useWorkspace()
+  const notify = useNotification()
 
   function signIn(
     identity: Pick<
@@ -83,62 +88,19 @@ export function WorkspaceSignIn() {
         )
       }}
       onAccept={(orgId, invitationId, name) => {
-        const org = session.organizations.find((item) => item.id === orgId)
-        const invitation = org?.invitations.find(
-          (item) => item.id === invitationId,
-        )
-        if (
-          !org ||
-          !invitation ||
-          invitation.status !== 'Pending' ||
-          invitation.expiry < today() ||
-          !name
-        )
+        try {
+          persistSession((current) =>
+            acceptWorkspaceInvitation(current, orgId, invitationId, name),
+          )
+        } catch (error) {
+          notify(
+            error instanceof Error
+              ? error.message
+              : 'The invitation could not be accepted.',
+          )
           return false
-
-        const member = org.members.find(
-          (item) => item.email.toLowerCase() === invitation.email.toLowerCase(),
-        )
-        const soleOwner =
-          member?.role === 'Owner' &&
-          org.members.filter((item) => item.role === 'Owner').length === 1
-        if (soleOwner && invitation.role !== 'Owner') return false
-
-        const members = member
-          ? org.members.map((item) =>
-              item.id === member.id ? { ...item, role: invitation.role } : item,
-            )
-          : [
-              ...org.members,
-              {
-                id: `m${Date.now()}`,
-                name,
-                email: invitation.email,
-                role: invitation.role,
-                joined: today(),
-              },
-            ]
-        signIn(
-          {
-            orgId,
-            profileName: name,
-            profileEmail: invitation.email,
-            role: invitation.role,
-          },
-          session.organizations.map((item) =>
-            item.id === orgId
-              ? {
-                  ...item,
-                  invitations: item.invitations.map((entry) =>
-                    entry.id === invitationId
-                      ? { ...entry, status: 'Accepted' }
-                      : entry,
-                  ),
-                  members,
-                }
-              : item,
-          ),
-        )
+        }
+        router.push('/dashboard')
         return true
       }}
     />
