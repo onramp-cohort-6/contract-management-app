@@ -58,7 +58,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const next = update(latestSession.current)
       if (!writeDemoSession(next) && requirePersistence) {
         throw new Error(
-          'The browser could not save the contract record. Try again.',
+          'The browser could not save this workspace change. Try again.',
         )
       }
       latestSession.current = next
