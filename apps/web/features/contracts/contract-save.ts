@@ -1,4 +1,5 @@
 import type { DemoSession } from '@/features/workspace/demo-session'
+import { today } from '@/lib/demo-data'
 import type { Contract } from '@/lib/demo-models'
 import type { Suggestion } from './mock-analysis'
 import { changeContractStatus } from './contract-status'
@@ -9,6 +10,17 @@ export type ContractDraft = Contract & { originalDocument?: DocumentRevision }
 export type ContractDetailPatch = Partial<
   Pick<Contract, Suggestion['key'] | 'summaryGenerated'>
 >
+
+export function applyContractDetailPatch(
+  current: Contract,
+  fields: ContractDetailPatch,
+  actor: string,
+): Contract {
+  const next = { ...current, ...fields }
+  return fields.expiry === undefined
+    ? { ...next, updated: today() }
+    : changeContractStatus(next, current.status, actor)
+}
 
 export function activeWorkspaceContract(session: DemoSession, id: string) {
   if (
