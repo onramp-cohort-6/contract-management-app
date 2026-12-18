@@ -20,9 +20,10 @@ import {
   useWorkspace,
 } from '@/features/workspace/workspace-provider'
 import { today } from '@/lib/demo-data'
-import { downloadDocument } from '@/lib/demo-documents'
+import { downloadDocument, getPdf } from '@/lib/demo-documents'
 import type { Template } from '@/lib/demo-models'
 import {
+  forgetFailedTemplateStage,
   removeTemplate,
   saveTemplate,
   stageTemplatePdf,
@@ -136,6 +137,19 @@ export function TemplatesView() {
               stageTemplatePdf(current, workspace.id, id, dialog.original, key),
             )
             return key
+          }}
+          onFailedPdf={(key) => {
+            void getPdf(key)
+              .then((pdf) => {
+                // A rejected upload can leave a marker even when no blob was written.
+                if (!pdf)
+                  persistSession((current) =>
+                    forgetFailedTemplateStage(current, workspace.id, key),
+                  )
+              })
+              .catch(() => {
+                // Keep the marker if the storage check or the session write fails.
+              })
           }}
           onSave={(template) => {
             persistSession((current) =>
