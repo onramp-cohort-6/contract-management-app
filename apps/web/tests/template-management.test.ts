@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { contractHref } from '../features/contracts/contract-routes'
 import { compare } from '../features/contracts/mock-analysis'
 import {
+  forgetFailedTemplateStage,
   removeTemplate,
   saveTemplate,
   stageTemplatePdf,
@@ -146,4 +147,47 @@ test('changing workspaces after staging prevents committing an in-flight templat
   )
   assert.deepEqual(moved.pendingPdfDeletes, ['unused-pdf'])
   assert.equal(moved.organizations[0].templates[0].documentKey, 'original-pdf')
+})
+
+test('failed template stage cleanup removes only the identified marker', () => {
+  const staged = stageTemplatePdf(
+    { ...session, pendingPdfDeletes: ['retired-pdf', 'other-stage'] },
+    first.id,
+    original.id,
+    original,
+    'failed-upload',
+  )
+  const next = forgetFailedTemplateStage(staged, first.id, 'failed-upload')
+  assert.deepEqual(next.pendingPdfDeletes, ['retired-pdf', 'other-stage'])
+  assert.equal(next.organizations, staged.organizations)
+  assert.deepEqual(staged.pendingPdfDeletes, [
+    'retired-pdf',
+    'other-stage',
+    'failed-upload',
+  ])
+  assert.equal(forgetFailedTemplateStage(next, first.id, 'failed-upload'), next)
+})
+
+test('failed template stage cleanup preserves keys referenced in any workspace', () => {
+  const contract = { ...emptyContract(), documentKey: 'other-workspace-pdf' }
+  const staged = {
+    ...session,
+    organizations: [
+      session.organizations[0],
+      { ...second, contracts: [contract] },
+    ],
+    pendingPdfDeletes: ['original-pdf', 'other-workspace-pdf', 'failed-upload'],
+  }
+  assert.equal(
+    forgetFailedTemplateStage(staged, first.id, 'original-pdf'),
+    staged,
+  )
+  assert.equal(
+    forgetFailedTemplateStage(staged, first.id, 'other-workspace-pdf'),
+    staged,
+  )
+  assert.equal(
+    forgetFailedTemplateStage(staged, second.id, 'failed-upload'),
+    staged,
+  )
 })

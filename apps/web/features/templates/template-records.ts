@@ -62,6 +62,29 @@ export function stageTemplatePdf(
   }
 }
 
+export function forgetFailedTemplateStage(
+  session: DemoSession,
+  orgId: string,
+  key: string,
+): DemoSession {
+  if (
+    !templateWorkspace(session, orgId) ||
+    !session.pendingPdfDeletes?.includes(key) ||
+    session.organizations.some(
+      ({ contracts, templates }) =>
+        contracts.some((record) => record.documentKey === key) ||
+        templates.some((record) => record.documentKey === key),
+    )
+  )
+    return session
+  return {
+    ...session,
+    pendingPdfDeletes: session.pendingPdfDeletes.filter(
+      (entry) => entry !== key,
+    ),
+  }
+}
+
 export function saveTemplate(
   session: DemoSession,
   orgId: string,
