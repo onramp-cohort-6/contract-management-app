@@ -8,10 +8,15 @@ import { readContractQuery } from '../features/contracts/contract-query'
 import { contractHref } from '../features/contracts/contract-routes'
 import {
   activeWorkspaceContract,
+  applyContractDetailPatch,
   updateContractDetails,
 } from '../features/contracts/contract-save'
-import { initialDemoSession } from '../features/workspace/demo-session'
-import { emptyContract } from '../lib/demo-data'
+import {
+  initialDemoSession,
+  readDemoSession,
+  writeDemoSession,
+} from '../features/workspace/demo-session'
+import { emptyContract, today } from '../lib/demo-data'
 
 const contract = {
   ...emptyContract(),
@@ -95,6 +100,123 @@ test('detail mutations reject stale revisions, viewers, and actions from another
     activeWorkspaceContract(session, contract.id)?.summaryGenerated,
     false,
   )
+})
+
+const active = {
+  ...contract,
+  status: 'Active' as const,
+  expiry: '2099-01-01',
+  updated: '2000-01-01',
+  history: [
+    {
+      from: 'Draft' as const,
+      to: 'Active' as const,
+      by: 'Reviewer',
+      date: '2000-01-01',
+    },
+  ],
+}
+
+test('accepting a past expiry records one System transition and updates the modification date', () => {
+  const fields = { expiry: '2000-02-01' }
+  const next = applyContractDetailPatch(active, fields, session.profileName)
+
+  assert.equal(next.expiry, fields.expiry)
+  assert.equal(next.status, 'Expired')
+  assert.equal(next.updated, today())
+  assert.deepEqual(next.history, [
+    ...active.history,
+    { from: 'Active', to: 'Expired', by: 'System', date: next.updated },
+  ])
+  assert.deepEqual(
+    applyContractDetailPatch(next, fields, session.profileName).history,
+    next.history,
+  )
+})
+
+test('future and current-day expiries keep Active and preserve other lifecycle states', () => {
+  for (const expiry of ['2099-12-31', today()]) {
+    const next = applyContractDetailPatch(
+      active,
+      { expiry },
+      session.profileName,
+    )
+    assert.equal(next.status, 'Active')
+    assert.deepEqual(next.history, active.history)
+    assert.equal(next.updated, today())
+  }
+
+  for (const status of ['Draft', 'Expired', 'Terminated'] as const) {
+    const next = applyContractDetailPatch(
+      { ...active, status },
+      { expiry: '2000-02-01' },
+      session.profileName,
+    )
+    assert.equal(next.status, status)
+    assert.deepEqual(next.history, active.history)
+  }
+})
+
+test('other metadata patches stamp the date and preserve revision, history and status', () => {
+  const original = {
+    ...active,
+    expiry: '2000-02-01',
+    documentKey: 'sample-pdf',
+  }
+  const next = applyContractDetailPatch(
+    original,
+    { counterparty: 'Updated party' },
+    session.profileName,
+  )
+  assert.deepEqual(next, {
+    ...original,
+    counterparty: 'Updated party',
+    updated: today(),
+  })
+})
+
+test('a failed storage write leaves the previous metadata, modification date and history intact', (t) => {
+  const original = {
+    ...session,
+    organizations: [
+      { ...first, contracts: [active] },
+      session.organizations[1],
+    ],
+  }
+  const stored = JSON.stringify(original)
+  const previousStorage = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'sessionStorage',
+  )
+  t.after(() => {
+    if (previousStorage)
+      Object.defineProperty(globalThis, 'sessionStorage', previousStorage)
+    else Reflect.deleteProperty(globalThis, 'sessionStorage')
+  })
+  const setItem = t.mock.fn<(key: string, value: string) => void>(() => {
+    throw new Error('Storage quota exceeded')
+  })
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: { getItem: () => stored, setItem },
+  })
+
+  const expiry = '2000-02-01'
+  const updated = updateContractDetails(original, first.id, active, (current) =>
+    applyContractDetailPatch(current, { expiry }, original.profileName),
+  )
+  assert.equal(writeDemoSession(updated), false)
+  assert.equal(setItem.mock.callCount(), 1)
+  const attempted = activeWorkspaceContract(updated, active.id)
+  assert.equal(attempted?.expiry, expiry)
+  assert.equal(attempted.status, 'Expired')
+  assert.equal(attempted.updated, today())
+  assert.equal(attempted.history.at(-1)?.by, 'System')
+  assert.equal(setItem.mock.calls[0].arguments[1], JSON.stringify(updated))
+  assert.equal(JSON.stringify(original), stored)
+  const restored = readDemoSession()
+  assert.ok(restored)
+  assert.deepEqual(activeWorkspaceContract(restored, active.id), active)
 })
 
 test('detail back link restores the filtered library and viewers lack write controls', () => {

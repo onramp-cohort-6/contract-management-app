@@ -8,6 +8,7 @@ import { downloadDocument } from '@/lib/demo-documents'
 import type { Contract, Status } from '@/lib/demo-models'
 import {
   activeWorkspaceContract,
+  applyContractDetailPatch,
   matchesDocument,
   removeContract,
   saveContractDraft,
@@ -75,7 +76,9 @@ export function useContractActions() {
       }
     },
     patch(contract: Contract, fields: ContractDetailPatch) {
-      return updateDetails(contract, (current) => ({ ...current, ...fields }))
+      return updateDetails(contract, (current, actor) =>
+        applyContractDetailPatch(current, fields, actor),
+      )
     },
     process(contract: Contract) {
       const started = updateDetails(contract, (current) => {
