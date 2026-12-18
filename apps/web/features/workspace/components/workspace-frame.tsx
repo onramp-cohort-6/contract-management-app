@@ -77,6 +77,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         onSignOut={() => {
           updateSession((current) => ({ ...current, authenticated: false }))
         }}
+        onProfileSettings={() => router.push('/settings?tab=personal')}
         onRoleChange={(next) => {
           setRole(next)
           notify(`Prototype role: ${next}`)
