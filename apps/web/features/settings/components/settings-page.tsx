@@ -52,10 +52,13 @@ export function SettingsPage({
     .join('')
     .toUpperCase()
   const reset = () => {
-    setOrgName(org.name)
-    setDescription(org.description)
-    setName(profileName)
-    setEmail(profileEmail)
+    if (organization) {
+      setOrgName(org.name)
+      setDescription(org.description)
+    } else {
+      setName(profileName)
+      setEmail(profileEmail)
+    }
     setSaved(false)
     setError('')
   }

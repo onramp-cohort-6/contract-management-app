@@ -16,7 +16,8 @@ import { SettingsSkeleton } from './settings-skeleton'
 
 export function SettingsView() {
   const params = useSearchParams()
-  const { ready, session, organization, persistSession } = useWorkspace()
+  const { ready, session, organization, persistSession, previewRole } =
+    useWorkspace()
   const notify = useNotification()
 
   if (!ready) return <SettingsSkeleton />
@@ -38,7 +39,7 @@ export function SettingsView() {
   return (
     <SettingsPage
       org={workspace}
-      role={session.role}
+      role={previewRole}
       profileName={session.profileName}
       profileEmail={session.profileEmail}
       tab={params.get('tab') === 'personal' ? 'Personal' : 'Organization'}
