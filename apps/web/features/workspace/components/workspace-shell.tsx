@@ -22,7 +22,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { PactlySelect } from '@/components/pactly-select'
-import { roleSchema, type Organization, type Role } from '@/lib/demo-models'
+import type { Organization, Role } from '@/lib/demo-models'
 import type { WorkspacePage } from './workspace-frame'
 
 const navigation: {
@@ -48,6 +48,7 @@ export function WorkspaceShell({
   profileName,
   profileEmail,
   role,
+  roleOptions,
   onSwitchOrganization,
   onSignOut,
   onProfileSettings,
@@ -62,6 +63,7 @@ export function WorkspaceShell({
   profileName: string
   profileEmail: string
   role: Role
+  roleOptions: Role[]
   onSwitchOrganization: (organization: Organization) => void
   onSignOut: () => void
   onProfileSettings?: () => void
@@ -328,7 +330,8 @@ export function WorkspaceShell({
                 disabled={!onProfileSettings}
                 onClick={() => {
                   setProfileMenu(false)
-                  profileToggleRef.current?.focus()
+                  if (mobileNavOpen) setMobileNavOpen(false)
+                  else profileToggleRef.current?.focus()
                   onProfileSettings?.()
                 }}
               >
@@ -403,12 +406,12 @@ export function WorkspaceShell({
           </div>
           <div className="flex shrink-0 items-center gap-2 max-[520px]:[&>.icon-button]:hidden max-[520px]:[&>.avatar]:hidden">
             <Label className="flex min-w-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground [&_[data-slot=select-trigger]]:min-w-0">
-              <span className="max-[520px]:hidden">Demo role</span>{' '}
+              <span className="max-[520px]:hidden">Role preview</span>{' '}
               <PactlySelect
                 aria-label="Prototype role switcher"
                 className="min-h-0! border-0! p-0! text-[11px]! text-[#59647a]! max-[520px]:text-xs!"
                 value={role}
-                items={roleSchema.options}
+                items={roleOptions}
                 onValueChange={onRoleChange}
               />
             </Label>

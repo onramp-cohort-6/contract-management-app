@@ -17,6 +17,7 @@ import {
   writeDemoSession,
 } from '../features/workspace/demo-session'
 import { emptyContract, today } from '../lib/demo-data'
+import { withMembershipRole } from './fixtures/demo-membership'
 
 const contract = {
   ...emptyContract(),
@@ -68,7 +69,7 @@ test('detail mutations reject stale revisions, viewers, and actions from another
   assert.throws(
     () =>
       updateContractDetails(
-        { ...session, role: 'Viewer' },
+        withMembershipRole(session, 'Viewer'),
         first.id,
         contract,
         generate,
@@ -87,7 +88,7 @@ test('detail mutations reject stale revisions, viewers, and actions from another
   )
 
   const updated = updateContractDetails(
-    { ...session, role: 'Editor' },
+    withMembershipRole(session, 'Editor'),
     first.id,
     contract,
     generate,

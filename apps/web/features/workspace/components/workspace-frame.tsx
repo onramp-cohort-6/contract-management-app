@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { WorkspaceSignIn } from '@/features/auth/components/workspace-sign-in'
 import { activeWorkspaceContract } from '@/features/contracts/contract-save'
 import { useNotification, useWorkspace } from '../workspace-provider'
+import { permittedRolePreviews } from '../demo-session'
 import { WorkspaceShell } from './workspace-shell'
 
 const pages = {
@@ -23,8 +24,14 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const { id } = useParams<{ id?: string }>()
   const router = useRouter()
   const notify = useNotification()
-  const { ready, session, organization, updateSession, setRole } =
-    useWorkspace()
+  const {
+    ready,
+    session,
+    organization,
+    updateSession,
+    previewRole,
+    setRolePreview,
+  } = useWorkspace()
   if (!ready) {
     return (
       <main className="mx-auto min-h-dvh max-w-[1560px] px-[clamp(18px,3vw,40px)] pt-8">
@@ -59,19 +66,15 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         contract={contract}
         profileName={profileName}
         profileEmail={profileEmail}
-        role={role}
+        role={previewRole}
+        roleOptions={permittedRolePreviews(role)}
         onSwitchOrganization={(next) => {
           if (!accessibleOrgIds.includes(next.id)) return
-          updateSession((current) => ({
-            ...current,
-            orgId: next.id,
-            role:
-              next.members.find(
-                (item) =>
-                  item.email.toLowerCase() ===
-                  current.profileEmail.toLowerCase(),
-              )?.role ?? 'Viewer',
-          }))
+          updateSession((current) =>
+            current.accessibleOrgIds.includes(next.id)
+              ? { ...current, orgId: next.id }
+              : current,
+          )
           router.push('/dashboard')
         }}
         onSignOut={() => {
@@ -79,8 +82,8 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         }}
         onProfileSettings={() => router.push('/settings?tab=personal')}
         onRoleChange={(next) => {
-          setRole(next)
-          notify(`Prototype role: ${next}`)
+          setRolePreview(next)
+          notify(`Role preview: ${next}`)
         }}
         notify={notify}
       >

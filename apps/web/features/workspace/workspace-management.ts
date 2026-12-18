@@ -1,7 +1,12 @@
 import { z } from 'zod'
 import { dateFromNow, today } from '@/lib/demo-data'
 import { roleSchema, type Organization, type Role } from '@/lib/demo-models'
-import { findDemoMemberships, type DemoSession } from './demo-session'
+import {
+  activeDemoMembership,
+  findDemoMemberships,
+  reconcileDemoSession,
+  type DemoSession,
+} from './demo-session'
 
 const emailKey = (email: string) => email.trim().toLowerCase()
 
@@ -13,13 +18,7 @@ function validatedEmail(email: string) {
 }
 
 export function managedWorkspace(session: DemoSession, orgId: string) {
-  if (
-    !session.authenticated ||
-    session.orgId !== orgId ||
-    !session.accessibleOrgIds.includes(orgId)
-  )
-    return
-  return session.organizations.find((org) => org.id === orgId)
+  return activeDemoMembership(session, orgId)?.org
 }
 
 function requireWorkspace(
@@ -27,11 +26,11 @@ function requireWorkspace(
   orgId: string,
   ownerOnly = false,
 ) {
-  const org = managedWorkspace(session, orgId)
-  if (!org) throw new Error('This workspace is no longer available.')
-  if (ownerOnly && session.role !== 'Owner')
+  const membership = activeDemoMembership(session, orgId)
+  if (!membership) throw new Error('This workspace is no longer available.')
+  if (ownerOnly && membership.member.role !== 'Owner')
     throw new Error('Only owners can make this workspace change.')
-  return org
+  return membership.org
 }
 
 function replaceWorkspace(
@@ -135,24 +134,7 @@ export function changeWorkspaceMember(
       : org.members.filter((item) => item.id !== id),
   })
   if (emailKey(member.email) !== emailKey(session.profileEmail)) return updated
-  if (nextRole) return { ...updated, role: nextRole }
-
-  const accessibleOrgIds = updated.accessibleOrgIds.filter(
-    (item) => item !== orgId,
-  )
-  const nextOrg = updated.organizations.find((item) =>
-    accessibleOrgIds.includes(item.id),
-  )
-  const nextMembership = nextOrg?.members.find(
-    (item) => emailKey(item.email) === emailKey(session.profileEmail),
-  )
-  return {
-    ...updated,
-    accessibleOrgIds,
-    orgId: nextOrg?.id ?? orgId,
-    authenticated: Boolean(nextOrg),
-    role: nextMembership?.role ?? 'Viewer',
-  }
+  return reconcileDemoSession(updated)
 }
 
 export function acceptWorkspaceInvitation(
@@ -237,6 +219,21 @@ export function saveProfileSettings(
     throw new Error(
       'This email address already belongs to another demo account.',
     )
+  }
+  if (previous !== profileEmail) {
+    const date = today()
+    const conflict = findDemoMemberships(session.organizations, previous).some(
+      ({ org }) =>
+        org.invitations.some(
+          (invite) =>
+            emailKey(invite.email) === profileEmail &&
+            pendingInvite(invite, date),
+        ),
+    )
+    if (conflict)
+      throw new Error(
+        'This email address has a pending invitation in one of your workspaces.',
+      )
   }
   return {
     ...session,
