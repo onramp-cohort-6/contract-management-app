@@ -14,6 +14,10 @@ import { Modal } from '@/components/modal'
 import { PdfPreview } from '@/components/pdf-preview'
 import { savePdf, validatePdf } from '@/lib/demo-documents'
 import type { Template } from '@/lib/demo-data'
+
+const missingTemplateDetails =
+  'Provide a template name and a PDF or reference text.'
+
 export function TemplateDialog({
   template,
   viewing,
@@ -22,6 +26,7 @@ export function TemplateDialog({
   onDownload,
   onSave,
   onStagePdf,
+  onFailedPdf,
 }: {
   template: Template
   onClose: () => void
@@ -32,12 +37,14 @@ export function TemplateDialog({
       existing?: never
       onSave?: never
       onStagePdf?: never
+      onFailedPdf?: never
     }
   | {
       viewing?: false
       existing: boolean
       onSave: (t: Template) => void
       onStagePdf: (id: string) => string
+      onFailedPdf: (key: string) => void
       onDownload?: never
     }
 )) {
@@ -47,6 +54,13 @@ export function TemplateDialog({
     [saving, setSaving] = useState(false),
     [preview, setPreview] = useState(false)
   const savingRef = useRef(false)
+  function changeField(field: 'name' | 'description' | 'text', value: string) {
+    setDraft((current) => ({ ...current, [field]: value }))
+    if (field !== 'description') {
+      setError((current) => (current === missingTemplateDetails ? '' : current))
+    }
+  }
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
@@ -55,16 +69,23 @@ export function TemplateDialog({
       !draft.name.trim() ||
       (!draft.text.trim() && !file && !draft.documentKey)
     ) {
-      setError('Provide a template name and a PDF or reference text.')
+      setError(missingTemplateDetails)
       return
     }
     savingRef.current = true
     setSaving(true)
     setError('')
     try {
-      const key = file
-        ? await savePdf(file, onStagePdf(draft.id))
-        : draft.documentKey
+      let key = draft.documentKey
+      if (file) {
+        const stagedKey = onStagePdf(draft.id)
+        try {
+          key = await savePdf(file, stagedKey)
+        } catch (error) {
+          onFailedPdf(stagedKey)
+          throw error
+        }
+      }
       if (!form.isConnected) return
       onSave({
         ...draft,
@@ -102,9 +123,9 @@ export function TemplateDialog({
               <Input
                 id="template-name"
                 value={draft.name}
-                disabled={viewing}
-                required
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                readOnly={viewing}
+                required={!viewing}
+                onChange={(e) => changeField('name', e.target.value)}
               />
             </div>
             <div className={`${fieldClass} col-span-full`}>
@@ -112,10 +133,8 @@ export function TemplateDialog({
               <Input
                 id="template-description"
                 value={draft.description}
-                disabled={viewing}
-                onChange={(e) =>
-                  setDraft({ ...draft, description: e.target.value })
-                }
+                readOnly={viewing}
+                onChange={(e) => changeField('description', e.target.value)}
               />
             </div>
             {!viewing && (
@@ -177,11 +196,12 @@ export function TemplateDialog({
                 className="min-h-[150px]"
                 id="template-text"
                 value={draft.text}
-                disabled={viewing}
-                onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+                readOnly={viewing}
+                onChange={(e) => changeField('text', e.target.value)}
+                aria-describedby="template-text-help"
                 placeholder="Paste the reference agreement text..."
               />
-              <small>
+              <small id="template-text-help">
                 {viewing
                   ? 'Comparison uses the available reference text.'
                   : 'For this prototype, paste the PDF text to enable comparison. Automatic PDF parsing is not connected yet.'}
