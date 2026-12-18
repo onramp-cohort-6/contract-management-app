@@ -33,8 +33,8 @@ const navigation: {
   { name: 'Dashboard', icon: LayoutDashboard, href: '/dashboard' },
   { name: 'Contracts', icon: FileText, href: '/contracts' },
   { name: 'Templates', icon: BookOpen, href: '/templates' },
-  { name: 'Members', icon: Users },
-  { name: 'Settings', icon: Settings },
+  { name: 'Members', icon: Users, href: '/members' },
+  { name: 'Settings', icon: Settings, href: '/settings' },
 ]
 const navItemClass =
   'flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-[13px] font-medium text-muted-foreground group-data-[collapsed=true]/sidebar:min-[821px]:justify-center group-data-[collapsed=true]/sidebar:min-[821px]:px-0'
