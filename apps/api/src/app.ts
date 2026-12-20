@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import express, { type Express, type ErrorRequestHandler } from 'express'
 import helmet from 'helmet'
 import { rateLimit } from 'express-rate-limit'
@@ -18,8 +19,8 @@ export function createApp(
   app.disable('x-powered-by')
   app.use(helmet())
   if (auth) {
-    app.use('/auth', auth.headers)
-    if (organizations) app.use('/organizations', auth.headers)
+    const paths = organizations ? ['/auth', '/organizations'] : ['/auth']
+    app.use(paths, auth.headers, auth.preflight)
   }
   app.use(
     rateLimit({
@@ -53,17 +54,10 @@ export function createApp(
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' })
   })
-  const handleError: ErrorRequestHandler = (
-    error: unknown,
-    _req,
-    res,
-    next,
-  ) => {
-    if (res.headersSent) {
-      next(error)
-      return
-    }
-    if (error instanceof HttpError) {
+  const handleError: ErrorRequestHandler = (error: unknown, req, res, next) => {
+    // Express recognizes error middleware by its four-argument signature.
+    void next
+    if (!res.headersSent && error instanceof HttpError) {
       res
         .status(error.status)
         .json(apiErrorSchema.parse({ error: error.message }))
@@ -73,10 +67,32 @@ export function createApp(
       typeof error === 'object' && error !== null && 'status' in error
         ? error.status
         : undefined
-    const clientError = status === 400 || status === 413 || status === 415
-    res.status(clientError ? status : 500).json({
-      error: clientError ? 'Invalid request' : 'Internal server error',
-    })
+    if (
+      !res.headersSent &&
+      (status === 400 || status === 413 || status === 415)
+    ) {
+      res.status(status).json({ error: 'Invalid request' })
+      return
+    }
+
+    const requestId = randomUUID()
+    const route: unknown = req.route?.path
+    // Log only the registered route template and generated ID, never the URL or exception.
+    process.stderr.write(
+      JSON.stringify({
+        event: 'unexpected_api_error',
+        requestId,
+        method: req.method,
+        route: typeof route === 'string' ? route : null,
+        status: 500,
+      }) + '\n',
+    )
+    if (res.headersSent) {
+      res.destroy()
+      return
+    }
+    res.set('X-Request-ID', requestId)
+    res.status(500).json({ error: 'Internal server error' })
   }
   app.use(handleError)
   return app

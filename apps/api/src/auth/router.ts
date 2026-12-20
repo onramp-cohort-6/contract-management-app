@@ -55,6 +55,7 @@ export function requireAuth(
 
 export type AuthRoutes = {
   headers: RequestHandler
+  preflight: RequestHandler
   protect: RequestHandler
   router: Router
 }
@@ -96,20 +97,46 @@ export function createAuthRoutes(
     if (req.get('Origin') === options.origin) {
       res.set('Access-Control-Allow-Origin', options.origin)
       res.set('Access-Control-Allow-Credentials', 'true')
+      res.set('Access-Control-Expose-Headers', 'Retry-After, X-Request-ID')
     }
     next()
   }
 
-  const protect: RequestHandler = (req, res, next) => {
-    const origin = req.get('Origin')
-    const trusted = origin === options.origin
-    if (req.method === 'OPTIONS') {
-      if (!trusted) throw new HttpError(403, 'Origin not allowed')
-      res.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE')
-      res.set('Access-Control-Allow-Headers', 'Content-Type, X-Pactly-CSRF')
-      res.status(204).end()
+  const allowedMethods = ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE']
+  const allowedHeaders = ['Content-Type', 'X-Pactly-CSRF']
+  const preflight: RequestHandler = (req, res, next) => {
+    if (req.method !== 'OPTIONS') {
+      next()
       return
     }
+    res.vary('Access-Control-Request-Method')
+    res.vary('Access-Control-Request-Headers')
+    const method = req.get('Access-Control-Request-Method')
+    const requestedHeaders = req.get('Access-Control-Request-Headers')
+    if (
+      req.get('Origin') !== options.origin ||
+      !method ||
+      !allowedMethods.includes(method) ||
+      requestedHeaders
+        ?.split(',')
+        .some(
+          (header) =>
+            !allowedHeaders.some(
+              (allowed) =>
+                allowed.toLowerCase() === header.trim().toLowerCase(),
+            ),
+        )
+    ) {
+      throw new HttpError(403, 'CORS preflight not allowed')
+    }
+    res.set('Access-Control-Allow-Methods', allowedMethods.join(', '))
+    res.set('Access-Control-Allow-Headers', allowedHeaders.join(', '))
+    res.status(204).end()
+  }
+
+  const protect: RequestHandler = (req, _res, next) => {
+    const origin = req.get('Origin')
+    const trusted = origin === options.origin
     if (
       (origin && !trusted) ||
       (!['GET', 'HEAD'].includes(req.method) &&
@@ -226,5 +253,5 @@ export function createAuthRoutes(
       res.json(authResponseSchema.parse({ user: res.locals.user }))
     },
   )
-  return { headers, protect, router }
+  return { headers, preflight, protect, router }
 }
