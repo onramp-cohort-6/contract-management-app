@@ -86,8 +86,9 @@ Table invitations {
   indexes {
     (tenant_id, id) [unique]
     (tenant_id, email)
+    invited_by
   }
-  Note: 'Pending/expired/accepted/revoked derived from dates. Verify recipient email and consume the token atomically.'
+  Note: 'Seven-day invitations. Pending/expired/accepted/revoked derived from dates. Verify recipient email, lock the organization, and consume the token with the membership write.'
 }
 
 Table contracts {
