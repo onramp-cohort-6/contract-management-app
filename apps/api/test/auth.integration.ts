@@ -1,0 +1,264 @@
+import assert from 'node:assert/strict'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { test } from 'node:test'
+import { createDatabase } from '@pactly/database'
+import { createApp } from '../src/app.js'
+import {
+  accessTokens,
+  hashPassword,
+  refreshDigest,
+} from '../src/auth/credentials.js'
+import {
+  accessCookie,
+  createAuthRouter,
+  refreshCookie,
+} from '../src/auth/router.js'
+import { createSessionService } from '../src/auth/session-service.js'
+
+const origin = 'https://app.example.com'
+const password = 'integration fixture password'
+const url = process.env.TEST_DATABASE_URL
+assert(
+  url,
+  'Set TEST_DATABASE_URL to a disposable, migrated PostgreSQL database',
+)
+
+test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
+  const db = createDatabase(url)
+  const email = `auth-${randomUUID()}@example.com`
+  t.after(async () => {
+    try {
+      await db.user.deleteMany({ where: { email } })
+    } finally {
+      await db.$disconnect()
+    }
+  })
+  const account = await db.user.create({
+    data: {
+      email,
+      name: 'Auth fixture',
+      passwordHash: await hashPassword(password),
+    },
+  })
+  const key = randomBytes(32)
+  const auth = createAuthRouter(createSessionService(db, key), {
+    origin,
+    secure: true,
+  })
+  const server = createApp(async () => true, auth).listen(0, '127.0.0.1')
+  t.after(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  })
+  await once(server, 'listening')
+  const address = server.address()
+  assert(address && typeof address !== 'string')
+  const base = `http://127.0.0.1:${address.port}/auth`
+
+  function post(path: string, cookie = '', body?: object) {
+    return fetch(base + path, {
+      method: 'POST',
+      headers: {
+        Origin: origin,
+        'X-Pactly-CSRF': '1',
+        Cookie: cookie,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    })
+  }
+  function cookieHeader(response: Response, name: string) {
+    const header = response.headers
+      .getSetCookie()
+      .find((value) => value.startsWith(name + '='))
+    assert(header)
+    return header
+  }
+  function cookie(response: Response, name: string) {
+    return cookieHeader(response, name).split(';')[0]
+  }
+  function assertRefreshDeadline(response: Response, deadline: Date) {
+    const expiry = /; Expires=([^;]+)/i.exec(
+      cookieHeader(response, refreshCookie),
+    )
+    assert(expiry)
+    // HTTP cookie expiry has second precision, unlike the database deadline.
+    assert(Math.abs(Date.parse(expiry[1]) - deadline.getTime()) < 1000)
+  }
+  function me(token: string) {
+    return fetch(base + '/me', { headers: { Cookie: token } })
+  }
+  async function login() {
+    const res = await post('/login', '', {
+      email: ` ${email.toUpperCase()} `,
+      password,
+    })
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), {
+      user: { id: account.id, email, name: account.name },
+    })
+    return res
+  }
+
+  await t.test('invalid and unknown credentials share a response', async () => {
+    for (const attempt of [
+      { email, password: 'wrong' },
+      { email: 'missing@example.com', password },
+    ]) {
+      const res = await post('/login', '', attempt)
+      assert.equal(res.status, 401)
+      assert.deepEqual(await res.json(), { error: 'Invalid email or password' })
+    }
+    assert.equal((await post('/login', '', { email })).status, 400)
+    assert.equal((await me('')).status, 401)
+  })
+
+  await t.test(
+    'auth CORS is exact and POST requires the CSRF header',
+    async () => {
+      const preflight = await fetch(base + '/login', {
+        method: 'OPTIONS',
+        headers: { Origin: origin },
+      })
+      assert.equal(preflight.status, 204)
+      assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), origin)
+      assert.equal(
+        preflight.headers.get('Access-Control-Allow-Credentials'),
+        'true',
+      )
+      const denied = await fetch(base + '/logout', {
+        method: 'POST',
+        headers: { Origin: 'https://other.example.com', 'X-Pactly-CSRF': '1' },
+      })
+      assert.equal(denied.status, 403)
+      assert.equal(denied.headers.get('Access-Control-Allow-Origin'), null)
+      assert.equal(
+        (
+          await fetch(base + '/logout', {
+            method: 'POST',
+            headers: { Origin: origin },
+          })
+        ).status,
+        403,
+      )
+    },
+  )
+
+  await t.test(
+    'rotation preserves the seven-day deadline and replay revokes the session',
+    async () => {
+      const beforeLogin = Date.now()
+      const loggedIn = await login()
+      const afterLogin = Date.now()
+      for (const header of loggedIn.headers.getSetCookie()) {
+        assert.match(header, /HttpOnly/i)
+        assert.match(header, /Secure/i)
+        assert.match(header, /SameSite=Lax/i)
+      }
+      const oldRefresh = cookie(loggedIn, refreshCookie)
+      const digest = refreshDigest(oldRefresh.slice(refreshCookie.length + 1))
+      assert(digest)
+      const stored = await db.refreshToken.findUniqueOrThrow({
+        where: { digest },
+        include: { session: true },
+      })
+      const deadline = stored.session.expiresAt
+      const sevenDays = 7 * 24 * 60 * 60 * 1000
+      assert(deadline.getTime() >= beforeLogin + sevenDays)
+      assert(deadline.getTime() <= afterLogin + sevenDays)
+      assertRefreshDeadline(loggedIn, deadline)
+      assert.equal(stored.consumedAt, null)
+      assert.equal((await me(cookie(loggedIn, accessCookie))).status, 200)
+      const rotated = await post('/refresh', oldRefresh)
+      assert.equal(rotated.status, 200)
+      assertRefreshDeadline(rotated, deadline)
+      const newRefresh = cookie(rotated, refreshCookie)
+      assert.notEqual(oldRefresh, newRefresh)
+      const consumed = await db.refreshToken.findUniqueOrThrow({
+        where: { digest },
+        include: { session: true },
+      })
+      assert(consumed.consumedAt)
+      assert.deepEqual(consumed.session.expiresAt, deadline)
+      assert.equal((await post('/refresh', oldRefresh)).status, 401)
+      assert.equal((await me(cookie(rotated, accessCookie))).status, 401)
+      assert.equal((await post('/refresh', newRefresh)).status, 401)
+    },
+  )
+
+  await t.test('expired access JWTs cannot use an active session', async () => {
+    const loggedIn = await login()
+    const session = await db.session.findFirstOrThrow({
+      where: {
+        userId: account.id,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+    })
+    const expired = await accessTokens(key).issue(
+      account.id,
+      session.id,
+      new Date(0),
+    )
+    assert.equal((await me(`${accessCookie}=${expired}`)).status, 401)
+    assert.equal(
+      (await post('/refresh', cookie(loggedIn, refreshCookie))).status,
+      200,
+    )
+  })
+
+  await t.test(
+    'concurrent refresh consumes the token at most once',
+    async () => {
+      const token = cookie(await login(), refreshCookie)
+      const results = await Promise.all([
+        post('/refresh', token),
+        post('/refresh', token),
+      ])
+      assert.deepEqual(results.map(({ status }) => status).sort(), [200, 401])
+      const winner = results.find(({ status }) => status === 200)
+      assert(winner)
+      assert.equal((await me(cookie(winner, accessCookie))).status, 401)
+    },
+  )
+
+  await t.test('expired sessions reject valid cookies', async () => {
+    const loggedIn = await login()
+    await db.session.updateMany({
+      where: { userId: account.id, revokedAt: null },
+      data: { expiresAt: new Date(0) },
+    })
+    assert.equal((await me(cookie(loggedIn, accessCookie))).status, 401)
+    assert.equal(
+      (await post('/refresh', cookie(loggedIn, refreshCookie))).status,
+      401,
+    )
+  })
+
+  await t.test(
+    'logout revokes access and refresh even without an access cookie',
+    async () => {
+      const loggedIn = await login()
+      const refresh = cookie(loggedIn, refreshCookie)
+      const out = await post('/logout', refresh)
+      assert.equal(out.status, 200)
+      assert.equal(cookie(out, accessCookie), accessCookie + '=')
+      assert.equal(cookie(out, refreshCookie), refreshCookie + '=')
+      assert.equal((await me(cookie(loggedIn, accessCookie))).status, 401)
+      assert.equal((await post('/refresh', refresh)).status, 401)
+      assert.equal((await post('/logout')).status, 200)
+    },
+  )
+
+  await t.test('login has a separate rate limit', async () => {
+    // The previous subtests made eight login requests from this client.
+    for (let i = 0; i < 2; i++) {
+      assert.equal(
+        (await post('/login', '', { email, password: 'wrong' })).status,
+        401,
+      )
+    }
+    assert.equal((await post('/login', '', { email, password })).status, 429)
+  })
+})
