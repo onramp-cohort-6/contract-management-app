@@ -14,7 +14,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsx --test test/*.test.ts",
-    "test:auth": "tsx --test test/auth.integration.ts"
+    "test:auth": "pnpm --filter \"@pactly/api^...\" build && tsx --test test/auth.integration.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1189.0",
