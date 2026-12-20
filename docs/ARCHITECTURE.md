@@ -18,7 +18,7 @@ The workspace layout restores the demo session and mounts the active screen. Fea
 
 ## API sessions
 
-`POST /auth/login` accepts an email and password. `POST /auth/refresh` rotates the refresh cookie, `POST /auth/logout` revokes the current session, and `GET /auth/me` returns the current user. Use credentialed requests. POST requests require the configured `Origin` and `X-Pactly-CSRF: 1`. Cookies are HttpOnly and use SameSite=Lax. Use HTTPS and a same-site frontend/API deployment in production. For HTTP development, use `localhost` for both hosts, such as `http://localhost:4000` and `http://localhost:4001`.
+`POST /auth/login` accepts an email and password. `POST /auth/refresh` rotates the refresh cookie, `POST /auth/logout` revokes the current session, and `GET /auth/me` returns the current user. Use credentialed requests. Writes require the configured `Origin` and `X-Pactly-CSRF: 1`. Cookies are HttpOnly and use SameSite=Lax. Use HTTPS and a same-site frontend/API deployment in production. For HTTP development, use `localhost` for both hosts, such as `http://localhost:4000` and `http://localhost:4001`.
 
 Run `pnpm db:deploy` against the API's database before starting the API. Readiness checks connectivity, so verify that migration deployment succeeded before sending traffic. Fresh local setup generates `AUTH_JWT_SECRET`. If `apps/api/.env` already exists, add `AUTH_WEB_ORIGIN` as shown in the example. Generate a 32-byte hex secret with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` and save the result as `AUTH_JWT_SECRET` in `apps/api/.env`. Keep the secret outside Git.
 
@@ -30,7 +30,7 @@ Registration and sign-in use the same trimmed, lowercase email format. PostgreSQ
 
 Rate limits use the direct peer address. Before exposing the API behind an HTTPS proxy, configure client identification and throttling for that deployment, ensure the proxy replaces untrusted forwarding headers, and verify independent limits through the actual edge. Proxy topology, distributed counters, and automated session expiry cleanup are deployment follow-ups.
 
-For integration tests, use disposable PostgreSQL and Mailpit instances. Set `TEST_DATABASE_URL`, `TEST_SMTP_PORT` (the loopback SMTP port), and `TEST_MAILPIT_URL` (the HTTP inbox origin). Run `pnpm db:deploy` with `DATABASE_URL` set to the same test database, then run `pnpm --filter @pactly/api test:auth`. The command builds the API's workspace dependencies and runs the authentication and onboarding suites. CI provisions both services.
+For integration tests, use disposable PostgreSQL and Mailpit instances. Set `TEST_DATABASE_URL`, `TEST_SMTP_PORT` (the loopback SMTP port), and `TEST_MAILPIT_URL` (the HTTP inbox origin). Run `pnpm db:deploy` with `DATABASE_URL` set to the same test database, then run `pnpm --filter @pactly/api test:auth`. The command builds the API's workspace dependencies and runs the authentication, onboarding, and organization management suites. CI provisions both services.
 
 ## API organization onboarding
 
@@ -48,7 +48,20 @@ An existing account keeps its current credentials and nullable `emailVerifiedAt`
 
 Local SMTP defaults to Mailpit on loopback port `1025`. Read the code in the Mailpit inbox and submit it to the completion endpoint. Production requires `SMTP_HOST` and `SMTP_FROM`. Configure `SMTP_SECURITY` as `starttls` (default in production) or `tls` and set `SMTP_PORT` when it differs from the mode's default. Set both `SMTP_USER` and `SMTP_PASSWORD` when the relay requires authentication. The API attempts SMTP delivery in-process. The generic response acknowledges the request before delivery finishes. A failed send releases its code for retry. If the process exits during delivery, request a replacement after the code expires. Persistent delivery retries and periodic cleanup of expired codes are deployment follow-ups.
 
-Authenticate first, then resolve the organization from the route ID and the caller's current membership before applying any role restriction. A member may read organization details as Owner, Editor, or Viewer. The role guard accepts the permitted roles for a specific operation. Future member and organization administration is Owner-only, while contract and template editing may allow Owner and Editor. Each resource query must also filter by the resolved tenant.
+Authenticate first, then resolve the organization from the route ID and the caller's current membership before applying any role restriction. Each resource query must also filter by the resolved tenant.
+
+## API organization management
+
+| Endpoint                                                      | Access and behavior                                                                                                       |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `GET /organizations/:organizationId/members`                  | Any current member may list the organization's memberships and their user names and email addresses.                      |
+| `PATCH /organizations/:organizationId/members/:membershipId`  | Owners may change a membership's role with `{ role }`. Returns the updated member.                                        |
+| `DELETE /organizations/:organizationId/members/:membershipId` | Owners may remove a membership. Returns `204` and preserves the user's account and other memberships.                     |
+| `PATCH /organizations/:organizationId`                        | Owners may update `name`, `description`, or both. Send `description: null` to clear it. Returns the updated organization. |
+
+An Owner can demote or remove their own membership when another Owner remains. A change that would leave the organization without an Owner returns `409`. Editors and Viewers receive `403` for management writes. Missing memberships and inaccessible or deleted organizations return `404`.
+
+Management writes acquire a PostgreSQL lock on the organization row before rechecking the actor's current membership and role. Role changes and removals check the last-owner rule under that same lock. Future membership writers must follow this locking order so role changes and removals remain consistent with other organization writes.
 
 ## Prototype data boundaries
 
@@ -58,7 +71,7 @@ PDF bytes live in origin-wide IndexedDB. Saves stage a key, store the PDF, then 
 
 ## Backend integration checklist
 
-- **Tenant authority.** Connect API sessions and organization access to the frontend. Reuse current-membership checks for tenant routes and apply tenant predicates to each resource query. Make verified invitation acceptance, role changes, and last-owner checks transactional.
+- **Tenant authority.** Connect API sessions and organization access to the frontend. Reuse current-membership checks for tenant routes and apply tenant predicates to each resource query. Verify the invitation recipient and coordinate membership creation with the organization lock.
 - **Contract and template records.** Persist metadata, document versions, status history, and deletion state in PostgreSQL. Use concurrency checks to reject stale writes. Decide retention and erasure rules, and define whether templates need versioning and approval.
 - **Object storage.** Resolve document IDs from authorized tenant metadata before reading or writing RustFS. The storage module builds `organizations/<organizationId>/<objectId>` keys. Credentials can span organizations, so callers must enforce tenant checks. Provision a private bucket and verify its access policy. Reconcile failed uploads and retire objects only after reference ownership is established.
 - **Storage capacity and isolation.** Move browser records and PDFs to PostgreSQL and RustFS. Define per-tenant limits and recovery for failed writes so large reference text or abandoned uploads cannot block unrelated work.
