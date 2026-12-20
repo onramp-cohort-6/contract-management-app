@@ -15,7 +15,7 @@ import {
   refreshCookie,
 } from '../src/auth/router.js'
 import { createSessionService } from '../src/auth/session-service.js'
-import { createOrganizationService } from '../src/organizations/service.js'
+import { createRegistrationService } from '../src/auth/registration-service.js'
 
 const origin = 'https://app.example.com'
 const password = 'integration fixture password'
@@ -47,7 +47,7 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
   const auth = createAuthRoutes(
     sessions,
     { origin, secure: true },
-    createOrganizationService(db).register,
+    createRegistrationService(db, async () => {}),
   )
   const server = createApp(async () => true, auth).listen(0, '127.0.0.1')
   t.after(async () => {
