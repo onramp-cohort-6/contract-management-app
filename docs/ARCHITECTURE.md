@@ -2,7 +2,7 @@
 
 ## Implemented foundation
 
-Pactly adapts the [bootcamp starter](https://github.com/chrisshaddad/bootcamp-starter) to Express. The [logical ERD](Pactly_ERD.dbml) describes the proposed product model. The Prisma migrations cover users, organizations, memberships, sessions, refresh tokens, and registration verifications.
+Pactly adapts the [bootcamp starter](https://github.com/chrisshaddad/bootcamp-starter) to Express. The [logical ERD](Pactly_ERD.dbml) describes the proposed product model. The Prisma migrations cover users, organizations, memberships, invitations, sessions, refresh tokens, and registration verifications.
 
 | Area                 | Responsibility                                                                                                                      |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -30,7 +30,7 @@ Registration and sign-in use the same trimmed, lowercase email format. PostgreSQ
 
 Rate limits use the direct peer address. Before exposing the API behind an HTTPS proxy, configure client identification and throttling for that deployment, ensure the proxy replaces untrusted forwarding headers, and verify independent limits through the actual edge. Proxy topology, distributed counters, and automated session expiry cleanup are deployment follow-ups.
 
-For integration tests, use disposable PostgreSQL and Mailpit instances. Set `TEST_DATABASE_URL`, `TEST_SMTP_PORT` (the loopback SMTP port), and `TEST_MAILPIT_URL` (the HTTP inbox origin). Run `pnpm db:deploy` with `DATABASE_URL` set to the same test database, then run `pnpm --filter @pactly/api test:auth`. The command builds the API's workspace dependencies and runs the authentication, onboarding, and organization management suites. CI provisions both services.
+For integration tests, use disposable PostgreSQL and Mailpit instances. Set `TEST_DATABASE_URL`, `TEST_SMTP_PORT` (the loopback SMTP port), and `TEST_MAILPIT_URL` (the HTTP inbox origin). Run `pnpm db:deploy` with `DATABASE_URL` set to the same test database, then run `pnpm --filter @pactly/api test:auth`. The command builds the API's workspace dependencies and runs the authentication, onboarding, organization management, and invitation suites. CI provisions both services.
 
 ## API organization onboarding
 
@@ -44,7 +44,7 @@ For integration tests, use disposable PostgreSQL and Mailpit instances. Set `TES
 
 Registration codes expire after 15 minutes. PostgreSQL stores only their digests in a registration-specific table keyed by normalized email. A repeat request during that window keeps the existing code usable. The request step stores no credentials or account records. The recipient supplies their password when redeeming the code. Argon2id hashes passwords of at least 15 characters. Auth and organization routes share CORS and CSRF protection. Each direct peer can request five emails and make ten completion attempts per 15 minutes.
 
-An existing account keeps its current credentials and nullable `emailVerifiedAt` value. The migration leaves legacy verification timestamps empty. Future invitation acceptance must establish recipient control before granting access.
+An existing account keeps its current credentials and nullable `emailVerifiedAt` value. The migration leaves legacy verification timestamps empty. Invitation acceptance requires an existing account's matching verified email or proof from the invitation email when creating a new account.
 
 Local SMTP defaults to Mailpit on loopback port `1025`. Read the code in the Mailpit inbox and submit it to the completion endpoint. Production requires `SMTP_HOST` and `SMTP_FROM`. Configure `SMTP_SECURITY` as `starttls` (default in production) or `tls` and set `SMTP_PORT` when it differs from the mode's default. Set both `SMTP_USER` and `SMTP_PASSWORD` when the relay requires authentication. The API attempts SMTP delivery in-process. The generic response acknowledges the request before delivery finishes. A failed send releases its code for retry. If the process exits during delivery, request a replacement after the code expires. Persistent delivery retries and periodic cleanup of expired codes are deployment follow-ups.
 
@@ -61,7 +61,21 @@ Authenticate first, then resolve the organization from the route ID and the call
 
 An Owner can demote or remove their own membership when another Owner remains. A change that would leave the organization without an Owner returns `409`. Editors and Viewers receive `403` for management writes. Missing memberships and inaccessible or deleted organizations return `404`.
 
-Management writes acquire a PostgreSQL lock on the organization row before rechecking the actor's current membership and role. Role changes and removals check the last-owner rule under that same lock. Future membership writers must follow this locking order so role changes and removals remain consistent with other organization writes.
+Management writes acquire a PostgreSQL lock on the organization row before rechecking the actor's current membership and role. Role changes and removals check the last-owner rule under that same lock. Invitation management and redemption follow the same locking order.
+
+## API organization invitations
+
+| Endpoint                                                          | Behavior                                                                                                                                                  |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /organizations/:organizationId/invitations`                 | An Owner sends an invitation with `{ email, role }`. Returns `201` with invitation metadata.                                                              |
+| `GET /organizations/:organizationId/invitations`                  | An Owner lists invitations and their pending, expired, accepted, or revoked state.                                                                        |
+| `DELETE /organizations/:organizationId/invitations/:invitationId` | An Owner revokes a pending invitation. Returns `204`.                                                                                                     |
+| `POST /auth/invitations/accept`                                   | A signed-in user submits `{ token }`. Their current verified email must match the invitation.                                                             |
+| `POST /auth/invitations/register`                                 | A new recipient submits `{ token, name, password }`. Pactly uses the invited address and creates the account and membership together. Sign in separately. |
+
+Invitations can grant Owner, Editor, or Viewer and expire after seven days. Tokens are sent by SMTP and stored only as digests. The API uses the organization lock to prevent duplicate pending invitations in the same tenant and to serialize redemption and revocation. Redemption consumes the token in the same transaction as the membership write. If a matching membership already exists, its role is preserved. Legacy accounts with unverified addresses keep their credentials and memberships and cannot redeem invitations until a separate email-verification flow is available.
+
+Use the code from the Mailpit inbox for local requests. Creation and both redemption endpoints have separate direct-peer limits of ten attempts per 15 minutes. They use the existing CORS and CSRF checks. SMTP delivery is attempted once after commit in the API process. A successful create response acknowledges the invitation record. If delivery fails or is uncertain, an Owner can revoke the pending invitation and issue another. Durable delivery, retries, and an outbox are outside this API.
 
 ## Prototype data boundaries
 
@@ -71,7 +85,7 @@ PDF bytes live in origin-wide IndexedDB. Saves stage a key, store the PDF, then 
 
 ## Backend integration checklist
 
-- **Tenant authority.** Connect API sessions and organization access to the frontend. Reuse current-membership checks for tenant routes and apply tenant predicates to each resource query. Verify the invitation recipient and coordinate membership creation with the organization lock.
+- **Tenant authority.** Connect API sessions, organization access, and invitations to the frontend. Reuse current-membership checks for tenant routes and apply tenant predicates to each resource query.
 - **Contract and template records.** Persist metadata, document versions, status history, and deletion state in PostgreSQL. Use concurrency checks to reject stale writes. Decide retention and erasure rules, and define whether templates need versioning and approval.
 - **Object storage.** Resolve document IDs from authorized tenant metadata before reading or writing RustFS. The storage module builds `organizations/<organizationId>/<objectId>` keys. Credentials can span organizations, so callers must enforce tenant checks. Provision a private bucket and verify its access policy. Reconcile failed uploads and retire objects only after reference ownership is established.
 - **Storage capacity and isolation.** Move browser records and PDFs to PostgreSQL and RustFS. Define per-tenant limits and recovery for failed writes so large reference text or abandoned uploads cannot block unrelated work.

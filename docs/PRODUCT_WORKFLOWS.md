@@ -12,6 +12,8 @@ Owners manage members, invitations, organization settings, and record deletion. 
 
 Any member can view their organization's member list. Owners can change roles, remove memberships, and update the organization's name and description. Owners can demote or remove themselves when another Owner remains. A removed member loses access to that organization and keeps their account and other memberships. These operations are available through the API. The browser demo still uses its own sample data.
 
+Owners can also email seven-day invitations for Owner, Editor, or Viewer access. Existing users sign in with the matching verified email before accepting. New recipients choose their own password and join the inviting organization during registration. These workflows use the API and SMTP. The browser demo continues to simulate invitations.
+
 ## Add and review a contract
 
 1. Choose an upload, pasted text, or manual entry. A PDF can be paired with pasted text. The sample agreement is available in the form.
