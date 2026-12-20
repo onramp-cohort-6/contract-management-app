@@ -7,8 +7,13 @@ export const readinessResponseSchema = z.object({
 export type HealthResponse = z.infer<typeof healthResponseSchema>
 export type ReadinessResponse = z.infer<typeof readinessResponseSchema>
 
+export const normalizedEmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email().max(320))
 export const loginRequestSchema = z.strictObject({
-  email: z.string().trim().toLowerCase().pipe(z.email().max(320)),
+  email: normalizedEmailSchema,
   password: z.string().min(1).max(1024),
 })
 export const authUserSchema = z.object({
@@ -21,3 +26,39 @@ export const logoutResponseSchema = z.object({ success: z.literal(true) })
 export const apiErrorSchema = z.object({ error: z.string() })
 
 export type AuthUser = z.infer<typeof authUserSchema>
+
+export const organizationParamsSchema = z.object({ organizationId: z.uuid() })
+export const createOrganizationRequestSchema = z.strictObject({
+  name: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(2000).optional(),
+})
+export const membershipRoleSchema = z.enum(['owner', 'editor', 'viewer'])
+export const organizationSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  description: z.string().nullable(),
+  role: membershipRoleSchema,
+})
+export const organizationResponseSchema = z.object({
+  organization: organizationSchema,
+})
+export const organizationListResponseSchema = z.object({
+  organizations: z.array(organizationSchema),
+})
+
+export const registerRequestSchema = z.strictObject({
+  email: normalizedEmailSchema,
+  password: z.string().min(15).max(1024),
+  name: z.string().trim().min(1).max(200),
+  organization: createOrganizationRequestSchema,
+})
+export const registerResponseSchema = authResponseSchema.extend(
+  organizationResponseSchema.shape,
+)
+
+export type CreateOrganizationRequest = z.infer<
+  typeof createOrganizationRequestSchema
+>
+export type RegisterRequest = z.infer<typeof registerRequestSchema>
+export type OrganizationSummary = z.infer<typeof organizationSchema>
+export type MembershipRole = z.infer<typeof membershipRoleSchema>
