@@ -13,6 +13,20 @@ const publicUser = { id: true, email: true, name: true } as const
 export function createSessionService(db: Database, key: Uint8Array) {
   const access = accessTokens(key)
 
+  async function sessionFromCookies(
+    refreshToken: string | undefined,
+    accessToken: string | undefined,
+  ) {
+    const digest = refreshDigest(refreshToken)
+    const refresh = digest
+      ? await db.refreshToken.findUnique({
+          where: { digest },
+          select: { sessionId: true },
+        })
+      : null
+    return refresh?.sessionId ?? (await access.verify(accessToken))?.sid
+  }
+
   async function credentials(
     sessionId: string,
     user: AuthUser,
@@ -28,25 +42,49 @@ export function createSessionService(db: Database, key: Uint8Array) {
   }
 
   return {
-    async login(email: string, password: string) {
-      const account = await db.user.findUnique({
-        where: { email },
-        select: { ...publicUser, passwordHash: true },
-      })
+    async login(
+      email: string,
+      password: string,
+      refreshToken: string | undefined,
+      accessToken: string | undefined,
+    ) {
+      const matches = await db.$queryRaw<
+        { id: string; passwordHash: string }[]
+      >`
+        SELECT id, password_hash AS "passwordHash"
+        FROM users
+        WHERE lower(email COLLATE "C") = ${email}
+        LIMIT 2
+      `
+      // A legacy case collision must never pick one of two accounts.
+      const account = matches.length === 1 ? matches[0] : undefined
       const valid = await verifyPassword(password, account?.passwordHash)
       if (!account || !valid) return null
 
+      const previous = await sessionFromCookies(refreshToken, accessToken)
       const refresh = newRefreshToken()
-      const expiresAt = new Date(Date.now() + sessionLifetime * 1000)
-      const session = await db.session.create({
-        data: {
-          userId: account.id,
-          expiresAt,
-          refreshTokens: { create: { digest: refresh.digest } },
-        },
-        select: { id: true, user: { select: publicUser } },
+      const session = await db.$transaction(async (tx) => {
+        if (previous) {
+          await tx.session.updateMany({
+            where: { id: previous, revokedAt: null },
+            data: { revokedAt: new Date() },
+          })
+        }
+        return tx.session.create({
+          data: {
+            userId: account.id,
+            expiresAt: new Date(Date.now() + sessionLifetime * 1000),
+            refreshTokens: { create: { digest: refresh.digest } },
+          },
+          select: { id: true, expiresAt: true, user: { select: publicUser } },
+        })
       })
-      return credentials(session.id, session.user, expiresAt, refresh.token)
+      return credentials(
+        session.id,
+        session.user,
+        session.expiresAt,
+        refresh.token,
+      )
     },
 
     async refresh(token: string | undefined) {
@@ -125,15 +163,7 @@ export function createSessionService(db: Database, key: Uint8Array) {
       refreshToken: string | undefined,
       accessToken: string | undefined,
     ) {
-      const digest = refreshDigest(refreshToken)
-      const refresh = digest
-        ? await db.refreshToken.findUnique({
-            where: { digest },
-            select: { sessionId: true },
-          })
-        : null
-      const sessionId =
-        refresh?.sessionId ?? (await access.verify(accessToken))?.sid
+      const sessionId = await sessionFromCookies(refreshToken, accessToken)
       if (sessionId) {
         await db.session.updateMany({
           where: { id: sessionId, revokedAt: null },

@@ -6,15 +6,16 @@ import {
   readinessResponseSchema,
   apiErrorSchema,
 } from '@pactly/contracts'
-import { AuthError } from './auth/router.js'
+import { AuthError, type AuthRoutes } from './auth/router.js'
 
 export function createApp(
   checkReadiness: () => Promise<boolean>,
-  authRouter?: express.Router,
+  auth?: AuthRoutes,
 ): Express {
   const app = express()
   app.disable('x-powered-by')
   app.use(helmet())
+  if (auth) app.use('/auth', auth.headers)
   app.use(
     rateLimit({
       windowMs: 60_000,
@@ -40,7 +41,7 @@ export function createApp(
       }),
     )
   })
-  if (authRouter) app.use('/auth', authRouter)
+  if (auth) app.use('/auth', auth.router)
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' })
   })
