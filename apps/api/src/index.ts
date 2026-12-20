@@ -4,12 +4,16 @@ import { createApp } from './app.js'
 import { readAuthEnv, readEnv } from './config/env.js'
 import { createAuthRoutes } from './auth/router.js'
 import { createSessionService } from './auth/session-service.js'
+import { createOrganizationRouter } from './organizations/router.js'
+import { createOrganizationService } from './organizations/service.js'
 import { redisConnection } from './config/redis.js'
 import { installShutdown } from './shutdown.js'
 
 const env = readEnv()
 const auth = readAuthEnv()
 const db = createDatabase(env.DATABASE_URL)
+const sessions = createSessionService(db, auth.key)
+const organizations = createOrganizationService(db)
 const redis = new Redis({
   ...redisConnection(env.REDIS_URL),
   maxRetriesPerRequest: 1,
@@ -36,7 +40,8 @@ const app = createApp(
       if (timer) clearTimeout(timer)
     }
   },
-  createAuthRoutes(createSessionService(db, auth.key), auth),
+  createAuthRoutes(sessions, auth, organizations.register),
+  createOrganizationRouter(organizations, sessions),
 )
 const server = app.listen(env.API_PORT, '127.0.0.1')
 const shutdown = installShutdown(

@@ -48,16 +48,10 @@ export function createSessionService(db: Database, key: Uint8Array) {
       refreshToken: string | undefined,
       accessToken: string | undefined,
     ) {
-      const matches = await db.$queryRaw<
-        { id: string; passwordHash: string }[]
-      >`
-        SELECT id, password_hash AS "passwordHash"
-        FROM users
-        WHERE lower(email COLLATE "C") = ${email}
-        LIMIT 2
-      `
-      // A legacy case collision must never pick one of two accounts.
-      const account = matches.length === 1 ? matches[0] : undefined
+      const account = await db.user.findUnique({
+        where: { email },
+        select: { id: true, passwordHash: true },
+      })
       const valid = await verifyPassword(password, account?.passwordHash)
       if (!account || !valid) return null
 

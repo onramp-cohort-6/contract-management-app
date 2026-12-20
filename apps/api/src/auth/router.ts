@@ -11,23 +11,18 @@ import {
   authResponseSchema,
   loginRequestSchema,
   logoutResponseSchema,
+  registerRequestSchema,
+  registerResponseSchema,
   type AuthUser,
 } from '@pactly/contracts'
 import { accessLifetime } from './credentials.js'
 import type { createSessionService } from './session-service.js'
+import type { createOrganizationService } from '../organizations/service.js'
+import { HttpError } from '../http-error.js'
 
 type Sessions = ReturnType<typeof createSessionService>
 type Credentials = NonNullable<Awaited<ReturnType<Sessions['login']>>>
-type AuthLocals = { user: AuthUser }
-
-export class AuthError extends Error {
-  constructor(
-    readonly status: 400 | 401 | 403,
-    message: string,
-  ) {
-    super(message)
-  }
-}
+export type AuthLocals = { user: AuthUser }
 
 export const accessCookie = 'pactly_access'
 export const refreshCookie = 'pactly_refresh'
@@ -47,17 +42,22 @@ export function requireAuth(
 > {
   return async (req, res, next) => {
     const user = await sessions.authenticate(cookies(req)[accessCookie])
-    if (!user) throw new AuthError(401, 'Invalid or expired session')
+    if (!user) throw new HttpError(401, 'Invalid or expired session')
     res.locals.user = user
     next()
   }
 }
 
-export type AuthRoutes = { headers: RequestHandler; router: Router }
+export type AuthRoutes = {
+  headers: RequestHandler
+  protect: RequestHandler
+  router: Router
+}
 
 export function createAuthRoutes(
   sessions: Sessions,
   options: { origin: string; secure: boolean },
+  register: ReturnType<typeof createOrganizationService>['register'],
 ): AuthRoutes {
   const router = Router()
   const accessOptions: CookieOptions = {
@@ -94,11 +94,11 @@ export function createAuthRoutes(
     next()
   }
 
-  router.use((req, res, next) => {
+  const protect: RequestHandler = (req, res, next) => {
     const origin = req.get('Origin')
     const trusted = origin === options.origin
     if (req.method === 'OPTIONS') {
-      if (!trusted) throw new AuthError(403, 'Origin not allowed')
+      if (!trusted) throw new HttpError(403, 'Origin not allowed')
       res.set('Access-Control-Allow-Methods', 'GET, POST')
       res.set('Access-Control-Allow-Headers', 'Content-Type, X-Pactly-CSRF')
       res.status(204).end()
@@ -106,12 +106,30 @@ export function createAuthRoutes(
     }
     if (
       (origin && !trusted) ||
-      (req.method === 'POST' && (!trusted || req.get('X-Pactly-CSRF') !== '1'))
+      (!['GET', 'HEAD'].includes(req.method) &&
+        (!trusted || req.get('X-Pactly-CSRF') !== '1'))
     ) {
-      throw new AuthError(403, 'Origin or CSRF header not accepted')
+      throw new HttpError(403, 'Origin or CSRF header not accepted')
     }
     next()
-  })
+  }
+
+  router.post(
+    '/register',
+    rateLimit({
+      windowMs: 15 * 60_000,
+      limit: 5,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      message: { error: 'Too many registration attempts' },
+    }),
+    async (req, res) => {
+      const body = registerRequestSchema.safeParse(req.body)
+      if (!body.success) throw new HttpError(400, 'Invalid registration input')
+      const result = await register(body.data)
+      res.status(201).json(registerResponseSchema.parse(result))
+    },
+  )
 
   router.post(
     '/login',
@@ -124,7 +142,7 @@ export function createAuthRoutes(
     }),
     async (req, res) => {
       const body = loginRequestSchema.safeParse(req.body)
-      if (!body.success) throw new AuthError(400, 'Invalid login input')
+      if (!body.success) throw new HttpError(400, 'Invalid login input')
       const jar = cookies(req)
       const result = await sessions.login(
         body.data.email,
@@ -132,7 +150,7 @@ export function createAuthRoutes(
         jar[refreshCookie],
         jar[accessCookie],
       )
-      if (!result) throw new AuthError(401, 'Invalid email or password')
+      if (!result) throw new HttpError(401, 'Invalid email or password')
       send(res, result)
     },
   )
@@ -140,7 +158,7 @@ export function createAuthRoutes(
     const result = await sessions.refresh(cookies(req)[refreshCookie])
     if (!result) {
       clear(res)
-      throw new AuthError(401, 'Invalid or expired session')
+      throw new HttpError(401, 'Invalid or expired session')
     }
     send(res, result)
   })
@@ -157,5 +175,5 @@ export function createAuthRoutes(
       res.json(authResponseSchema.parse({ user: res.locals.user }))
     },
   )
-  return { headers, router }
+  return { headers, protect, router }
 }
