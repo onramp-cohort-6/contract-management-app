@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { test } from 'node:test'
-import { setTimeout as delay } from 'node:timers/promises'
 import {
   organizationMemberResponseSchema,
   organizationMembersResponseSchema,
@@ -17,6 +16,7 @@ import { accessCookie, createAuthRoutes } from '../src/auth/router.js'
 import { createSessionService } from '../src/auth/session-service.js'
 import { createOrganizationRouter } from '../src/organizations/router.js'
 import { createOrganizationService } from '../src/organizations/service.js'
+import { waitForBlockedTransaction } from './lock-wait.js'
 
 const url = process.env.TEST_DATABASE_URL
 assert(
@@ -116,6 +116,9 @@ test('organization management with PostgreSQL', async (t) => {
       method,
       headers: {
         Origin: origin,
+        ...(method === 'OPTIONS' && {
+          'Access-Control-Request-Method': 'DELETE',
+        }),
         ...(actor && { Cookie: actor.cookie }),
         ...(csrf && { 'X-Pactly-CSRF': '1' }),
         'Content-Type': 'application/json',
@@ -215,6 +218,13 @@ test('organization management with PostgreSQL', async (t) => {
         preflight.headers.get('Access-Control-Allow-Methods') ?? '',
         /PATCH, DELETE/,
       )
+      const badSettings = await request(org.id, '', first, 'PATCH', {
+        description: 'Invalid\u0000text',
+      })
+      assert.equal(badSettings.status, 400)
+      assert.deepEqual(await badSettings.json(), {
+        error: 'Invalid organization settings',
+      })
       assert.equal(
         (await request(org.id, target, first, 'DELETE', undefined, false))
           .status,
@@ -456,25 +466,14 @@ test('organization management with PostgreSQL', async (t) => {
         { userId: second.id, role: 'owner' },
       )
       const { response } = await db.$transaction(async (tx) => {
+        const [{ pid }] = await tx.$queryRaw<
+          { pid: number }[]
+        >`SELECT pg_backend_pid() AS pid`
         await tx.$queryRaw`SELECT id FROM organizations WHERE id = ${org.id}::uuid FOR UPDATE`
         const response = request(org.id, '', first, 'PATCH', {
           name: 'Stale write',
         })
-        let blocked = false
-        for (let i = 0; i < 100 && !blocked; i++) {
-          const [activity] = await db.$queryRaw<{ blocked: boolean }[]>`
-          SELECT EXISTS (
-            SELECT 1 FROM pg_stat_activity
-            WHERE wait_event_type = 'Lock' AND query LIKE '%SELECT id FROM organizations%'
-          ) AS blocked
-        `
-          blocked = activity.blocked
-          if (!blocked) await delay(20)
-        }
-        assert(
-          blocked,
-          'Expected the settings transaction to wait behind the organization lock',
-        )
+        await waitForBlockedTransaction(db, pid)
         await tx.membership.update({
           where: {
             tenantId_id: { tenantId: org.id, id: member(org, first.id) },

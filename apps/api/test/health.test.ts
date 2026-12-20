@@ -1,15 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { Router, type RequestHandler } from 'express'
 import { createApp } from '../src/app.js'
+import type { AuthRoutes } from '../src/auth/router.js'
 import { readEnv, readQueueEnv } from '../src/config/env.js'
 import { redisConnection } from '../src/config/redis.js'
 
 async function withApi(
   ready: () => Promise<boolean>,
   run: (url: string) => Promise<void>,
+  auth?: AuthRoutes,
 ) {
-  const server = createApp(ready).listen(0, '127.0.0.1')
+  const server = createApp(ready, auth).listen(0, '127.0.0.1')
   try {
     await once(server, 'listening')
     const address = server.address()
@@ -34,6 +37,56 @@ test('health and readiness are successful with healthy dependencies', async () =
       assert.deepEqual(await ready.json(), { status: 'ready' })
     },
   )
+})
+
+test('unexpected API errors log only the generated request ID and route metadata', async (t) => {
+  const router = Router()
+  router.post('/failure/:id', () => {
+    throw new Error('database://private-credentials with a secret token')
+  })
+  const pass: RequestHandler = (_req, _res, next) => next()
+  const logs: string[] = []
+  const stderr = t.mock.method(process.stderr, 'write', (message: string) => {
+    logs.push(message)
+    return true
+  })
+  try {
+    await withApi(
+      async () => true,
+      async (url) => {
+        const response = await fetch(
+          url + '/auth/failure/private-param?token=private-query',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Request-ID': 'private-untrusted-id',
+              Cookie: 'pactly_access=private-cookie',
+              Authorization: 'Bearer private-token',
+            },
+            body: JSON.stringify({ password: 'private-body' }),
+          },
+        )
+        const id = response.headers.get('X-Request-ID')
+        assert.match(id ?? '', /^[0-9a-f-]{36}$/)
+        assert.equal(response.status, 500)
+        assert.deepEqual(await response.json(), {
+          error: 'Internal server error',
+        })
+        assert.equal(logs.length, 1)
+        assert.deepEqual(JSON.parse(logs[0]), {
+          event: 'unexpected_api_error',
+          requestId: id,
+          method: 'POST',
+          route: '/failure/:id',
+          status: 500,
+        })
+      },
+      { router, headers: pass, preflight: pass, protect: pass },
+    )
+  } finally {
+    stderr.mock.restore()
+  }
 })
 
 test('a synchronous readiness error returns a generic 503', async () => {

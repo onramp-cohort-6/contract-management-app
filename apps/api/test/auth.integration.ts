@@ -127,9 +127,14 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
   await t.test(
     'auth CORS is exact and POST requires the CSRF header',
     async () => {
+      const headers = {
+        Origin: origin,
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type, X-Pactly-CSRF',
+      }
       const preflight = await fetch(base + '/login', {
         method: 'OPTIONS',
-        headers: { Origin: origin },
+        headers,
       })
       assert.equal(preflight.status, 204)
       assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), origin)
@@ -137,6 +142,18 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
         preflight.headers.get('Access-Control-Allow-Credentials'),
         'true',
       )
+      for (const rejected of [
+        { ...headers, Origin: 'https://other.example.com' },
+        { ...headers, 'Access-Control-Request-Method': 'TRACE' },
+        { ...headers, 'Access-Control-Request-Headers': 'X-Unknown' },
+      ]) {
+        const response = await fetch(base + '/login', {
+          method: 'OPTIONS',
+          headers: rejected,
+        })
+        assert.equal(response.status, 403)
+        assert.equal(response.headers.get('Access-Control-Allow-Methods'), null)
+      }
       const denied = await fetch(base + '/logout', {
         method: 'POST',
         headers: { Origin: 'https://other.example.com', 'X-Pactly-CSRF': '1' },
@@ -354,6 +371,24 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
         assertTrustedCors(response)
         if (response.status === 429) {
           assert.deepEqual(body, { error: 'Too many requests' })
+          const preflight = await fetch(base + '/logout', {
+            method: 'OPTIONS',
+            headers: {
+              Origin: origin,
+              'Access-Control-Request-Method': 'POST',
+              'Access-Control-Request-Headers': 'x-pactly-csrf',
+            },
+          })
+          assert.equal(preflight.status, 204)
+          const actual = await post('/logout')
+          assert.equal(actual.status, 429)
+          assertTrustedCors(actual)
+          assert.match(
+            actual.headers.get('Access-Control-Expose-Headers') ?? '',
+            /(?:^|,\s*)Retry-After(?:,|$)/,
+          )
+          assert.match(actual.headers.get('Retry-After') ?? '', /^\d+$/)
+          assert.deepEqual(await actual.json(), { error: 'Too many requests' })
           return
         }
         assert.equal(response.status, 401)
