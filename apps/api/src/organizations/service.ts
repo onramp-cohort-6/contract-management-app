@@ -1,10 +1,11 @@
 import type { Database, Prisma } from '@pactly/database'
-import type {
-  CreateOrganizationRequest,
-  MembershipRole,
-  OrganizationMember,
-  OrganizationSummary,
-  UpdateOrganizationRequest,
+import {
+  organizationMemberResponseSchema,
+  type CreateOrganizationRequest,
+  type MembershipRole,
+  type OrganizationMember,
+  type OrganizationSummary,
+  type UpdateOrganizationRequest,
 } from '@pactly/contracts'
 import { HttpError } from '../http-error.js'
 
@@ -153,7 +154,7 @@ export function createOrganizationService(db: Database) {
       actorId: string,
       membershipId: string,
       role: MembershipRole,
-    ): Promise<OrganizationMember> {
+    ): Promise<{ member: OrganizationMember }> {
       return asOwner(tenantId, actorId, async (tx) => {
         const member = await targetMembership(tx, tenantId, membershipId)
         if (member.role === 'owner' && role !== 'owner') {
@@ -164,7 +165,9 @@ export function createOrganizationService(db: Database) {
           data: { role },
           select: memberSelect,
         })
-        return memberResponse(updated)
+        return organizationMemberResponseSchema.parse({
+          member: memberResponse(updated),
+        })
       })
     },
 
