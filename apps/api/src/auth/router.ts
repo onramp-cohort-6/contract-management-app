@@ -9,17 +9,20 @@ import { rateLimit } from 'express-rate-limit'
 import { parseCookie } from 'cookie'
 import {
   authResponseSchema,
+  acceptInvitationRequestSchema,
   loginRequestSchema,
   logoutResponseSchema,
   registrationEmailResponseSchema,
   requestRegistrationEmailSchema,
   registerRequestSchema,
   registerResponseSchema,
+  registerFromInvitationRequestSchema,
   type AuthUser,
 } from '@pactly/contracts'
 import { accessLifetime } from './credentials.js'
 import type { createSessionService } from './session-service.js'
 import type { createRegistrationService } from './registration-service.js'
+import type { createInvitationService } from '../organizations/invitation-service.js'
 import { HttpError } from '../http-error.js'
 
 type Sessions = ReturnType<typeof createSessionService>
@@ -60,6 +63,7 @@ export function createAuthRoutes(
   sessions: Sessions,
   options: { origin: string; secure: boolean },
   registration: ReturnType<typeof createRegistrationService>,
+  invitations?: ReturnType<typeof createInvitationService>,
 ): AuthRoutes {
   const router = Router()
   const accessOptions: CookieOptions = {
@@ -116,7 +120,7 @@ export function createAuthRoutes(
     next()
   }
 
-  const registrationLimit = (limit: number, message: string) =>
+  const attemptLimit = (limit: number, message: string) =>
     rateLimit({
       windowMs: 15 * 60_000,
       limit,
@@ -127,7 +131,7 @@ export function createAuthRoutes(
 
   router.post(
     '/register/request',
-    registrationLimit(5, 'Too many registration email requests'),
+    attemptLimit(5, 'Too many registration email requests'),
     async (req, res) => {
       const body = requestRegistrationEmailSchema.safeParse(req.body)
       if (!body.success)
@@ -140,7 +144,7 @@ export function createAuthRoutes(
   )
   router.post(
     '/register',
-    registrationLimit(10, 'Too many registration attempts'),
+    attemptLimit(10, 'Too many registration attempts'),
     async (req, res) => {
       const body = registerRequestSchema.safeParse(req.body)
       if (!body.success) throw new HttpError(400, 'Invalid registration input')
@@ -148,6 +152,35 @@ export function createAuthRoutes(
       res.status(201).json(registerResponseSchema.parse(result))
     },
   )
+
+  if (invitations) {
+    router.post<
+      Record<string, string>,
+      unknown,
+      unknown,
+      Request['query'],
+      AuthLocals
+    >(
+      '/invitations/accept',
+      attemptLimit(10, 'Too many invitation acceptance attempts'),
+      requireAuth(sessions),
+      async (req, res) => {
+        const body = acceptInvitationRequestSchema.safeParse(req.body)
+        if (!body.success) throw new HttpError(400, 'Invalid invitation input')
+        res.json(await invitations.accept(body.data.token, res.locals.user.id))
+      },
+    )
+    router.post(
+      '/invitations/register',
+      attemptLimit(10, 'Too many invitation registration attempts'),
+      async (req, res) => {
+        const body = registerFromInvitationRequestSchema.safeParse(req.body)
+        if (!body.success)
+          throw new HttpError(400, 'Invalid invitation registration input')
+        res.status(201).json(await invitations.register(body.data))
+      },
+    )
+  }
 
   router.post(
     '/login',

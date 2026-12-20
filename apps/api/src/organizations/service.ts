@@ -70,34 +70,43 @@ export async function createOwnedOrganization(
   return { ...organization, role }
 }
 
-export function createOrganizationService(db: Database) {
-  function asOwner<T>(
-    tenantId: string,
-    actorId: string,
-    mutate: (tx: Prisma.TransactionClient) => Promise<T>,
-  ) {
-    return db.$transaction(
-      async (tx) => {
-        // Serialize tenant writes before reading current authority or counting owners.
-        const [organization] = await tx.$queryRaw<{ id: string }[]>`
+export async function lockOrganization(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+) {
+  // Serialize tenant writes before reading current authority or membership state.
+  const [organization] = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM organizations
         WHERE id = ${tenantId}::uuid AND deleted_at IS NULL
         FOR UPDATE
       `
-        if (!organization) throw new HttpError(404, 'Organization not found')
-        const actor = await tx.membership.findUnique({
-          where: { tenantId_userId: { tenantId, userId: actorId } },
-          select: { role: true },
-        })
-        if (!actor) throw new HttpError(404, 'Organization not found')
-        if (actor.role !== 'owner')
-          throw new HttpError(403, 'Insufficient organization permissions')
-        return mutate(tx)
-      },
-      { isolationLevel: 'ReadCommitted' },
-    )
-  }
+  return Boolean(organization)
+}
 
+export function withOrganizationOwner<T>(
+  db: Database,
+  tenantId: string,
+  actorId: string,
+  mutate: (tx: Prisma.TransactionClient) => Promise<T>,
+) {
+  return db.$transaction(
+    async (tx) => {
+      if (!(await lockOrganization(tx, tenantId)))
+        throw new HttpError(404, 'Organization not found')
+      const actor = await tx.membership.findUnique({
+        where: { tenantId_userId: { tenantId, userId: actorId } },
+        select: { role: true },
+      })
+      if (!actor) throw new HttpError(404, 'Organization not found')
+      if (actor.role !== 'owner')
+        throw new HttpError(403, 'Insufficient organization permissions')
+      return mutate(tx)
+    },
+    { isolationLevel: 'ReadCommitted' },
+  )
+}
+
+export function createOrganizationService(db: Database) {
   return {
     create(userId: string, input: CreateOrganizationRequest) {
       return createOwnedOrganization(db, userId, input)
@@ -155,7 +164,7 @@ export function createOrganizationService(db: Database) {
       membershipId: string,
       role: MembershipRole,
     ): Promise<{ member: OrganizationMember }> {
-      return asOwner(tenantId, actorId, async (tx) => {
+      return withOrganizationOwner(db, tenantId, actorId, async (tx) => {
         const member = await targetMembership(tx, tenantId, membershipId)
         if (member.role === 'owner' && role !== 'owner') {
           await requireAnotherOwner(tx, tenantId, membershipId)
@@ -176,7 +185,7 @@ export function createOrganizationService(db: Database) {
       actorId: string,
       membershipId: string,
     ): Promise<void> {
-      return asOwner(tenantId, actorId, async (tx) => {
+      return withOrganizationOwner(db, tenantId, actorId, async (tx) => {
         const member = await targetMembership(tx, tenantId, membershipId)
         if (member.role === 'owner')
           await requireAnotherOwner(tx, tenantId, membershipId)
@@ -191,7 +200,7 @@ export function createOrganizationService(db: Database) {
       actorId: string,
       { name, description }: UpdateOrganizationRequest,
     ): Promise<OrganizationSummary> {
-      return asOwner(tenantId, actorId, async (tx) => {
+      return withOrganizationOwner(db, tenantId, actorId, async (tx) => {
         const updated = await tx.organization.update({
           where: { id: tenantId },
           data: { name, description },

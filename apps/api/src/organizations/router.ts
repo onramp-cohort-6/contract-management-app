@@ -1,6 +1,9 @@
-import { Router, type RequestHandler } from 'express'
+import { Router, type Request, type RequestHandler } from 'express'
+import { rateLimit } from 'express-rate-limit'
 import {
+  createInvitationRequestSchema,
   createOrganizationRequestSchema,
+  invitationParamsSchema,
   membershipParamsSchema,
   organizationListResponseSchema,
   organizationMembersResponseSchema,
@@ -15,6 +18,7 @@ import { requireAuth, type AuthLocals } from '../auth/router.js'
 import type { createSessionService } from '../auth/session-service.js'
 import { HttpError } from '../http-error.js'
 import type { createOrganizationService } from './service.js'
+import type { createInvitationService } from './invitation-service.js'
 
 type Organizations = ReturnType<typeof createOrganizationService>
 type TenantLocals = AuthLocals & { organization: OrganizationSummary }
@@ -56,11 +60,68 @@ export function requireOrganizationRole(
 export function createOrganizationRouter(
   organizations: Organizations,
   sessions: ReturnType<typeof createSessionService>,
+  invitations?: ReturnType<typeof createInvitationService>,
 ): Router {
   const router = Router()
   const memberOnly = requireOrganization(organizations)
   const ownerOnly = [memberOnly, requireOrganizationRole('owner')]
   router.use(requireAuth(sessions))
+  if (invitations) {
+    router.get<Record<string, string>, unknown, unknown, unknown, TenantLocals>(
+      '/:organizationId/invitations',
+      ...ownerOnly,
+      async (_req, res) => {
+        const { organization, user } = res.locals
+        res.json(await invitations.list(organization.id, user.id))
+      },
+    )
+    router.post<
+      Record<string, string>,
+      unknown,
+      unknown,
+      Request['query'],
+      TenantLocals
+    >(
+      '/:organizationId/invitations',
+      ...ownerOnly,
+      rateLimit({
+        windowMs: 15 * 60_000,
+        limit: 10,
+        standardHeaders: 'draft-7',
+        legacyHeaders: false,
+        message: { error: 'Too many invitation requests' },
+      }),
+      async (req, res) => {
+        const body = createInvitationRequestSchema.safeParse(req.body)
+        if (!body.success) throw new HttpError(400, 'Invalid invitation input')
+        const { organization, user } = res.locals
+        res
+          .status(201)
+          .json(await invitations.create(organization.id, user.id, body.data))
+      },
+    )
+    router.delete<
+      Record<string, string>,
+      unknown,
+      unknown,
+      unknown,
+      TenantLocals
+    >(
+      '/:organizationId/invitations/:invitationId',
+      ...ownerOnly,
+      async (req, res) => {
+        const params = invitationParamsSchema.safeParse(req.params)
+        if (!params.success) throw new HttpError(400, 'Invalid invitation ID')
+        const { organization, user } = res.locals
+        await invitations.revoke(
+          organization.id,
+          user.id,
+          params.data.invitationId,
+        )
+        res.status(204).end()
+      },
+    )
+  }
   router.get<Record<string, string>, unknown, unknown, unknown, AuthLocals>(
     '/',
     async (_req, res) => {
