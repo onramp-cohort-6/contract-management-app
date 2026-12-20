@@ -8,7 +8,7 @@ Onramp Cohort 6, Group 5
 - Dima Kammoun
 - Hasan Farhat
 
-Pactly is a contract management prototype with browser-local demo data. The separate API foundation provides health checks, the initial identity schema, and local queue and object storage tooling.
+Pactly is a contract management prototype with browser-local demo data. The Express API provides session authentication, health checks, and local queue and object storage tooling.
 
 ## Stack
 
@@ -42,6 +42,8 @@ pnpm dev
 
 The API listens on loopback. `/health` reports process liveness and `/ready` checks PostgreSQL and Redis connectivity. Schema state is tracked separately by Prisma.
 
+API sign-in requires an existing database user with an Argon2id password hash. Prototype sample accounts exist only in the browser. See [API sessions](docs/ARCHITECTURE.md#api-sessions) for setup and integration tests.
+
 The included identity migration creates users, organizations, and memberships. Run `pnpm db:deploy` when setting up a fresh Pactly database. Use `pnpm db:migrate --name <change>` only when developing a new schema change. Stop local services with `pnpm services:stop` to preserve their volumes.
 
 To run just the frontend after installing dependencies, run `pnpm dev:web` and open [localhost:4000](http://localhost:4000). The demo opens with the seeded Northstar owner. After signing out, use a current demo member's email and a sample password of at least six characters. The [product workflows](docs/PRODUCT_WORKFLOWS.md) list sample accounts and the main flows.
@@ -51,7 +53,7 @@ To run just the frontend after installing dependencies, run `pnpm dev:web` and o
 | Local file               | Example                                            | Settings                                                                                                |
 | ------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `.env`                   | [root example](.env.example)                       | `RUSTFS_HOST_PORT`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` |
-| `apps/api/.env`          | [API example](apps/api/.env.example)               | `NODE_ENV`, `API_PORT`, `DATABASE_URL`, `REDIS_URL`                                                     |
+| `apps/api/.env`          | [API example](apps/api/.env.example)               | `NODE_ENV`, `API_PORT`, `DATABASE_URL`, `REDIS_URL`, `AUTH_WEB_ORIGIN`, `AUTH_JWT_SECRET`               |
 | `packages/database/.env` | [database example](packages/database/.env.example) | `DATABASE_URL` for Prisma commands                                                                      |
 
 Keep local files and credentials out of Git. The PostgreSQL username and password in the examples are public development defaults for the loopback Compose service. For a PostgreSQL port conflict, keep the Compose host port and both `DATABASE_URL` settings aligned.
