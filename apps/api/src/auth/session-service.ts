@@ -2,7 +2,7 @@ import type { Database } from '@pactly/database'
 import type { AuthUser } from '@pactly/contracts'
 import {
   accessTokens,
-  newRefreshToken,
+  newOpaqueToken,
   refreshDigest,
   sessionLifetime,
   verifyPassword,
@@ -56,7 +56,7 @@ export function createSessionService(db: Database, key: Uint8Array) {
       if (!account || !valid) return null
 
       const previous = await sessionFromCookies(refreshToken, accessToken)
-      const refresh = newRefreshToken()
+      const refresh = newOpaqueToken()
       const session = await db.$transaction(async (tx) => {
         if (previous) {
           await tx.session.updateMany({
@@ -85,7 +85,7 @@ export function createSessionService(db: Database, key: Uint8Array) {
       const digest = refreshDigest(token)
       if (!digest) return null
 
-      const next = newRefreshToken()
+      const next = newOpaqueToken()
       const rotated = await db.$transaction(
         async (tx) => {
           // Serialize rotation and logout on the session row. Read token state

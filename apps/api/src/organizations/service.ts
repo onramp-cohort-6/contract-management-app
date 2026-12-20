@@ -1,11 +1,8 @@
-import { Prisma, type Database } from '@pactly/database'
+import type { Database } from '@pactly/database'
 import type {
   CreateOrganizationRequest,
   OrganizationSummary,
-  RegisterRequest,
 } from '@pactly/contracts'
-import { hashPassword } from '../auth/credentials.js'
-import { HttpError } from '../http-error.js'
 
 const organizationSelect = { id: true, name: true, description: true } as const
 const membershipSelect = {
@@ -13,7 +10,7 @@ const membershipSelect = {
   organization: { select: organizationSelect },
 } as const
 
-async function createOwnedOrganization(
+export async function createOwnedOrganization(
   db: Pick<Database, 'organization'>,
   userId: string,
   input: CreateOrganizationRequest,
@@ -32,35 +29,6 @@ async function createOwnedOrganization(
 
 export function createOrganizationService(db: Database) {
   return {
-    async register(input: RegisterRequest) {
-      const passwordHash = await hashPassword(input.password)
-      return db.$transaction(async (tx) => {
-        const user = await tx.user
-          .create({
-            data: { email: input.email, name: input.name, passwordHash },
-            select: { id: true, email: true, name: true },
-          })
-          .catch((error: unknown) => {
-            if (
-              error instanceof Prisma.PrismaClientKnownRequestError &&
-              error.code === 'P2002'
-            ) {
-              throw new HttpError(
-                409,
-                'An account with this email already exists',
-              )
-            }
-            throw error
-          })
-        const organization = await createOwnedOrganization(
-          tx,
-          user.id,
-          input.organization,
-        )
-        return { user, organization }
-      })
-    },
-
     create(userId: string, input: CreateOrganizationRequest) {
       return createOwnedOrganization(db, userId, input)
     },

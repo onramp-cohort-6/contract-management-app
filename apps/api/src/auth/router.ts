@@ -11,13 +11,15 @@ import {
   authResponseSchema,
   loginRequestSchema,
   logoutResponseSchema,
+  registrationEmailResponseSchema,
+  requestRegistrationEmailSchema,
   registerRequestSchema,
   registerResponseSchema,
   type AuthUser,
 } from '@pactly/contracts'
 import { accessLifetime } from './credentials.js'
 import type { createSessionService } from './session-service.js'
-import type { createOrganizationService } from '../organizations/service.js'
+import type { createRegistrationService } from './registration-service.js'
 import { HttpError } from '../http-error.js'
 
 type Sessions = ReturnType<typeof createSessionService>
@@ -57,7 +59,7 @@ export type AuthRoutes = {
 export function createAuthRoutes(
   sessions: Sessions,
   options: { origin: string; secure: boolean },
-  register: ReturnType<typeof createOrganizationService>['register'],
+  registration: ReturnType<typeof createRegistrationService>,
 ): AuthRoutes {
   const router = Router()
   const accessOptions: CookieOptions = {
@@ -114,19 +116,35 @@ export function createAuthRoutes(
     next()
   }
 
-  router.post(
-    '/register',
+  const registrationLimit = (limit: number, message: string) =>
     rateLimit({
       windowMs: 15 * 60_000,
-      limit: 5,
+      limit,
       standardHeaders: 'draft-7',
       legacyHeaders: false,
-      message: { error: 'Too many registration attempts' },
-    }),
+      message: { error: message },
+    })
+
+  router.post(
+    '/register/request',
+    registrationLimit(5, 'Too many registration email requests'),
+    async (req, res) => {
+      const body = requestRegistrationEmailSchema.safeParse(req.body)
+      if (!body.success)
+        throw new HttpError(400, 'Invalid registration email input')
+      await registration.requestEmail(body.data.email)
+      res
+        .status(202)
+        .json(registrationEmailResponseSchema.parse({ accepted: true }))
+    },
+  )
+  router.post(
+    '/register',
+    registrationLimit(10, 'Too many registration attempts'),
     async (req, res) => {
       const body = registerRequestSchema.safeParse(req.body)
       if (!body.success) throw new HttpError(400, 'Invalid registration input')
-      const result = await register(body.data)
+      const result = await registration.complete(body.data)
       res.status(201).json(registerResponseSchema.parse(result))
     },
   )

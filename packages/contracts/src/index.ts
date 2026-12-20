@@ -46,8 +46,15 @@ export const organizationListResponseSchema = z.object({
   organizations: z.array(organizationSchema),
 })
 
+export const requestRegistrationEmailSchema = z.strictObject({
+  email: normalizedEmailSchema,
+})
+export const registrationEmailResponseSchema = z.object({
+  accepted: z.literal(true),
+})
 export const registerRequestSchema = z.strictObject({
   email: normalizedEmailSchema,
+  token: z.string().regex(/^[a-f0-9]{64}$/),
   password: z.string().min(15).max(1024),
   name: z.string().trim().min(1).max(200),
   organization: createOrganizationRequestSchema,
