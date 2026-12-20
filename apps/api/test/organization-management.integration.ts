@@ -74,6 +74,10 @@ test('organization management with PostgreSQL', async (t) => {
   const [first, second, editor, viewer] = await Promise.all(
     ['first', 'second', 'editor', 'viewer'].map(user),
   )
+  const legacyProfile = await db.user.create({
+    data: { email: `${prefix}-legacy`, name: 'Legacy member', passwordHash },
+    select: { id: true, email: true, name: true },
+  })
 
   async function workspace(
     name: string,
@@ -230,12 +234,104 @@ test('organization management with PostgreSQL', async (t) => {
   )
 
   await t.test(
+    'member listing returns the complete roster with retained legacy profiles',
+    async () => {
+      const org = await workspace(
+        'legacy-roster',
+        { userId: first.id, role: 'owner' },
+        { userId: legacyProfile.id, role: 'viewer' },
+      )
+      const response = await request(org.id, '/members', first)
+      assert.equal(response.status, 200)
+      const body: unknown = await response.json()
+      const { members } = organizationMembersResponseSchema.parse(body)
+      assert.deepEqual(body, { members })
+      assert.equal(members.length, 2)
+      assert.deepEqual(
+        members.find(({ id }) => id === member(org, legacyProfile.id))?.user,
+        legacyProfile,
+      )
+    },
+  )
+
+  await t.test(
+    'a legacy profile role change returns the role that was committed',
+    async () => {
+      const org = await workspace(
+        'legacy-role',
+        { userId: first.id, role: 'owner' },
+        { userId: legacyProfile.id, role: 'viewer' },
+      )
+      const membershipId = member(org, legacyProfile.id)
+      const response = await request(
+        org.id,
+        `/members/${membershipId}`,
+        first,
+        'PATCH',
+        { role: 'editor' },
+      )
+      const saved = await db.membership.findUniqueOrThrow({
+        where: { tenantId_id: { tenantId: org.id, id: membershipId } },
+      })
+      assert.deepEqual([response.status, saved.role], [200, 'editor'])
+      const body: unknown = await response.json()
+      assert.deepEqual(body, {
+        member: {
+          id: membershipId,
+          role: saved.role,
+          joinedAt: saved.joinedAt.toISOString(),
+          user: legacyProfile,
+        },
+      })
+    },
+  )
+
+  await t.test(
+    'role change rolls back if its promised response fails validation',
+    async (context) => {
+      const org = await workspace(
+        'response-rollback',
+        { userId: first.id, role: 'owner' },
+        { userId: viewer.id, role: 'viewer' },
+      )
+      const membershipId = member(org, viewer.id)
+      const where = { tenantId_id: { tenantId: org.id, id: membershipId } }
+      const validation = context.mock.method(
+        organizationMemberResponseSchema,
+        'parse',
+        () => {
+          throw new Error('Fixture response validation failure')
+        },
+      )
+      const response = await request(
+        org.id,
+        `/members/${membershipId}`,
+        first,
+        'PATCH',
+        { role: 'editor' },
+      )
+      assert.equal(response.status, 500)
+      assert.equal(validation.mock.callCount(), 1)
+      assert.deepEqual(await response.json(), {
+        error: 'Internal server error',
+      })
+      const saved = await db.membership.findUniqueOrThrow({ where })
+      assert.equal(saved.role, 'viewer')
+    },
+  )
+
+  await t.test(
     'role changes take effect immediately and self-removal only removes the membership',
     async () => {
       const org = await workspace(
         'self',
         { userId: first.id, role: 'owner' },
         { userId: second.id, role: 'viewer' },
+      )
+      const other = await workspace(
+        'self-elsewhere',
+        { userId: first.id, role: 'owner' },
+        { userId: second.id, role: 'editor' },
       )
       const firstMember = `/members/${member(org, first.id)}`
       const secondMember = `/members/${member(org, second.id)}`
@@ -283,6 +379,12 @@ test('organization management with PostgreSQL', async (t) => {
         404,
       )
       assert.equal(await db.user.count({ where: { id: second.id } }), 1)
+      const otherMembership = await db.membership.findUniqueOrThrow({
+        where: { tenantId_userId: { tenantId: other.id, userId: second.id } },
+      })
+      assert.equal(otherMembership.id, member(other, second.id))
+      assert.equal(otherMembership.role, 'editor')
+      assert.equal((await request(other.id, '/members', second)).status, 200)
       const identity = await fetch(`${base}/auth/me`, {
         headers: { Cookie: second.cookie },
       })
