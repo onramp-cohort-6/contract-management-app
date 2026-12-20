@@ -10,7 +10,14 @@
       "dependsOn": ["^build"],
       "cache": false,
       "persistent": true,
-      "passThroughEnv": ["DATABASE_URL", "REDIS_URL", "API_PORT", "NODE_ENV"]
+      "passThroughEnv": [
+        "DATABASE_URL",
+        "REDIS_URL",
+        "API_PORT",
+        "NODE_ENV",
+        "AUTH_WEB_ORIGIN",
+        "AUTH_JWT_SECRET"
+      ]
     },
     "typecheck": {
       "dependsOn": ["^build"],

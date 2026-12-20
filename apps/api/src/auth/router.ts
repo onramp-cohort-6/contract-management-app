@@ -1,0 +1,149 @@
+import {
+  Router,
+  type CookieOptions,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from 'express'
+import { rateLimit } from 'express-rate-limit'
+import { parseCookie } from 'cookie'
+import {
+  authResponseSchema,
+  loginRequestSchema,
+  logoutResponseSchema,
+  type AuthUser,
+} from '@pactly/contracts'
+import { accessLifetime } from './credentials.js'
+import type { createSessionService } from './session-service.js'
+
+type Sessions = ReturnType<typeof createSessionService>
+type Credentials = NonNullable<Awaited<ReturnType<Sessions['login']>>>
+type AuthLocals = { user: AuthUser }
+
+export class AuthError extends Error {
+  constructor(
+    readonly status: 400 | 401 | 403,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+export const accessCookie = 'pactly_access'
+export const refreshCookie = 'pactly_refresh'
+
+function cookies(req: Pick<Request, 'headers'>) {
+  return parseCookie(req.headers.cookie ?? '')
+}
+
+export function requireAuth(
+  sessions: Sessions,
+): RequestHandler<
+  Record<string, string>,
+  unknown,
+  unknown,
+  unknown,
+  AuthLocals
+> {
+  return async (req, res, next) => {
+    const user = await sessions.authenticate(cookies(req)[accessCookie])
+    if (!user) throw new AuthError(401, 'Invalid or expired session')
+    res.locals.user = user
+    next()
+  }
+}
+
+export function createAuthRouter(
+  sessions: Sessions,
+  options: { origin: string; secure: boolean },
+): Router {
+  const router = Router()
+  const accessOptions: CookieOptions = {
+    httpOnly: true,
+    secure: options.secure,
+    sameSite: 'lax',
+    path: '/',
+  }
+  const refreshOptions = { ...accessOptions, path: '/auth' }
+  const clear = (res: Response) => {
+    res.clearCookie(accessCookie, accessOptions)
+    res.clearCookie(refreshCookie, refreshOptions)
+  }
+  const send = (res: Response, result: Credentials) => {
+    const remaining = Math.max(0, result.expiresAt.getTime() - Date.now())
+    res.cookie(accessCookie, result.accessToken, {
+      ...accessOptions,
+      maxAge: Math.min(accessLifetime * 1000, remaining),
+    })
+    res.cookie(refreshCookie, result.refreshToken, {
+      ...refreshOptions,
+      maxAge: remaining,
+    })
+    res.json(authResponseSchema.parse({ user: result.user }))
+  }
+
+  router.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store')
+    res.vary('Origin')
+    const origin = req.get('Origin')
+    const trusted = origin === options.origin
+    if (trusted) {
+      res.set('Access-Control-Allow-Origin', options.origin)
+      res.set('Access-Control-Allow-Credentials', 'true')
+    }
+    if (req.method === 'OPTIONS') {
+      if (!trusted) throw new AuthError(403, 'Origin not allowed')
+      res.set('Access-Control-Allow-Methods', 'GET, POST')
+      res.set('Access-Control-Allow-Headers', 'Content-Type, X-Pactly-CSRF')
+      res.status(204).end()
+      return
+    }
+    if (
+      (origin && !trusted) ||
+      (req.method === 'POST' && (!trusted || req.get('X-Pactly-CSRF') !== '1'))
+    ) {
+      throw new AuthError(403, 'Origin or CSRF header not accepted')
+    }
+    next()
+  })
+
+  router.post(
+    '/login',
+    rateLimit({
+      windowMs: 15 * 60_000,
+      limit: 10,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      message: { error: 'Too many login attempts' },
+    }),
+    async (req, res) => {
+      const body = loginRequestSchema.safeParse(req.body)
+      if (!body.success) throw new AuthError(400, 'Invalid login input')
+      const result = await sessions.login(body.data.email, body.data.password)
+      if (!result) throw new AuthError(401, 'Invalid email or password')
+      send(res, result)
+    },
+  )
+  router.post('/refresh', async (req, res) => {
+    const result = await sessions.refresh(cookies(req)[refreshCookie])
+    if (!result) {
+      clear(res)
+      throw new AuthError(401, 'Invalid or expired session')
+    }
+    send(res, result)
+  })
+  router.post('/logout', async (req, res) => {
+    const jar = cookies(req)
+    await sessions.logout(jar[refreshCookie], jar[accessCookie])
+    clear(res)
+    res.json(logoutResponseSchema.parse({ success: true }))
+  })
+  router.get<Record<string, string>, unknown, unknown, unknown, AuthLocals>(
+    '/me',
+    requireAuth(sessions),
+    (_req, res) => {
+      res.json(authResponseSchema.parse({ user: res.locals.user }))
+    },
+  )
+  return router
+}

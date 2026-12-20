@@ -4,9 +4,14 @@ import { rateLimit } from 'express-rate-limit'
 import {
   healthResponseSchema,
   readinessResponseSchema,
+  apiErrorSchema,
 } from '@pactly/contracts'
+import { AuthError } from './auth/router.js'
 
-export function createApp(checkReadiness: () => Promise<boolean>): Express {
+export function createApp(
+  checkReadiness: () => Promise<boolean>,
+  authRouter?: express.Router,
+): Express {
   const app = express()
   app.disable('x-powered-by')
   app.use(helmet())
@@ -21,7 +26,6 @@ export function createApp(checkReadiness: () => Promise<boolean>): Express {
   )
   app.use(express.json({ limit: '100kb' }))
 
-  // Only infrastructure probes are public. No business endpoints exist yet.
   app.get('/health', (_req, res) => {
     res.json(healthResponseSchema.parse({ status: 'ok' }))
   })
@@ -36,6 +40,7 @@ export function createApp(checkReadiness: () => Promise<boolean>): Express {
       }),
     )
   })
+  if (authRouter) app.use('/auth', authRouter)
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' })
   })
@@ -47,6 +52,12 @@ export function createApp(checkReadiness: () => Promise<boolean>): Express {
   ) => {
     if (res.headersSent) {
       next(error)
+      return
+    }
+    if (error instanceof AuthError) {
+      res
+        .status(error.status)
+        .json(apiErrorSchema.parse({ error: error.message }))
       return
     }
     const status =
