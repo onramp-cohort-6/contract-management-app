@@ -101,7 +101,7 @@ export function createAuthRoutes(
     const trusted = origin === options.origin
     if (req.method === 'OPTIONS') {
       if (!trusted) throw new HttpError(403, 'Origin not allowed')
-      res.set('Access-Control-Allow-Methods', 'GET, POST')
+      res.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE')
       res.set('Access-Control-Allow-Headers', 'Content-Type, X-Pactly-CSRF')
       res.status(204).end()
       return

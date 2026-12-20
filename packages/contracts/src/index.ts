@@ -33,6 +33,32 @@ export const createOrganizationRequestSchema = z.strictObject({
   description: z.string().trim().max(2000).optional(),
 })
 export const membershipRoleSchema = z.enum(['owner', 'editor', 'viewer'])
+export const membershipParamsSchema = organizationParamsSchema.extend({
+  membershipId: z.uuid(),
+})
+export const updateMembershipRoleRequestSchema = z.strictObject({
+  role: membershipRoleSchema,
+})
+export const updateOrganizationRequestSchema = createOrganizationRequestSchema
+  .partial()
+  .extend({
+    description: createOrganizationRequestSchema.shape.description.nullable(),
+  })
+  .refine(
+    ({ name, description }) => name !== undefined || description !== undefined,
+  )
+export const organizationMemberSchema = z.object({
+  id: z.uuid(),
+  role: membershipRoleSchema,
+  joinedAt: z.iso.datetime(),
+  user: authUserSchema,
+})
+export const organizationMemberResponseSchema = z.object({
+  member: organizationMemberSchema,
+})
+export const organizationMembersResponseSchema = z.object({
+  members: z.array(organizationMemberSchema),
+})
 export const organizationSchema = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -69,3 +95,7 @@ export type CreateOrganizationRequest = z.infer<
 export type RegisterRequest = z.infer<typeof registerRequestSchema>
 export type OrganizationSummary = z.infer<typeof organizationSchema>
 export type MembershipRole = z.infer<typeof membershipRoleSchema>
+export type OrganizationMember = z.infer<typeof organizationMemberSchema>
+export type UpdateOrganizationRequest = z.infer<
+  typeof updateOrganizationRequestSchema
+>
