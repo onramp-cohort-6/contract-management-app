@@ -34,16 +34,17 @@ async function targetMembership(
 ) {
   const member = await tx.membership.findUnique({
     where: { tenantId_id: { tenantId, id: membershipId } },
-    select: { role: true },
+    select: { role: true, userId: true },
   })
   if (!member) throw new HttpError(404, 'Membership not found')
   return member
 }
 
-async function requireAnotherOwner(
+async function prepareOwnerOffboarding(
   tx: Prisma.TransactionClient,
   tenantId: string,
   membershipId: string,
+  userId: string,
 ) {
   const remaining = await tx.membership.findFirst({
     where: { tenantId, role: 'owner', id: { not: membershipId } },
@@ -51,6 +52,18 @@ async function requireAnotherOwner(
   })
   if (!remaining)
     throw new HttpError(409, 'An organization must have at least one owner')
+
+  const now = new Date()
+  await tx.invitation.updateMany({
+    where: {
+      tenantId,
+      invitedById: userId,
+      expiresAt: { gt: now },
+      acceptedAt: null,
+      revokedAt: null,
+    },
+    data: { revokedAt: now },
+  })
 }
 
 export async function createOwnedOrganization(
@@ -167,7 +180,12 @@ export function createOrganizationService(db: Database) {
       return withOrganizationOwner(db, tenantId, actorId, async (tx) => {
         const member = await targetMembership(tx, tenantId, membershipId)
         if (member.role === 'owner' && role !== 'owner') {
-          await requireAnotherOwner(tx, tenantId, membershipId)
+          await prepareOwnerOffboarding(
+            tx,
+            tenantId,
+            membershipId,
+            member.userId,
+          )
         }
         const updated = await tx.membership.update({
           where: { tenantId_id: { tenantId, id: membershipId } },
@@ -188,7 +206,12 @@ export function createOrganizationService(db: Database) {
       return withOrganizationOwner(db, tenantId, actorId, async (tx) => {
         const member = await targetMembership(tx, tenantId, membershipId)
         if (member.role === 'owner')
-          await requireAnotherOwner(tx, tenantId, membershipId)
+          await prepareOwnerOffboarding(
+            tx,
+            tenantId,
+            membershipId,
+            member.userId,
+          )
         await tx.membership.delete({
           where: { tenantId_id: { tenantId, id: membershipId } },
         })
