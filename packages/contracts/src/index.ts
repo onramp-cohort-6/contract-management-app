@@ -28,9 +28,12 @@ export const apiErrorSchema = z.object({ error: z.string() })
 export type AuthUser = z.infer<typeof authUserSchema>
 
 export const organizationParamsSchema = z.object({ organizationId: z.uuid() })
+const persistedText = z.string().refine((value) => !value.includes('\u0000'), {
+  message: 'Text cannot contain a NUL character',
+})
 export const createOrganizationRequestSchema = z.strictObject({
-  name: z.string().trim().min(1).max(200),
-  description: z.string().trim().max(2000).optional(),
+  name: persistedText.trim().min(1).max(200),
+  description: persistedText.trim().max(2000).optional(),
 })
 export const membershipRoleSchema = z.enum(['owner', 'editor', 'viewer'])
 export const membershipParamsSchema = organizationParamsSchema.extend({
@@ -88,7 +91,7 @@ export const registerRequestSchema = z.strictObject({
   email: normalizedEmailSchema,
   token: z.string().regex(/^[a-f0-9]{64}$/),
   password: z.string().min(15).max(1024),
-  name: z.string().trim().min(1).max(200),
+  name: persistedText.trim().min(1).max(200),
   organization: createOrganizationRequestSchema,
 })
 export const registerResponseSchema = authResponseSchema.extend(
