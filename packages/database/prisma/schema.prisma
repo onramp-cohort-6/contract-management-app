@@ -20,16 +20,26 @@ enum MembershipRole {
 }
 
 model User {
-  id           String       @id @default(uuid()) @db.Uuid
-  email        String       @unique @db.VarChar(320)
-  name         String       @db.VarChar(200)
-  passwordHash String       @map("password_hash")
-  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
-  memberships  Membership[]
-  sessions     Session[]
+  id              String       @id @default(uuid()) @db.Uuid
+  email           String       @unique @db.VarChar(320)
+  name            String       @db.VarChar(200)
+  passwordHash    String       @map("password_hash")
+  emailVerifiedAt DateTime?    @map("email_verified_at") @db.Timestamptz(6)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  memberships     Membership[]
+  sessions        Session[]
 
   @@map("users")
+}
+
+// Registration-only proof. It has no relation to an account until redeemed.
+model RegistrationVerification {
+  email     String   @id @db.VarChar(320)
+  digest    String   @unique @db.Char(64)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@map("registration_verifications")
 }
 
 model Session {
