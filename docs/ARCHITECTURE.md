@@ -30,6 +30,10 @@ Registration and sign-in use the same trimmed, lowercase email format. PostgreSQ
 
 Rate limits use the direct peer address. Before exposing the API behind an HTTPS proxy, configure client identification and throttling for that deployment, ensure the proxy replaces untrusted forwarding headers, and verify independent limits through the actual edge. Proxy topology, distributed counters, and automated session expiry cleanup are deployment follow-ups.
 
+Trusted CORS preflights for the auth and organization APIs are validated before the global request limiter. Actual requests still pass through their rate limits and the origin and CSRF checks. Trusted browser clients can read `Retry-After` from throttled responses.
+
+Unexpected API failures return a generic error with a server-generated `X-Request-ID` when headers can still be sent. Server diagnostics record that ID, the registered route template, the method, and the error status. They exclude request contents and exception details. Persisted profile and organization text rejects NUL characters at the API boundary with a validation error.
+
 For integration tests, use disposable PostgreSQL and Mailpit instances. Set `TEST_DATABASE_URL`, `TEST_SMTP_PORT` (the loopback SMTP port), and `TEST_MAILPIT_URL` (the HTTP inbox origin). Run `pnpm db:deploy` with `DATABASE_URL` set to the same test database, then run `pnpm --filter @pactly/api test:auth`. The command builds the API's workspace dependencies and runs the authentication, onboarding, organization management, and invitation suites. CI provisions both services.
 
 ## API organization onboarding
