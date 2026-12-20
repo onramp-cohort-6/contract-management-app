@@ -1,11 +1,14 @@
 import { createDatabase } from '@pactly/database'
 import { Redis } from 'ioredis'
 import { createApp } from './app.js'
-import { readEnv } from './config/env.js'
+import { readAuthEnv, readEnv } from './config/env.js'
+import { createAuthRouter } from './auth/router.js'
+import { createSessionService } from './auth/session-service.js'
 import { redisConnection } from './config/redis.js'
 import { installShutdown } from './shutdown.js'
 
 const env = readEnv()
+const auth = readAuthEnv()
 const db = createDatabase(env.DATABASE_URL)
 const redis = new Redis({
   ...redisConnection(env.REDIS_URL),
@@ -16,22 +19,25 @@ const redis = new Redis({
 redis.on('error', () => {
   /* Readiness reflects connection errors without exposing credentials. */
 })
-const app = createApp(async () => {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    const checks = Promise.all([db.$queryRaw`SELECT 1`, redis.ping()]).then(
-      ([, pong]) => pong === 'PONG',
-    )
-    return await Promise.race([
-      checks,
-      new Promise<false>((resolve) => {
-        timer = setTimeout(() => resolve(false), 3000)
-      }),
-    ])
-  } finally {
-    if (timer) clearTimeout(timer)
-  }
-})
+const app = createApp(
+  async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const checks = Promise.all([db.$queryRaw`SELECT 1`, redis.ping()]).then(
+        ([, pong]) => pong === 'PONG',
+      )
+      return await Promise.race([
+        checks,
+        new Promise<false>((resolve) => {
+          timer = setTimeout(() => resolve(false), 3000)
+        }),
+      ])
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  },
+  createAuthRouter(createSessionService(db, auth.key), auth),
+)
 const server = app.listen(env.API_PORT, '127.0.0.1')
 const shutdown = installShutdown(
   server,

@@ -1,11 +1,16 @@
 import { randomBytes } from 'node:crypto'
-import { copyFileSync, constants, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 
 for (const dir of ['apps/api', 'packages/database']) {
   const source = new URL(`../${dir}/.env.example`, import.meta.url)
   const target = new URL(`../${dir}/.env`, import.meta.url)
   try {
-    copyFileSync(source, target, constants.COPYFILE_EXCL)
+    const template = readFileSync(source, 'utf8')
+    const config = template.replace(
+      /^AUTH_JWT_SECRET=$/m,
+      () => `AUTH_JWT_SECRET=${randomBytes(32).toString('hex')}`,
+    )
+    writeFileSync(target, config, { flag: 'wx', mode: 0o600 })
   } catch (error) {
     if (error?.code !== 'EEXIST') throw error
   }
