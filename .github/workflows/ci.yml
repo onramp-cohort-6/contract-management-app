@@ -34,14 +34,14 @@ jobs:
       - run: pnpm db:validate
       - run: pnpm format:check
       - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm test
       - name: Authentication integration tests
         env:
           TEST_DATABASE_URL: postgresql://pactly_test:pactly_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/pactly_auth_test
         run: |
           DATABASE_URL="$TEST_DATABASE_URL" pnpm db:deploy
           pnpm --filter @pactly/api test:auth
+      - run: pnpm typecheck
+      - run: pnpm test
       - run: pnpm build
       - run: pnpm setup:env
       - run: docker compose up -d --wait rustfs
