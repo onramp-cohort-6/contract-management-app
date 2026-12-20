@@ -2,13 +2,62 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   authUserSchema,
+  createOrganizationRequestSchema,
   loginRequestSchema,
   organizationMemberSchema,
   registerRequestSchema,
+  registerFromInvitationRequestSchema,
   requestRegistrationEmailSchema,
   updateMembershipRoleRequestSchema,
   updateOrganizationRequestSchema,
 } from '@pactly/contracts'
+
+test('persisted profile and organization text rejects NUL characters', () => {
+  const credentials = {
+    name: 'Legacy\u0000name',
+    token: 'a'.repeat(64),
+    password: 'valid fixture password',
+  }
+  assert.equal(
+    registerRequestSchema.safeParse({
+      ...credentials,
+      email: 'fixture@example.com',
+      organization: { name: 'Fixture' },
+    }).success,
+    false,
+  )
+  assert.equal(
+    registerFromInvitationRequestSchema.safeParse(credentials).success,
+    false,
+  )
+  assert.equal(
+    createOrganizationRequestSchema.safeParse({ name: 'F\u0000ixture' })
+      .success,
+    false,
+  )
+  assert.equal(
+    createOrganizationRequestSchema.safeParse({
+      name: 'Fixture',
+      description: '\u0000',
+    }).success,
+    false,
+  )
+  assert.equal(
+    updateOrganizationRequestSchema.safeParse({ description: 'Notes\u0000' })
+      .success,
+    false,
+  )
+  assert.deepEqual(
+    createOrganizationRequestSchema.parse({
+      name: '  Atelier Montréal  ',
+      description: 'Notes',
+    }),
+    {
+      name: 'Atelier Montréal',
+      description: 'Notes',
+    },
+  )
+})
 
 test('member responses can display a legacy profile while auth still requires an email address', () => {
   const id = 'b4108fdb-2d53-487f-a6e8-51a582f2ccf0'
