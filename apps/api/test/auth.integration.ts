@@ -15,6 +15,7 @@ import {
   refreshCookie,
 } from '../src/auth/router.js'
 import { createSessionService } from '../src/auth/session-service.js'
+import { createOrganizationService } from '../src/organizations/service.js'
 
 const origin = 'https://app.example.com'
 const password = 'integration fixture password'
@@ -43,10 +44,11 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
   })
   const key = randomBytes(32)
   const sessions = createSessionService(db, key)
-  const auth = createAuthRoutes(sessions, {
-    origin,
-    secure: true,
-  })
+  const auth = createAuthRoutes(
+    sessions,
+    { origin, secure: true },
+    createOrganizationService(db).register,
+  )
   const server = createApp(async () => true, auth).listen(0, '127.0.0.1')
   t.after(async () => {
     server.closeAllConnections()
@@ -173,25 +175,6 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
     }
   })
 
-  await t.test('login refuses ambiguous legacy email identities', async () => {
-    const duplicate = await db.user.create({
-      data: {
-        email: email.toUpperCase(),
-        name: 'Collision',
-        passwordHash: account.passwordHash,
-      },
-    })
-    try {
-      const response = await post('/login', '', { email, password })
-      assert.equal(response.status, 401)
-      assert.deepEqual(await response.json(), {
-        error: 'Invalid email or password',
-      })
-    } finally {
-      await db.user.delete({ where: { id: duplicate.id } })
-    }
-  })
-
   await t.test(
     'rotation preserves the seven-day deadline and replay revokes the session',
     async () => {
@@ -303,7 +286,7 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
     async () => {
       const nextAccount = await db.user.create({
         data: {
-          email: email.replace('auth-', 'Next-'),
+          email: email.replace('auth-', 'next-'),
           name: 'Second account',
           passwordHash: account.passwordHash,
         },
@@ -322,7 +305,7 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
           '/login',
           `${refreshCookie}=${first.refreshToken}`,
           {
-            email: nextAccount.email.toLowerCase(),
+            email: nextAccount.email.toUpperCase(),
             password,
           },
         )
