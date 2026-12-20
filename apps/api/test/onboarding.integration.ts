@@ -3,7 +3,6 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { z } from 'zod'
 import {
   organizationListResponseSchema,
   organizationResponseSchema,
@@ -22,7 +21,7 @@ import {
   requireOrganizationRole,
 } from '../src/organizations/router.js'
 import { createOrganizationService } from '../src/organizations/service.js'
-import { readSmtpEnv } from '../src/config/env.js'
+import { mailbox, mailSmtp, readMailCode } from './mailpit.js'
 
 const origin = 'https://app.example.com'
 const url = process.env.TEST_DATABASE_URL
@@ -30,45 +29,8 @@ assert(
   url,
   'Set TEST_DATABASE_URL to a disposable, migrated PostgreSQL database',
 )
-const mailpit = process.env.TEST_MAILPIT_URL
-assert(
-  mailpit && process.env.TEST_SMTP_PORT,
-  'Set TEST_MAILPIT_URL and TEST_SMTP_PORT for disposable Mailpit',
-)
-const mailSmtp = readSmtpEnv({ SMTP_PORT: process.env.TEST_SMTP_PORT })
-
-const messageList = z.object({
-  messages: z.array(
-    z.object({
-      ID: z.string(),
-      To: z.array(z.object({ Address: z.string() })),
-    }),
-  ),
-})
-
-async function mailbox(email: string) {
-  const response = await fetch(new URL('/api/v1/messages', mailpit))
-  assert.equal(response.status, 200)
-  return messageList
-    .parse(await response.json())
-    .messages.filter(({ To }) => To.some(({ Address }) => Address === email))
-}
-
-async function readCode(email: string, previous?: string) {
-  for (let i = 0; i < 100; i++) {
-    for (const { ID } of await mailbox(email)) {
-      const response = await fetch(new URL(`/api/v1/message/${ID}`, mailpit))
-      assert.equal(response.status, 200)
-      const { Text } = z
-        .object({ Text: z.string() })
-        .parse(await response.json())
-      const code = /Registration code: ([a-f0-9]{64})/.exec(Text)?.[1]
-      if (code && code !== previous) return code
-    }
-    await delay(50)
-  }
-  assert.fail('Mailpit did not receive a registration code')
-}
+const readCode = (email: string, previous?: string) =>
+  readMailCode(email, 'Registration', previous)
 
 test('onboarding and organization access with PostgreSQL', async (t) => {
   const db = createDatabase(url)
