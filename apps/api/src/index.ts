@@ -2,7 +2,7 @@ import { createDatabase } from '@pactly/database'
 import { Redis } from 'ioredis'
 import { createApp } from './app.js'
 import { readAuthEnv, readEnv } from './config/env.js'
-import { createAuthRouter } from './auth/router.js'
+import { createAuthRoutes } from './auth/router.js'
 import { createSessionService } from './auth/session-service.js'
 import { redisConnection } from './config/redis.js'
 import { installShutdown } from './shutdown.js'
@@ -36,7 +36,7 @@ const app = createApp(
       if (timer) clearTimeout(timer)
     }
   },
-  createAuthRouter(createSessionService(db, auth.key), auth),
+  createAuthRoutes(createSessionService(db, auth.key), auth),
 )
 const server = app.listen(env.API_PORT, '127.0.0.1')
 const shutdown = installShutdown(

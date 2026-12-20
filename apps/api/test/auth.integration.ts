@@ -11,7 +11,7 @@ import {
 } from '../src/auth/credentials.js'
 import {
   accessCookie,
-  createAuthRouter,
+  createAuthRoutes,
   refreshCookie,
 } from '../src/auth/router.js'
 import { createSessionService } from '../src/auth/session-service.js'
@@ -42,7 +42,8 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
     },
   })
   const key = randomBytes(32)
-  const auth = createAuthRouter(createSessionService(db, key), {
+  const sessions = createSessionService(db, key)
+  const auth = createAuthRoutes(sessions, {
     origin,
     secure: true,
   })
@@ -56,7 +57,9 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
   assert(address && typeof address !== 'string')
   const base = `http://127.0.0.1:${address.port}/auth`
 
+  let loginAttempts = 0
   function post(path: string, cookie = '', body?: object) {
+    if (path === '/login') loginAttempts++
     return fetch(base + path, {
       method: 'POST',
       headers: {
@@ -67,6 +70,11 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
       },
       body: JSON.stringify(body),
     })
+  }
+  function assertTrustedCors(res: Response) {
+    assert.equal(res.headers.get('Access-Control-Allow-Origin'), origin)
+    assert.equal(res.headers.get('Access-Control-Allow-Credentials'), 'true')
+    assert.equal(res.headers.get('Vary'), 'Origin')
   }
   function cookieHeader(response: Response, name: string) {
     const header = response.headers
@@ -144,6 +152,45 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
       )
     },
   )
+
+  await t.test('trusted origins can read JSON parser errors', async () => {
+    for (const [body, status] of [
+      ['{', 400],
+      [JSON.stringify({ password: 'a'.repeat(103_000) }), 413],
+    ] as const) {
+      const response = await fetch(base + '/login', {
+        method: 'POST',
+        headers: {
+          Origin: origin,
+          'X-Pactly-CSRF': '1',
+          'Content-Type': 'application/json',
+        },
+        body,
+      })
+      assert.equal(response.status, status)
+      assertTrustedCors(response)
+      assert.deepEqual(await response.json(), { error: 'Invalid request' })
+    }
+  })
+
+  await t.test('login refuses ambiguous legacy email identities', async () => {
+    const duplicate = await db.user.create({
+      data: {
+        email: email.toUpperCase(),
+        name: 'Collision',
+        passwordHash: account.passwordHash,
+      },
+    })
+    try {
+      const response = await post('/login', '', { email, password })
+      assert.equal(response.status, 401)
+      assert.deepEqual(await response.json(), {
+        error: 'Invalid email or password',
+      })
+    } finally {
+      await db.user.delete({ where: { id: duplicate.id } })
+    }
+  })
 
   await t.test(
     'rotation preserves the seven-day deadline and replay revokes the session',
@@ -251,9 +298,60 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
     },
   )
 
+  await t.test(
+    'switching accounts retires the presented session, including a rotated token',
+    async () => {
+      const nextAccount = await db.user.create({
+        data: {
+          email: email.replace('auth-', 'Next-'),
+          name: 'Second account',
+          passwordHash: account.passwordHash,
+        },
+      })
+      try {
+        const first = await sessions.login(
+          email,
+          password,
+          undefined,
+          undefined,
+        )
+        assert(first)
+        const inFlight = await sessions.refresh(first.refreshToken)
+        assert(inFlight)
+        const second = await post(
+          '/login',
+          `${refreshCookie}=${first.refreshToken}`,
+          {
+            email: nextAccount.email.toLowerCase(),
+            password,
+          },
+        )
+        assert.equal(second.status, 200)
+        assert.deepEqual(await second.json(), {
+          user: {
+            id: nextAccount.id,
+            email: nextAccount.email,
+            name: nextAccount.name,
+          },
+        })
+        assert.equal(
+          (await me(`${accessCookie}=${inFlight.accessToken}`)).status,
+          401,
+        )
+        assert.equal(
+          (await post('/refresh', `${refreshCookie}=${inFlight.refreshToken}`))
+            .status,
+          401,
+        )
+        assert.equal((await me(cookie(second, accessCookie))).status, 200)
+      } finally {
+        await db.user.delete({ where: { id: nextAccount.id } })
+      }
+    },
+  )
+
   await t.test('login has a separate rate limit', async () => {
-    // The previous subtests made eight login requests from this client.
-    for (let i = 0; i < 2; i++) {
+    while (loginAttempts < 10) {
       assert.equal(
         (await post('/login', '', { email, password: 'wrong' })).status,
         401,
@@ -261,4 +359,23 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
     }
     assert.equal((await post('/login', '', { email, password })).status, 429)
   })
+
+  await t.test(
+    'trusted origins can read the global rate-limit response',
+    async () => {
+      for (let i = 0; i <= 120; i++) {
+        const response = await fetch(base + '/me', {
+          headers: { Origin: origin },
+        })
+        const body: unknown = await response.json()
+        assertTrustedCors(response)
+        if (response.status === 429) {
+          assert.deepEqual(body, { error: 'Too many requests' })
+          return
+        }
+        assert.equal(response.status, 401)
+      }
+      assert.fail('Global rate limit did not reject a request')
+    },
+  )
 })

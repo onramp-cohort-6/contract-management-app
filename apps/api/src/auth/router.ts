@@ -53,10 +53,12 @@ export function requireAuth(
   }
 }
 
-export function createAuthRouter(
+export type AuthRoutes = { headers: RequestHandler; router: Router }
+
+export function createAuthRoutes(
   sessions: Sessions,
   options: { origin: string; secure: boolean },
-): Router {
+): AuthRoutes {
   const router = Router()
   const accessOptions: CookieOptions = {
     httpOnly: true,
@@ -82,15 +84,19 @@ export function createAuthRouter(
     res.json(authResponseSchema.parse({ user: result.user }))
   }
 
-  router.use((req, res, next) => {
+  const headers: RequestHandler = (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     res.vary('Origin')
-    const origin = req.get('Origin')
-    const trusted = origin === options.origin
-    if (trusted) {
+    if (req.get('Origin') === options.origin) {
       res.set('Access-Control-Allow-Origin', options.origin)
       res.set('Access-Control-Allow-Credentials', 'true')
     }
+    next()
+  }
+
+  router.use((req, res, next) => {
+    const origin = req.get('Origin')
+    const trusted = origin === options.origin
     if (req.method === 'OPTIONS') {
       if (!trusted) throw new AuthError(403, 'Origin not allowed')
       res.set('Access-Control-Allow-Methods', 'GET, POST')
@@ -119,7 +125,13 @@ export function createAuthRouter(
     async (req, res) => {
       const body = loginRequestSchema.safeParse(req.body)
       if (!body.success) throw new AuthError(400, 'Invalid login input')
-      const result = await sessions.login(body.data.email, body.data.password)
+      const jar = cookies(req)
+      const result = await sessions.login(
+        body.data.email,
+        body.data.password,
+        jar[refreshCookie],
+        jar[accessCookie],
+      )
       if (!result) throw new AuthError(401, 'Invalid email or password')
       send(res, result)
     },
@@ -145,5 +157,5 @@ export function createAuthRouter(
       res.json(authResponseSchema.parse({ user: res.locals.user }))
     },
   )
-  return router
+  return { headers, router }
 }
