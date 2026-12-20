@@ -47,11 +47,17 @@ export const updateOrganizationRequestSchema = createOrganizationRequestSchema
   .refine(
     ({ name, description }) => name !== undefined || description !== undefined,
   )
+const organizationMemberUserSchema = z.object({
+  id: z.uuid(),
+  // Retained profiles can contain addresses that current auth validation rejects.
+  email: z.string(),
+  name: z.string(),
+})
 export const organizationMemberSchema = z.object({
   id: z.uuid(),
   role: membershipRoleSchema,
   joinedAt: z.iso.datetime(),
-  user: authUserSchema,
+  user: organizationMemberUserSchema,
 })
 export const organizationMemberResponseSchema = z.object({
   member: organizationMemberSchema,

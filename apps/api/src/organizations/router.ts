@@ -3,7 +3,6 @@ import {
   createOrganizationRequestSchema,
   membershipParamsSchema,
   organizationListResponseSchema,
-  organizationMemberResponseSchema,
   organizationMembersResponseSchema,
   organizationParamsSchema,
   organizationResponseSchema,
@@ -128,13 +127,13 @@ export function createOrganizationRouter(
       const body = updateMembershipRoleRequestSchema.safeParse(req.body)
       if (!body.success) throw new HttpError(400, 'Invalid membership role')
       const { organization, user } = res.locals
-      const member = await organizations.changeMemberRole(
+      const response = await organizations.changeMemberRole(
         organization.id,
         user.id,
         params.data.membershipId,
         body.data.role,
       )
-      res.json(organizationMemberResponseSchema.parse({ member }))
+      res.json(response)
     },
   )
   router.delete<
