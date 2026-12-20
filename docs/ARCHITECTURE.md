@@ -77,6 +77,8 @@ Invitations can grant Owner, Editor, or Viewer and expire after seven days. Toke
 
 Use the code from the Mailpit inbox for local requests. Creation and both redemption endpoints have separate direct-peer limits of ten attempts per 15 minutes. They use the existing CORS and CSRF checks. SMTP delivery is attempted once after commit in the API process. A successful create response acknowledges the invitation record. If delivery fails or is uncertain, an Owner can revoke the pending invitation and issue another. Durable delivery, retries, and an outbox are outside this API.
 
+Demoting or removing an Owner revokes every pending invitation they issued in that organization within the same locked transaction. Other issuers and organizations keep their invitations. Accepted, expired, and previously revoked records retain their history, and restoring the Owner role leaves prior revocations in effect. If redemption commits before offboarding takes the lock, the resulting membership remains in place and can be managed separately. If offboarding commits first, the former Owner loses issuance authority and affected tokens can no longer be redeemed. A mail delivery already in progress may still arrive with a revoked token.
+
 ## Prototype data boundaries
 
 Records and simulated memberships live in one `sessionStorage` snapshot for the current browser tab. Membership records drive demo permissions, and the role selector previews only roles at or below the current membership. Invitation acceptance happens within the demo. Mailpit is available for future integration.
