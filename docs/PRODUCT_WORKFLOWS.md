@@ -8,6 +8,10 @@ The initial workspace is Northstar Studio, signed in as `sarah@northstar.com` (O
 
 Owners manage members, invitations, organization settings, and record deletion. Editors maintain contracts and templates and can run comparisons. Viewers can read and download available documents. Members can edit their own profiles. The role selector previews permitted roles in the current workspace. A pending demo invitation can be accepted from the sign-in screen. It does not send email.
 
+## Manage an organization through the API
+
+Any member can view their organization's member list. Owners can change roles, remove memberships, and update the organization's name and description. Owners can demote or remove themselves when another Owner remains. A removed member loses access to that organization and keeps their account and other memberships. These operations are available through the API. The browser demo still uses its own sample data.
+
 ## Add and review a contract
 
 1. Choose an upload, pasted text, or manual entry. A PDF can be paired with pasted text. The sample agreement is available in the form.
