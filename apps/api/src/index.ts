@@ -1,8 +1,10 @@
 import { createDatabase } from '@pactly/database'
 import { Redis } from 'ioredis'
 import { createApp } from './app.js'
-import { readAuthEnv, readEnv } from './config/env.js'
+import { readAuthEnv, readEnv, readSmtpEnv } from './config/env.js'
 import { createAuthRoutes } from './auth/router.js'
+import { createRegistrationMailer } from './auth/registration-mail.js'
+import { createRegistrationService } from './auth/registration-service.js'
 import { createSessionService } from './auth/session-service.js'
 import { createOrganizationRouter } from './organizations/router.js'
 import { createOrganizationService } from './organizations/service.js'
@@ -11,8 +13,13 @@ import { installShutdown } from './shutdown.js'
 
 const env = readEnv()
 const auth = readAuthEnv()
+const smtp = readSmtpEnv()
 const db = createDatabase(env.DATABASE_URL)
 const sessions = createSessionService(db, auth.key)
+const registration = createRegistrationService(
+  db,
+  createRegistrationMailer(smtp),
+)
 const organizations = createOrganizationService(db)
 const redis = new Redis({
   ...redisConnection(env.REDIS_URL),
@@ -40,7 +47,7 @@ const app = createApp(
       if (timer) clearTimeout(timer)
     }
   },
-  createAuthRoutes(sessions, auth, organizations.register),
+  createAuthRoutes(sessions, auth, registration),
   createOrganizationRouter(organizations, sessions),
 )
 const server = app.listen(env.API_PORT, '127.0.0.1')

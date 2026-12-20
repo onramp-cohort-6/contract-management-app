@@ -16,7 +16,8 @@
         "API_PORT",
         "NODE_ENV",
         "AUTH_WEB_ORIGIN",
-        "AUTH_JWT_SECRET"
+        "AUTH_JWT_SECRET",
+        "SMTP_*"
       ]
     },
     "typecheck": {

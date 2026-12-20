@@ -26,7 +26,7 @@ export async function verifyPassword(password: string, stored?: string) {
   return Boolean(validHash && matches)
 }
 
-function digestToken(token: string) {
+export function digestToken(token: string) {
   return createHash('sha256').update(token).digest('hex')
 }
 
@@ -35,7 +35,7 @@ export function refreshDigest(token: string | undefined) {
   return digestToken(token)
 }
 
-export function newRefreshToken() {
+export function newOpaqueToken() {
   const token = randomBytes(32).toString('hex')
   return { token, digest: digestToken(token) }
 }
