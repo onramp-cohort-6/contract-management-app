@@ -5,7 +5,7 @@ import { decodeJwt } from 'jose'
 import {
   accessTokens,
   hashPassword,
-  newRefreshToken,
+  newOpaqueToken,
   refreshDigest,
   verifyPassword,
 } from '../src/auth/credentials.js'
@@ -49,8 +49,8 @@ test('JWTs carry session identity, expire, and require the configured signing ke
 })
 
 test('refresh tokens are random and lookup uses their digest', () => {
-  const first = newRefreshToken()
-  assert.notEqual(first.token, newRefreshToken().token)
+  const first = newOpaqueToken()
+  assert.notEqual(first.token, newOpaqueToken().token)
   assert.notEqual(first.token, first.digest)
   assert.equal(refreshDigest(first.token), first.digest)
   assert.equal(refreshDigest('invalid'), undefined)

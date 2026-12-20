@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
+import { z } from 'zod'
 import {
   organizationListResponseSchema,
   organizationResponseSchema,
@@ -9,6 +11,9 @@ import {
 } from '@pactly/contracts'
 import { createDatabase, Prisma } from '@pactly/database'
 import { createApp } from '../src/app.js'
+import { digestToken } from '../src/auth/credentials.js'
+import { createRegistrationMailer } from '../src/auth/registration-mail.js'
+import { createRegistrationService } from '../src/auth/registration-service.js'
 import { accessCookie, createAuthRoutes } from '../src/auth/router.js'
 import { createSessionService } from '../src/auth/session-service.js'
 import {
@@ -17,6 +22,7 @@ import {
   requireOrganizationRole,
 } from '../src/organizations/router.js'
 import { createOrganizationService } from '../src/organizations/service.js'
+import { readSmtpEnv } from '../src/config/env.js'
 
 const origin = 'https://app.example.com'
 const url = process.env.TEST_DATABASE_URL
@@ -24,6 +30,45 @@ assert(
   url,
   'Set TEST_DATABASE_URL to a disposable, migrated PostgreSQL database',
 )
+const mailpit = process.env.TEST_MAILPIT_URL
+assert(
+  mailpit && process.env.TEST_SMTP_PORT,
+  'Set TEST_MAILPIT_URL and TEST_SMTP_PORT for disposable Mailpit',
+)
+const mailSmtp = readSmtpEnv({ SMTP_PORT: process.env.TEST_SMTP_PORT })
+
+const messageList = z.object({
+  messages: z.array(
+    z.object({
+      ID: z.string(),
+      To: z.array(z.object({ Address: z.string() })),
+    }),
+  ),
+})
+
+async function mailbox(email: string) {
+  const response = await fetch(new URL('/api/v1/messages', mailpit))
+  assert.equal(response.status, 200)
+  return messageList
+    .parse(await response.json())
+    .messages.filter(({ To }) => To.some(({ Address }) => Address === email))
+}
+
+async function readCode(email: string, previous?: string) {
+  for (let i = 0; i < 100; i++) {
+    for (const { ID } of await mailbox(email)) {
+      const response = await fetch(new URL(`/api/v1/message/${ID}`, mailpit))
+      assert.equal(response.status, 200)
+      const { Text } = z
+        .object({ Text: z.string() })
+        .parse(await response.json())
+      const code = /Registration code: ([a-f0-9]{64})/.exec(Text)?.[1]
+      if (code && code !== previous) return code
+    }
+    await delay(50)
+  }
+  assert.fail('Mailpit did not receive a registration code')
+}
 
 test('onboarding and organization access with PostgreSQL', async (t) => {
   const db = createDatabase(url)
@@ -36,10 +81,14 @@ test('onboarding and organization access with PostgreSQL', async (t) => {
   })
   const sessions = createSessionService(db, randomBytes(32))
   const organizations = createOrganizationService(db)
+  const registration = createRegistrationService(
+    db,
+    createRegistrationMailer(mailSmtp),
+  )
   const auth = createAuthRoutes(
     sessions,
     { origin, secure: true },
-    organizations.register,
+    registration,
   )
   const router = createOrganizationRouter(organizations, sessions)
   // Exercise the role middleware without exposing test-only operations in production.
@@ -64,6 +113,9 @@ test('onboarding and organization access with PostgreSQL', async (t) => {
     await new Promise<void>((resolve) => server.close(() => resolve()))
     try {
       await db.$transaction([
+        db.registrationVerification.deleteMany({
+          where: { email: { startsWith: prefix } },
+        }),
         db.membership.deleteMany({
           where: { organization: { name: { startsWith: prefix } } },
         }),
@@ -96,35 +148,78 @@ test('onboarding and organization access with PostgreSQL', async (t) => {
   }
 
   const primary = input('primary')
-  const denied = await fetch(base + '/auth/register', {
+  const requestPath = '/auth/register/request'
+  const denied = await fetch(base + requestPath, {
     method: 'POST',
     headers: { Origin: origin, 'Content-Type': 'application/json' },
     body: JSON.stringify(primary),
   })
   assert.equal(denied.status, 403)
   assert.equal(denied.headers.get('Access-Control-Allow-Origin'), origin)
-  const untrusted = await fetch(base + '/auth/register', {
+  const untrusted = await fetch(base + requestPath, {
     method: 'OPTIONS',
     headers: { Origin: 'https://untrusted.example.com' },
   })
   assert.equal(untrusted.status, 403)
   assert.equal(untrusted.headers.get('Access-Control-Allow-Origin'), null)
+  assert.equal((await post(requestPath, primary)).status, 400)
+  const request = await post(requestPath, {
+    email: ` ${primary.email.toUpperCase()} `,
+  })
+  assert.equal(request.status, 202)
+  assert.deepEqual(await request.json(), { accepted: true })
+  const token = await readCode(primary.email)
+  const pending = await db.registrationVerification.findUniqueOrThrow({
+    where: { email: primary.email },
+  })
+  assert.equal(pending.digest, digestToken(token))
+  assert.notEqual(pending.digest, token)
+  assert(pending.expiresAt.getTime() > Date.now())
   assert.equal(await db.user.count({ where: { email: primary.email } }), 0)
+  assert.equal(
+    await db.organization.count({ where: { name: primary.organization.name } }),
+    0,
+  )
+  assert.equal(
+    (
+      await post('/auth/login', {
+        email: primary.email,
+        password: primary.password,
+      })
+    ).status,
+    401,
+  )
+  assert.equal((await post('/auth/register', primary)).status, 400)
+  assert.equal(
+    (await post('/auth/register', { ...input('wrong-mailbox'), token })).status,
+    400,
+  )
 
   const signup = await post('/auth/register', {
     ...primary,
     email: ` ${primary.email.toUpperCase()} `,
+    token,
   })
   assert.equal(signup.status, 201)
   const registered = registerResponseSchema.parse(await signup.json())
   assert.equal(registered.user.email, primary.email)
   assert.equal(registered.organization.role, 'owner')
   assert.equal(signup.headers.getSetCookie().length, 0)
-  assert.equal((await post('/auth/register', primary)).status, 409)
+  assert.equal(
+    (await post('/auth/register', { ...primary, token })).status,
+    400,
+  )
   const account = await db.user.findUniqueOrThrow({
     where: { email: primary.email },
   })
   assert.match(account.passwordHash, /^\$argon2id\$/)
+  assert(account.emailVerifiedAt)
+  assert.equal(
+    await db.registrationVerification.count({
+      where: { email: primary.email },
+    }),
+    0,
+  )
   await assert.rejects(
     db.user.create({
       data: {
@@ -136,15 +231,71 @@ test('onboarding and organization access with PostgreSQL', async (t) => {
     /users_email_normalized_check/,
   )
 
+  const legacy = input('legacy')
+  await db.user.create({
+    data: {
+      email: legacy.email,
+      name: legacy.name,
+      passwordHash: account.passwordHash,
+    },
+  })
+  const existing = await post(requestPath, { email: legacy.email })
+  assert.equal(existing.status, 202)
+  assert.deepEqual(await existing.json(), { accepted: true })
+  assert.equal(
+    await db.registrationVerification.count({ where: { email: legacy.email } }),
+    0,
+  )
+  assert.deepEqual(await mailbox(legacy.email), [])
+  const unchanged = await db.user.findUniqueOrThrow({
+    where: { email: legacy.email },
+  })
+  assert.equal(unchanged.emailVerifiedAt, null)
+  assert.equal(unchanged.passwordHash, account.passwordHash)
+  const legacyLogin = await post('/auth/login', {
+    email: legacy.email,
+    password: primary.password,
+  })
+  assert.equal(legacyLogin.status, 200)
+
+  // An account provisioned while a code was outstanding must stay untouched.
+  await db.registrationVerification.create({
+    data: {
+      email: legacy.email,
+      digest: digestToken(token),
+      expiresAt: new Date(Date.now() + 60_000),
+    },
+  })
+  assert.equal((await post('/auth/register', { ...legacy, token })).status, 400)
+  assert.deepEqual(
+    await db.user.findUniqueOrThrow({ where: { email: legacy.email } }),
+    unchanged,
+  )
+  assert.equal(
+    await db.organization.count({ where: { name: legacy.organization.name } }),
+    0,
+  )
+
   const concurrent = input('concurrent')
+  const requests = await Promise.all([
+    post(requestPath, { email: concurrent.email }),
+    post(requestPath, { email: concurrent.email.toUpperCase() }),
+  ])
+  assert.deepEqual(
+    requests.map(({ status }) => status),
+    [202, 202],
+  )
+  const concurrentToken = await readCode(concurrent.email)
+  assert.equal((await mailbox(concurrent.email)).length, 1)
   const results = await Promise.all([
-    post('/auth/register', concurrent),
+    post('/auth/register', { ...concurrent, token: concurrentToken }),
     post('/auth/register', {
       ...concurrent,
       email: concurrent.email.toUpperCase(),
+      token: concurrentToken,
     }),
   ])
-  assert.deepEqual(results.map(({ status }) => status).sort(), [201, 409])
+  assert.deepEqual(results.map(({ status }) => status).sort(), [201, 400])
   assert.equal(await db.user.count({ where: { email: concurrent.email } }), 1)
   assert.equal(
     await db.organization.count({
@@ -164,10 +315,23 @@ test('onboarding and organization access with PostgreSQL', async (t) => {
   )
 
   const rollback = input('rollback')
+  await registration.requestEmail(rollback.email)
+  const expiredToken = await readCode(rollback.email)
+  await db.registrationVerification.update({
+    where: { email: rollback.email },
+    data: { expiresAt: new Date(0) },
+  })
+  assert.equal(
+    (await post('/auth/register', { ...rollback, token: expiredToken })).status,
+    400,
+  )
+  await registration.requestEmail(rollback.email)
+  const retryToken = await readCode(rollback.email, expiredToken)
   // Bypass route validation to force the organization write to fail after user creation.
   await assert.rejects(
-    organizations.register({
+    registration.complete({
       ...rollback,
+      token: retryToken,
       organization: { name: rollback.organization.name.padEnd(201, 'x') },
     }),
     (error: unknown) =>
@@ -176,17 +340,57 @@ test('onboarding and organization access with PostgreSQL', async (t) => {
   )
   assert.equal(await db.user.count({ where: { email: rollback.email } }), 0)
   assert.equal(
+    (
+      await db.registrationVerification.findUniqueOrThrow({
+        where: { email: rollback.email },
+      })
+    ).digest,
+    digestToken(retryToken),
+  )
+  assert.equal(
     await db.organization.count({
       where: { name: { startsWith: rollback.organization.name } },
     }),
     0,
   )
   assert.equal(
-    (await post('/auth/register', { ...rollback, organization: { name: '' } }))
-      .status,
+    (await post('/auth/register', { ...rollback, token: retryToken })).status,
+    201,
+  )
+  assert.equal(
+    (await post(requestPath, { email: input('limited').email })).status,
+    429,
+  )
+  assert.equal(
+    (await post('/auth/register', { ...primary, token })).status,
     400,
   )
-  assert.equal((await post('/auth/register', rollback)).status, 429)
+  assert.equal(
+    (await post('/auth/register', { ...primary, token })).status,
+    429,
+  )
+
+  const failedEmail = input('failed-delivery').email
+  const failingRegistration = createRegistrationService(db, async () => {
+    throw new Error('Fixture SMTP failure')
+  })
+  await failingRegistration.requestEmail(failedEmail)
+  for (let i = 0; i < 100; i++) {
+    if (
+      !(await db.registrationVerification.count({
+        where: { email: failedEmail },
+      }))
+    )
+      break
+    await delay(25)
+  }
+  assert.equal(
+    await db.registrationVerification.count({ where: { email: failedEmail } }),
+    0,
+  )
+  await registration.requestEmail(failedEmail)
+  await readCode(failedEmail)
+  assert.equal(await db.user.count({ where: { email: failedEmail } }), 0)
 
   assert.equal((await get('/organizations', '')).status, 401)
   assert.equal(
