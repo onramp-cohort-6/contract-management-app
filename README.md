@@ -8,7 +8,7 @@ Onramp Cohort 6, Group 5
 - Dima Kammoun
 - Hasan Farhat
 
-Pactly is a contract management prototype with browser-local demo data. The Express API provides session authentication, health checks, and local queue and object storage tooling.
+Pactly is a contract management prototype with browser-local demo data. The Express API provides session authentication, organization onboarding and access, health checks, and local queue and object storage tooling.
 
 ## Stack
 
@@ -44,7 +44,7 @@ The API listens on loopback. `/health` reports process liveness and `/ready` che
 
 API sign-in requires an existing database user with an Argon2id password hash. Prototype sample accounts exist only in the browser. See [API sessions](docs/ARCHITECTURE.md#api-sessions) for setup and integration tests.
 
-The included identity migration creates users, organizations, and memberships. Run `pnpm db:deploy` when setting up a fresh Pactly database. Use `pnpm db:migrate --name <change>` only when developing a new schema change. Stop local services with `pnpm services:stop` to preserve their volumes.
+Run `pnpm db:deploy` when setting up a fresh Pactly database. Use `pnpm db:migrate --name <change>` only when developing a new schema change. Stop local services with `pnpm services:stop` to preserve their volumes.
 
 To run just the frontend after installing dependencies, run `pnpm dev:web` and open [localhost:4000](http://localhost:4000). The demo opens with the seeded Northstar owner. After signing out, use a current demo member's email and a sample password of at least six characters. The [product workflows](docs/PRODUCT_WORKFLOWS.md) list sample accounts and the main flows.
 
