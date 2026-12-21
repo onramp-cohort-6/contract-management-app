@@ -8,6 +8,11 @@ import { ApiError, type createApiClient } from '@/lib/api-client'
 
 type Api = ReturnType<typeof createApiClient>
 export type AccountRequest = <T>(run: (api: Api) => Promise<T>) => Promise<T>
+export class AccountSessionChangedError extends ApiError {
+  constructor() {
+    super('Your account session changed. Sign in again to continue.')
+  }
+}
 type SessionBoundary = {
   lock: <T>(run: () => Promise<T>) => Promise<T>
   read: () => string | null
@@ -151,9 +156,7 @@ export function createSessionClient(api: Api, boundary: SessionBoundary) {
         current.user.id !== expected.user.id ||
         !sameSession(current, expected)
       )
-        throw new ApiError(
-          'Your account session changed. Sign in again to continue.',
-        )
+        throw new AccountSessionChangedError()
       return run(api)
     })
   }

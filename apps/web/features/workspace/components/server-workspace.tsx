@@ -13,6 +13,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import {
   createOrganizationIntentSchema,
   type CreateOrganizationIntent,
+  type OrganizationSummary,
 } from '@pactly/contracts'
 import {
   ApiError,
@@ -25,6 +26,7 @@ import { AccountInvitationAction } from '@/features/auth/components/account-invi
 import { AuthCard } from '@/features/auth/components/auth-card'
 import {
   createBrowserSessionClient,
+  AccountSessionChangedError,
   type AccountSnapshot,
   type AccountRequest,
 } from '@/features/auth/session-client'
@@ -117,11 +119,33 @@ function ConnectedWorkspace({ api, session }: Connection) {
         )
           setView({ state: 'ready', account })
       } catch (error) {
-        if (generation.current === attempt)
-          setView({ state: 'error', message: errorMessage(error) })
+        if (generation.current !== attempt) return
+        const transient =
+          error instanceof ApiError &&
+          (!error.status || error.status === 429 || error.status >= 500)
+        const marker = transient ? session.state() : null
+        setView((current) =>
+          transient &&
+          current.state === 'ready' &&
+          marker?.kind === 'active' &&
+          marker.revision === current.account.revision
+            ? current
+            : { state: 'error', message: errorMessage(error) },
+        )
       }
     },
     [session],
+  )
+  const reconcileSessionChange = useCallback(
+    async <T,>(run: () => Promise<T>) => {
+      try {
+        return await run()
+      } catch (error) {
+        if (error instanceof AccountSessionChangedError) await load(true)
+        throw error
+      }
+    },
+    [load],
   )
 
   useEffect(() => {
@@ -207,13 +231,43 @@ function ConnectedWorkspace({ api, session }: Connection) {
       account={view.account}
       session={session}
       reconcile={load}
+      reconcileSessionChange={reconcileSessionChange}
+      onOrganizationSaved={(updated) => {
+        const marker = session.state()
+        if (
+          marker?.kind !== 'active' ||
+          marker.revision !== view.account.revision
+        )
+          return
+        setView((current) => {
+          if (
+            current.state !== 'ready' ||
+            current.account.revision !== view.account.revision
+          )
+            return current
+          return {
+            state: 'ready',
+            account: {
+              ...current.account,
+              organizations: current.account.organizations.map((org) =>
+                org.id === updated.id
+                  ? {
+                      ...org,
+                      name: updated.name,
+                      description: updated.description,
+                    }
+                  : org,
+              ),
+            },
+          }
+        })
+      }}
       apiOrigin={api.origin}
       signOut={() => void signOut(() => session.logout(view.account))}
       intentKey={`pactly:organization-creation:${api.origin}:${view.account.user.id}`}
       create={async (input) => {
-        const organization = await session.createOrganization(
-          view.account,
-          input,
+        const organization = await reconcileSessionChange(() =>
+          session.createOrganization(view.account, input),
         )
         const currentSession = session.state()
         if (
@@ -268,6 +322,8 @@ function AccountWorkspace({
   intentKey,
   session,
   reconcile,
+  reconcileSessionChange,
+  onOrganizationSaved,
   apiOrigin,
 }: {
   account: AccountSnapshot
@@ -276,6 +332,8 @@ function AccountWorkspace({
   intentKey: string
   session: Connection['session']
   reconcile: () => Promise<void>
+  reconcileSessionChange: <T>(run: () => Promise<T>) => Promise<T>
+  onOrganizationSaved: (organization: OrganizationSummary) => void
   apiOrigin: string
 }) {
   const router = useRouter()
@@ -314,14 +372,16 @@ function AccountWorkspace({
   }, [scope])
   const request = useCallback<AccountRequest>(
     (run) =>
-      session.withAccount(account, async (api) => {
-        if (activeScope.current !== scope)
-          throw new ApiError(
-            'The workspace changed before the request could start.',
-          )
-        return run(api)
-      }),
-    [account, scope, session],
+      reconcileSessionChange(() =>
+        session.withAccount(account, async (api) => {
+          if (activeScope.current !== scope)
+            throw new ApiError(
+              'The workspace changed before the request could start.',
+            )
+          return run(api)
+        }),
+      ),
+    [account, scope, session, reconcileSessionChange],
   )
   const acceptAction = (
     <AccountInvitationAction
@@ -455,6 +515,7 @@ function AccountWorkspace({
       ) : section === 'Settings' ? (
         <Suspense fallback={<SettingsSkeleton />}>
           <AccountSettings
+            onSaved={onOrganizationSaved}
             key={current.id}
             organization={current}
             name={account.user.name}
