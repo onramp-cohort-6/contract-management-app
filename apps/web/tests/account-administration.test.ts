@@ -1,9 +1,54 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { createApiClient } from '../lib/api-client'
+import { MembersPanel } from '../features/members/components/members-panel'
 import { findMatchingInvitation } from '../features/members/invitation-attempt'
 import { organizationChanges } from '../features/settings/organization-draft'
+
+test('the first invitation replaces the empty state while keeping the sole Invite member button above the tabs', () => {
+  const noop = () => {}
+  const render = (
+    invitations: Parameters<typeof MembersPanel>[0]['invitations'],
+  ) =>
+    renderToStaticMarkup(
+      createElement(MembersPanel, {
+        members: [],
+        invitations,
+        owner: true,
+        tab: 'Invitations',
+        setTab: noop,
+        onInvite: noop,
+        onRemove: noop,
+        onRoleChange: noop,
+        onRevoke: noop,
+      }),
+    )
+
+  const empty = render([])
+  const populated = render([
+    {
+      id: 'first-invitation',
+      email: 'recipient@example.test',
+      role: 'Viewer',
+      status: 'Pending',
+      expiry: '2027-01-08',
+    },
+  ])
+
+  assert.match(empty, /No invitations yet/)
+  assert.match(populated, /recipient@example\.test/)
+  assert.doesNotMatch(populated, /No invitations yet/)
+  for (const markup of [empty, populated]) {
+    assert.match(
+      markup,
+      /<button[^>]*>(?:(?!<\/button>)[\s\S])*Invite member<\/button>[\s\S]*role="tablist"/,
+    )
+    assert.equal(markup.match(/Invite member/g)?.length, 1)
+  }
+})
 
 test('tenant operations use the scoped paths, shared validation and credentialed CSRF writes', async () => {
   const tenant = randomUUID()
