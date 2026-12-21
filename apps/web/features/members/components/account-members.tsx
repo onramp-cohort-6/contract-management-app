@@ -13,7 +13,7 @@ import { ConfirmationDialog } from '@/components/confirmation-dialog'
 import { accountRoles, roleLabels } from '@/features/workspace/account-roles'
 import {
   invitationAttemptSchema,
-  recordedInvitation,
+  findMatchingInvitation,
   type InvitationAttempt,
 } from '../invitation-attempt'
 import type { Role } from '@/lib/demo-models'
@@ -51,7 +51,8 @@ export function AccountMembers({
   const [dialog, setDialog] = useState<
     { type: 'invite' } | { type: 'remove' | 'revoke'; id: string } | null
   >(null)
-  const [error, setError] = useState('')
+  const [rosterError, setRosterError] = useState('')
+  const [mutationError, setMutationError] = useState('')
   const [invitationError, setInvitationError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -65,7 +66,7 @@ export function AccountMembers({
       return undefined
     }
   })
-  const [checked, setChecked] = useState(false)
+  const [checked, setChecked] = useState<'matching' | 'none'>()
   const running = useRef(false)
   const generation = useRef(0)
 
@@ -81,6 +82,7 @@ export function AccountMembers({
       if (generation.current !== version) return
       if (roster.status === 'rejected') throw roster.reason
       setMembers(roster.value.members)
+      setRosterError('')
       if (issued.status === 'rejected') {
         const cause: unknown = issued.reason
         setInvitations(undefined)
@@ -99,7 +101,7 @@ export function AccountMembers({
       if (generation.current !== version) return
       setMembers(undefined)
       setInvitations(undefined)
-      setError(errorMessage(cause))
+      setRosterError(errorMessage(cause))
       if (
         cause instanceof ApiError &&
         (cause.status === 401 || cause.status === 404)
@@ -119,7 +121,7 @@ export function AccountMembers({
     if (next) sessionStorage.setItem(attemptKey, JSON.stringify(next))
     else sessionStorage.removeItem(attemptKey)
     setAttempt(next)
-    setChecked(false)
+    setChecked(undefined)
   }
 
   async function mutate(
@@ -130,7 +132,7 @@ export function AccountMembers({
     if (running.current || !owner) return
     running.current = true
     setBusy(true)
-    setError('')
+    setMutationError('')
     setNotice('')
     setDialog(null)
     try {
@@ -138,7 +140,7 @@ export function AccountMembers({
       if (success) setNotice(success)
     } catch (cause) {
       const message = errorMessage(cause)
-      setError(
+      setMutationError(
         cause instanceof ApiError && (!cause.status || cause.status >= 500)
           ? `${message} Check the roster or invitation list before retrying.`
           : message,
@@ -172,7 +174,7 @@ export function AccountMembers({
       )
     )
       return 'This email already has a pending invitation.'
-    setError('')
+    setMutationError('')
     setNotice('')
     try {
       saveAttempt({
@@ -212,21 +214,13 @@ export function AccountMembers({
     if (!attempt || running.current) return
     running.current = true
     setBusy(true)
-    setError('')
-    setNotice('')
+    setChecked(undefined)
     try {
       const current = await refresh()
       if (!current) return
-      if (recordedInvitation(attempt, current)) {
-        saveAttempt()
-        setNotice(
-          `An invitation record exists for ${attempt.email}. Email delivery is not confirmed.`,
-        )
-      } else {
-        setChecked(true)
-      }
+      setChecked(findMatchingInvitation(attempt, current) ? 'matching' : 'none')
     } catch (cause) {
-      setError(errorMessage(cause))
+      setInvitationError(errorMessage(cause))
     } finally {
       running.current = false
       setBusy(false)
@@ -234,13 +228,14 @@ export function AccountMembers({
   }
 
   if (!members)
-    return error ? (
+    return rosterError ? (
       <div className="space-y-3">
         <h1>Members</h1>
-        <p role="alert">{error}</p>
+        <p role="alert">{rosterError}</p>
+        {mutationError && <p role="alert">{mutationError}</p>}
         <Button
           onClick={() => {
-            setError('')
+            setRosterError('')
             void refresh()
           }}
         >
@@ -276,9 +271,9 @@ export function AccountMembers({
         }))}
         message={
           <div className="mb-3 space-y-2 text-sm">
-            {error && (
+            {mutationError && (
               <p role="alert" className="text-destructive">
-                {error}
+                {mutationError}
               </p>
             )}
             {notice && (
@@ -315,15 +310,17 @@ export function AccountMembers({
                 {checked && (
                   <>
                     <p role="status">
-                      No matching invitation was found. The original request may
-                      still finish.
+                      {checked === 'matching'
+                        ? 'A matching invitation exists. The original request and email delivery are still unconfirmed.'
+                        : 'No matching invitation was found. The original request may still finish.'}
                     </p>
                     <Button
                       variant="outline"
                       size="sm"
+                      disabled={busy}
                       onClick={() => saveAttempt()}
                     >
-                      Clear checked attempt
+                      Dismiss attempt
                     </Button>
                   </>
                 )}
