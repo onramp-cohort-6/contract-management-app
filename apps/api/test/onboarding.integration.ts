@@ -558,7 +558,12 @@ test('onboarding and organization access with PostgreSQL', async (t) => {
         'viewer',
       )
       await db.membership.delete({ where: { tenantId_userId: membership } })
-      assert.equal((await post('/organizations', intent, cookie)).status, 404)
+      const unavailable = await post('/organizations', intent, cookie)
+      assert.equal(unavailable.status, 404)
+      assert.equal(
+        (await unavailable.json()).code,
+        'organization_creation_unavailable',
+      )
       assert.equal(
         await db.organization.count({ where: { name: intent.name } }),
         2,

@@ -378,6 +378,7 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
         sessionId: previous.sessionId,
       })
       assert.equal(stale.status, 409)
+      assert.equal((await stale.json()).code, 'logout_session_mismatch')
       assert.deepEqual(stale.headers.getSetCookie(), [])
       assert.equal(
         (await me(`${accessCookie}=${replacement.accessToken}`)).status,
