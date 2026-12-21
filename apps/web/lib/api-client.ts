@@ -11,8 +11,27 @@ import {
   registerRequestSchema,
   registerResponseSchema,
   requestRegistrationEmailSchema,
+  acceptInvitationRequestSchema,
+  acceptInvitationResponseSchema,
+  createInvitationRequestSchema,
+  invitationParamsSchema,
+  invitationResponseSchema,
+  invitationsResponseSchema,
+  membershipParamsSchema,
+  organizationMembersResponseSchema,
+  organizationMemberResponseSchema,
+  organizationParamsSchema,
+  registerFromInvitationRequestSchema,
+  registerFromInvitationResponseSchema,
+  updateMembershipRoleRequestSchema,
+  updateOrganizationRequestSchema,
 } from '@pactly/contracts'
-import type { ZodType } from 'zod'
+import { z, type ZodType } from 'zod'
+
+const noContent = z.undefined()
+const organizationPath = (organizationId: string) =>
+  '/organizations/' +
+  input(organizationParamsSchema, { organizationId }).organizationId
 
 export class ApiError extends Error {
   constructor(
@@ -66,26 +85,40 @@ export function createApiClient(url: string, send: typeof fetch = fetch) {
   }
   const origin = base.origin
 
-  async function request<T>(path: string, schema: ZodType<T>, body?: unknown) {
+  async function request<T>(
+    path: string,
+    schema: ZodType<T>,
+    body?: unknown,
+    method = body === undefined ? 'GET' : 'POST',
+  ) {
     let response: Response
     try {
       response = await send(origin + path, {
-        method: body === undefined ? 'GET' : 'POST',
+        method,
         credentials: 'include',
         cache: 'no-store',
         redirect: 'error',
         signal: AbortSignal.timeout(15_000),
-        ...(body !== undefined && {
-          headers: { 'Content-Type': 'application/json', 'X-Pactly-CSRF': '1' },
-          body: JSON.stringify(body),
-        }),
+        headers:
+          method === 'GET'
+            ? undefined
+            : {
+                'X-Pactly-CSRF': '1',
+                ...(body !== undefined && {
+                  'Content-Type': 'application/json',
+                }),
+              },
+        body: body === undefined ? undefined : JSON.stringify(body),
       })
     } catch {
       throw new ApiError(
         'The Pactly API could not be reached. Please try again.',
       )
     }
-    const payload: unknown = await response.json().catch(() => undefined)
+    const payload: unknown =
+      response.status === 204
+        ? undefined
+        : await response.json().catch(() => undefined)
     if (!response.ok) {
       const error = apiErrorSchema.safeParse(payload)
       const seconds = Number(response.headers.get('Retry-After'))
@@ -101,6 +134,8 @@ export function createApiClient(url: string, send: typeof fetch = fetch) {
         error.data?.code,
       )
     }
+    if (method === 'DELETE' && response.status !== 204)
+      throw new ApiError('The Pactly API returned an unexpected response.')
     const parsed = schema.safeParse(payload)
     if (!parsed.success)
       throw new ApiError('The Pactly API returned an unexpected response.')
@@ -138,6 +173,83 @@ export function createApiClient(url: string, send: typeof fetch = fetch) {
         '/organizations',
         organizationResponseSchema,
         input(createOrganizationIntentSchema, body),
+      ),
+    members: (organizationId: string) =>
+      request(
+        organizationPath(organizationId) + '/members',
+        organizationMembersResponseSchema,
+      ),
+    changeMemberRole: (
+      organizationId: string,
+      membershipId: string,
+      body: unknown,
+    ) => {
+      const ids = input(membershipParamsSchema, {
+        organizationId,
+        membershipId,
+      })
+      return request(
+        organizationPath(ids.organizationId) + '/members/' + ids.membershipId,
+        organizationMemberResponseSchema,
+        input(updateMembershipRoleRequestSchema, body),
+        'PATCH',
+      )
+    },
+    removeMember: (organizationId: string, membershipId: string) => {
+      const ids = input(membershipParamsSchema, {
+        organizationId,
+        membershipId,
+      })
+      return request(
+        organizationPath(ids.organizationId) + '/members/' + ids.membershipId,
+        noContent,
+        undefined,
+        'DELETE',
+      )
+    },
+    invitations: (organizationId: string) =>
+      request(
+        organizationPath(organizationId) + '/invitations',
+        invitationsResponseSchema,
+      ),
+    createInvitation: (organizationId: string, body: unknown) =>
+      request(
+        organizationPath(organizationId) + '/invitations',
+        invitationResponseSchema,
+        input(createInvitationRequestSchema, body),
+      ),
+    revokeInvitation: (organizationId: string, invitationId: string) => {
+      const ids = input(invitationParamsSchema, {
+        organizationId,
+        invitationId,
+      })
+      return request(
+        organizationPath(ids.organizationId) +
+          '/invitations/' +
+          ids.invitationId,
+        noContent,
+        undefined,
+        'DELETE',
+      )
+    },
+    updateOrganization: (organizationId: string, body: unknown) =>
+      request(
+        organizationPath(organizationId),
+        organizationResponseSchema,
+        input(updateOrganizationRequestSchema, body),
+        'PATCH',
+      ),
+    acceptInvitation: (body: unknown) =>
+      request(
+        '/auth/invitations/accept',
+        acceptInvitationResponseSchema,
+        input(acceptInvitationRequestSchema, body),
+      ),
+    registerFromInvitation: (body: unknown) =>
+      request(
+        '/auth/invitations/register',
+        registerFromInvitationResponseSchema,
+        input(registerFromInvitationRequestSchema, body),
       ),
   }
 }
