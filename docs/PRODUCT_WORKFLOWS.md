@@ -20,7 +20,7 @@ Any member can view their organization's roster. Owners can change roles, remove
 
 Owners can issue seven-day invitations for Owner, Editor, or Viewer access and inspect their status and expiration in the Invitations tab. Existing users sign in with the matching verified email and choose **Accept invitation**. New recipients choose **I have an invitation** on the sign-in screen, enter the code, and pick a password. They sign in separately after joining the inviting organization. The browser demo uses its own sample data.
 
-After an interrupted create, check the invitation list before making another attempt. A recorded invitation confirms creation. Mailpit shows local delivery. If delivery failed, revoke the pending invitation before issuing a replacement.
+After an interrupted create, check the invitation list before making another attempt. A matching record may have come from another request. Review its status and dismiss the attempt when you are ready to continue. Mailpit shows local delivery. If delivery failed, revoke the pending invitation before issuing a replacement.
 
 ## Add and review a demo contract
 
