@@ -72,7 +72,7 @@ export function MembersPanel({
         </div>
         <div className="flex min-w-0 flex-wrap gap-2 max-[350px]:grid max-[350px]:w-full">
           {actions}
-          {owner && !emptyInvitations && (
+          {owner && (
             <Button
               onClick={onInvite}
               disabled={busy || invitationError || inviteDisabled}
@@ -154,17 +154,6 @@ export function MembersPanel({
                   icon={<Mail aria-hidden="true" />}
                   title="No invitations yet"
                   description="Invitations you create and their status will appear here."
-                  action={
-                    owner && (
-                      <Button
-                        onClick={onInvite}
-                        disabled={busy || inviteDisabled}
-                      >
-                        <Plus size={16} aria-hidden="true" />
-                        Invite member
-                      </Button>
-                    )
-                  }
                 />
               )}
               {!membersSelected && loadingInvitations && (
