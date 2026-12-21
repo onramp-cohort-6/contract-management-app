@@ -60,7 +60,7 @@ export function createApp(
     if (!res.headersSent && error instanceof HttpError) {
       res
         .status(error.status)
-        .json(apiErrorSchema.parse({ error: error.message }))
+        .json(apiErrorSchema.parse({ error: error.message, code: error.code }))
       return
     }
     const status =

@@ -175,12 +175,18 @@ export function createOrganizationService(db: Database) {
           throw new HttpError(
             409,
             'This organization creation request already has different details',
+            'organization_creation_conflict',
           )
         const organization = await findAccessible(
           userId,
           existing.organizationId,
         )
-        if (!organization) throw new HttpError(404, 'Organization not found')
+        if (!organization)
+          throw new HttpError(
+            404,
+            'Organization not found',
+            'organization_creation_unavailable',
+          )
         return { organization, created: false }
       }
     },

@@ -1,5 +1,6 @@
 import {
   apiErrorSchema,
+  type ApiErrorCode,
   sessionResponseSchema,
   createOrganizationIntentSchema,
   loginRequestSchema,
@@ -18,6 +19,7 @@ export class ApiError extends Error {
     message: string,
     readonly status?: number,
     readonly retryAfter?: number,
+    readonly code?: ApiErrorCode,
   ) {
     super(message)
   }
@@ -27,6 +29,15 @@ export function errorMessage(error: unknown) {
   return error instanceof ApiError
     ? error.message
     : 'Something went wrong. Please try again.'
+}
+
+export function isTerminalOrganizationCreationError(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    ((error.status === 404 &&
+      error.code === 'organization_creation_unavailable') ||
+      (error.status === 409 && error.code === 'organization_creation_conflict'))
+  )
 }
 
 function input<T>(schema: ZodType<T>, value: unknown) {
@@ -87,6 +98,7 @@ export function createApiClient(url: string, send: typeof fetch = fetch) {
           : message,
         response.status,
         retryAfter,
+        error.data?.code,
       )
     }
     const parsed = schema.safeParse(payload)
