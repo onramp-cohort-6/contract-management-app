@@ -29,7 +29,16 @@ export const logoutRequestSchema = z.strictObject({
   sessionId: z.uuid().optional(),
 })
 export const logoutResponseSchema = z.object({ success: z.literal(true) })
-export const apiErrorSchema = z.object({ error: z.string() })
+const apiErrorCodeSchema = z.enum([
+  'logout_session_mismatch',
+  'organization_creation_conflict',
+  'organization_creation_unavailable',
+])
+export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
+export const apiErrorSchema = z.object({
+  error: z.string(),
+  code: apiErrorCodeSchema.optional().catch(undefined),
+})
 
 export type AuthUser = z.infer<typeof authUserSchema>
 

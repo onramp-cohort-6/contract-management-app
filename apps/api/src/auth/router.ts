@@ -263,6 +263,7 @@ export function createAuthRoutes(
       throw new HttpError(
         409,
         'The browser session changed. Sign in again to continue.',
+        'logout_session_mismatch',
       )
     clear(res)
     res.json(logoutResponseSchema.parse({ success: true }))
