@@ -6,7 +6,7 @@ Pactly organizes agreements, reference templates, and renewal deadlines. Use sam
 
 Register with your email address, confirm the code, and choose your password and first organization's name. Sign in to create more organizations or switch between organizations where you have an active membership. The workspace displays your current membership role from the API.
 
-Member administration, invitations, and organization settings are available through the API only. Contracts, documents, templates, and AI workflows are available in the demo.
+Use **Members** to view the roster and **Settings** to view organization and profile information. Owners can edit organization settings, change member roles, remove members, and create or revoke invitations. Personal profile editing is unavailable in account mode. Contracts, documents, templates, and AI workflows are available in the demo.
 
 ## Demo workspace and roles
 
@@ -14,11 +14,13 @@ The initial workspace is Northstar Studio, signed in as `sarah@northstar.com` (O
 
 Owners manage members, invitations, organization settings, and record deletion. Editors maintain contracts and templates and can run comparisons. Viewers can read and download available documents. Members can edit their own profiles. The role selector previews permitted roles in the current workspace. A pending demo invitation can be accepted from the sign-in screen. It does not send email.
 
-## Manage an organization through the API
+## Manage an account workspace
 
-Any member can view their organization's member list. Owners can change roles, remove memberships, and update the organization's name and description. Owners can demote or remove themselves when another Owner remains. A removed member loses access to that organization and keeps their account and other memberships. These operations are available through the API. The browser demo still uses its own sample data.
+Any member can view their organization's roster. Owners can change roles, remove memberships, and update the organization's name and description. Owners can demote or remove themselves when another Owner remains. The account workspace refreshes access after either change. A removed member keeps their account and other memberships.
 
-Owners can also email seven-day invitations for Owner, Editor, or Viewer access. Existing users sign in with the matching verified email before accepting. New recipients choose their own password and join the inviting organization during registration. These workflows use the API and SMTP. The browser demo continues to simulate invitations.
+Owners can issue seven-day invitations for Owner, Editor, or Viewer access and inspect their status and expiration in the Invitations tab. Existing users sign in with the matching verified email and choose **Accept invitation**. New recipients choose **I have an invitation** on the sign-in screen, enter the code, and pick a password. They sign in separately after joining the inviting organization. The browser demo uses its own sample data.
+
+After an interrupted create, check the invitation list before making another attempt. A recorded invitation confirms creation. Mailpit shows local delivery. If delivery failed, revoke the pending invitation before issuing a replacement.
 
 ## Add and review a demo contract
 
