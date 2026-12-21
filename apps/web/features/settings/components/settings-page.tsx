@@ -164,8 +164,8 @@ export function SettingsPage({
                 setSaved(true)
               }}
             >
-              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] [overflow-wrap:anywhere] [&>*]:min-w-0 @min-[720px]/workspace:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] @min-[720px]/workspace:gap-9 min-w-0 gap-6 px-5 py-6 sm:px-7">
-                <div className="min-w-0 space-y-1.5 text-sm [&_h3]:font-semibold [&_p]:text-muted-foreground [&_p]:leading-relaxed">
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] [overflow-wrap:anywhere] [&>*]:min-w-0 @min-[720px]/workspace:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] @min-[720px]/workspace:gap-9 gap-6 px-5 py-5 sm:px-7 sm:py-6">
+                <div className="min-w-0 space-y-2.5 text-sm [&_h3]:font-semibold [&_p]:text-muted-foreground [&_p]:leading-relaxed">
                   <h3>
                     {organization ? 'Workspace identity' : 'Profile identity'}
                   </h3>
@@ -174,9 +174,7 @@ export function SettingsPage({
                       ? 'These details help members recognize this workspace.'
                       : 'Your name and email are shown across your workspace.'}
                   </p>
-                </div>
-                <div className="flex min-w-0 flex-col gap-5">
-                  <div className="flex min-w-0 items-center gap-3 rounded-xl border border-border bg-muted/40 p-4 [&_div]:min-w-0 [&_div]:[overflow-wrap:anywhere] [&_strong]:block [&_strong]:font-semibold [&_div>span]:block [&_div>span]:text-xs [&_div>span]:text-muted-foreground">
+                  <div className="flex min-w-0 items-center gap-3 rounded-lg border border-border bg-muted/30 p-4 [&_div]:min-w-0 [&_div]:[overflow-wrap:anywhere] [&_strong]:block [&_strong]:font-semibold [&_div>span]:block [&_div>span]:text-xs [&_div>span]:text-muted-foreground">
                     <span
                       className={
                         organization
@@ -197,6 +195,8 @@ export function SettingsPage({
                       )}
                     </div>
                   </div>
+                </div>
+                <div className="flex min-w-0 flex-col gap-5">
                   <div className={`${fieldClass}`}>
                     <Label htmlFor={organization ? 'org-name' : 'profile-name'}>
                       {organization ? 'Organization name' : 'Full name'}
@@ -271,50 +271,57 @@ export function SettingsPage({
                     </p>
                   )}
                   {error && (
-                    <p className="text-sm text-rose-700" role="alert">
+                    <p
+                      className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-sm leading-relaxed text-destructive"
+                      role="alert"
+                    >
                       {error}
                     </p>
                   )}
                 </div>
               </div>
-              <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border bg-muted/30 px-5 py-4 sm:px-7">
-                <span
-                  className="mr-auto flex items-center gap-1.5 text-xs text-muted-foreground"
-                  role="status"
-                >
-                  {dirty ? (
-                    'You have unsaved changes'
-                  ) : saved ? (
-                    <>
-                      <Check size={15} /> Changes saved
-                    </>
-                  ) : (
-                    'No unsaved changes'
-                  )}
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="default"
-                  onClick={reset}
-                  disabled={!dirty || !editable || busy}
-                >
-                  Discard changes
-                </Button>
-                <Button
-                  variant="default"
-                  size="default"
-                  type="submit"
-                  disabled={
-                    !editable ||
-                    busy ||
-                    !dirty ||
-                    !(organization ? orgName.trim() : name.trim())
-                  }
-                >
-                  {busy ? 'Saving…' : 'Save changes'}
-                </Button>
-              </div>
+              {editable && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border bg-muted/30 px-5 py-4 sm:px-7">
+                  <span
+                    className="flex w-full items-center gap-1.5 text-xs text-muted-foreground sm:mr-auto sm:w-auto"
+                    role="status"
+                  >
+                    {dirty ? (
+                      'You have unsaved changes'
+                    ) : saved ? (
+                      <>
+                        <Check size={15} /> Changes saved
+                      </>
+                    ) : (
+                      'No unsaved changes'
+                    )}
+                  </span>
+                  <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto [&_button]:min-w-0 [&_button]:whitespace-normal">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="default"
+                      onClick={reset}
+                      disabled={!dirty || !editable || busy}
+                    >
+                      Discard changes
+                    </Button>
+                    <Button
+                      variant="default"
+                      size="default"
+                      type="submit"
+                      disabled={
+                        !editable ||
+                        busy ||
+                        !dirty ||
+                        !(organization ? orgName.trim() : name.trim())
+                      }
+                    >
+                      {busy ? 'Saving…' : 'Save changes'}
+                    </Button>
+                  </div>
+                </div>
+              )}
             </form>
           </Card>
         </TabsContent>
