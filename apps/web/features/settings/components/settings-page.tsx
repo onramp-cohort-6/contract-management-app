@@ -11,6 +11,10 @@ import { useRef, useState } from 'react'
 import { Check, Building2, UserRound } from 'lucide-react'
 import type { Organization, Role } from '@/lib/demo-data'
 import { errorMessage } from '@/lib/api-client'
+import {
+  organizationChanges,
+  type OrganizationDraft,
+} from '../organization-draft'
 
 export type SettingsTab = 'Organization' | 'Personal'
 
@@ -33,13 +37,14 @@ export function SettingsPage({
   tab: SettingsTab
   onTabChange: (tab: SettingsTab) => void
   onSaveOrganization: (
-    name: string,
-    description: string,
+    changes: OrganizationDraft,
   ) => string | undefined | Promise<string | undefined>
   onSaveProfile?: (name: string, email: string) => string | undefined
 }) {
-  const [orgName, setOrgName] = useState(org.name)
-  const [description, setDescription] = useState(org.description)
+  const [draft, setDraft] = useState<OrganizationDraft>({})
+  const orgName = draft.name ?? org.name
+  const description = draft.description ?? org.description
+  const changes = organizationChanges(org, draft)
   const [name, setName] = useState(profileName)
   const [email, setEmail] = useState(profileEmail)
   const [saved, setSaved] = useState(false)
@@ -48,7 +53,7 @@ export function SettingsPage({
   const submitting = useRef(false)
   const organization = tab === 'Organization'
   const dirty = organization
-    ? orgName !== org.name || description !== org.description
+    ? changes.name !== undefined || changes.description !== undefined
     : name !== profileName || email !== profileEmail
   const editable = organization ? role === 'Owner' : Boolean(onSaveProfile)
   const identity = organization ? org.name : profileName
@@ -61,8 +66,7 @@ export function SettingsPage({
     .toUpperCase()
   const reset = () => {
     if (organization) {
-      setOrgName(org.name)
-      setDescription(org.description)
+      setDraft({})
     } else {
       setName(profileName)
       setEmail(profileEmail)
@@ -137,7 +141,7 @@ export function SettingsPage({
                 let issue
                 try {
                   issue = await (organization
-                    ? onSaveOrganization(orgName, description)
+                    ? onSaveOrganization(changes)
                     : onSaveProfile?.(name, email))
                 } catch (cause) {
                   issue = errorMessage(cause)
@@ -151,8 +155,7 @@ export function SettingsPage({
                   return
                 }
                 if (organization) {
-                  setOrgName(orgName.trim())
-                  setDescription(description.trim())
+                  setDraft({})
                 } else {
                   setName(name.trim())
                   setEmail(email.trim().toLowerCase())
@@ -208,7 +211,11 @@ export function SettingsPage({
                         setSaved(false)
                         setError('')
                         if (organization) {
-                          setOrgName(event.target.value)
+                          const value = event.target.value
+                          setDraft((draft) => ({
+                            ...draft,
+                            name: value === org.name ? undefined : value,
+                          }))
                         } else {
                           setName(event.target.value)
                         }
@@ -226,7 +233,12 @@ export function SettingsPage({
                           readOnly={!editable}
                           disabled={busy}
                           onChange={(event) => {
-                            setDescription(event.target.value)
+                            const value = event.target.value
+                            setDraft((draft) => ({
+                              ...draft,
+                              description:
+                                value === org.description ? undefined : value,
+                            }))
                             setSaved(false)
                             setError('')
                           }}

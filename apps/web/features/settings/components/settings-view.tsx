@@ -49,9 +49,14 @@ export function SettingsView() {
         else next.searchParams.delete('tab')
         window.history.replaceState(null, '', next)
       }}
-      onSaveOrganization={(name, description) =>
+      onSaveOrganization={(changes) =>
         save((current) =>
-          saveOrganizationSettings(current, workspace.id, name, description),
+          saveOrganizationSettings(
+            current,
+            workspace.id,
+            changes.name ?? workspace.name,
+            changes.description ?? workspace.description,
+          ),
         )
       }
       onSaveProfile={(name, email) =>

@@ -16,12 +16,14 @@ export function AccountSettings({
   email,
   request,
   reconcile,
+  onSaved,
 }: {
   organization: OrganizationSummary
   name: string
   email: string
   request: AccountRequest
   reconcile: () => Promise<void>
+  onSaved: (organization: OrganizationSummary) => void
 }) {
   const search = useSearchParams()
   return (
@@ -37,20 +39,26 @@ export function AccountSettings({
         else next.searchParams.delete('tab')
         window.history.replaceState(null, '', next)
       }}
-      onSaveOrganization={async (name, description) => {
+      onSaveOrganization={async (changes) => {
         const parsed = updateOrganizationRequestSchema.safeParse({
-          name,
-          description: description.trim() || null,
+          ...changes,
+          ...(changes.description !== undefined && {
+            description: changes.description.trim() || null,
+          }),
         })
         if (!parsed.success)
           return parsed.error.issues[0]?.message ?? 'Check your settings.'
         try {
-          await request((api) =>
+          const { organization: updated } = await request((api) =>
             api.updateOrganization(organization.id, parsed.data),
           )
-          await reconcile()
+          onSaved(updated)
         } catch (cause) {
-          await reconcile()
+          if (
+            cause instanceof ApiError &&
+            [401, 403, 404].includes(cause.status ?? 0)
+          )
+            await reconcile()
           const message = errorMessage(cause)
           return cause instanceof ApiError &&
             (!cause.status || cause.status >= 500)
