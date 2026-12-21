@@ -254,6 +254,7 @@ export function AccountMembers({
         setTab={setTab}
         busy={busy}
         invitationError={owner && !invitations}
+        loadingInvitations={owner && !invitations && !invitationError}
         actions={acceptAction}
         members={members.map(({ id, user, role, joinedAt }) => ({
           id,
@@ -270,63 +271,73 @@ export function AccountMembers({
           expiry: invitation.expiresAt.slice(0, 10),
         }))}
         message={
-          <div className="mb-3 space-y-2 text-sm">
-            {mutationError && (
-              <p role="alert" className="text-destructive">
-                {mutationError}
-              </p>
-            )}
-            {notice && (
-              <p role="status" className="text-muted-foreground">
-                {notice}
-              </p>
-            )}
-            {owner && invitationError && (
-              <div className="flex flex-wrap gap-2">
-                <p role="alert">{invitationError}</p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void refresh()}
+          (mutationError ||
+            notice ||
+            (owner && (invitationError || attempt))) && (
+            <div className="mb-3 space-y-2 text-sm">
+              {mutationError && (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2.5 leading-relaxed text-destructive [overflow-wrap:anywhere]"
                 >
-                  Retry invitation list
-                </Button>
-              </div>
-            )}
-            {owner && attempt && (
-              <div className="space-y-2 rounded-lg border border-border p-3">
-                <p>
-                  Check the invitation attempt for {attempt.email} before
-                  sending another.
+                  {mutationError}
                 </p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void checkAttempt()}
+              )}
+              {notice && (
+                <p
+                  role="status"
+                  className="rounded-lg border border-border bg-card px-3 py-2.5 leading-relaxed text-muted-foreground [overflow-wrap:anywhere]"
                 >
-                  Check invitation status
-                </Button>
-                {checked && (
-                  <>
-                    <p role="status">
-                      {checked === 'matching'
-                        ? 'A matching invitation exists. The original request and email delivery are still unconfirmed.'
-                        : 'No matching invitation was found. The original request may still finish.'}
-                    </p>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => saveAttempt()}
-                    >
-                      Dismiss attempt
-                    </Button>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
+                  {notice}
+                </p>
+              )}
+              {owner && invitationError && (
+                <div className="flex flex-wrap gap-2">
+                  <p role="alert">{invitationError}</p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void refresh()}
+                  >
+                    Retry invitation list
+                  </Button>
+                </div>
+              )}
+              {owner && attempt && (
+                <div className="space-y-2 rounded-lg border border-border bg-card p-3 [overflow-wrap:anywhere]">
+                  <p>
+                    Check the invitation attempt for {attempt.email} before
+                    sending another.
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void checkAttempt()}
+                  >
+                    Check invitation status
+                  </Button>
+                  {checked && (
+                    <>
+                      <p role="status">
+                        {checked === 'matching'
+                          ? 'A matching invitation exists. The original request and email delivery are still unconfirmed.'
+                          : 'No matching invitation was found. The original request may still finish.'}
+                      </p>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => saveAttempt()}
+                      >
+                        Dismiss attempt
+                      </Button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )
         }
         inviteDisabled={Boolean(attempt)}
         onInvite={() => setDialog({ type: 'invite' })}

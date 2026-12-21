@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import {
   Bell,
   BookOpen,
+  Check,
   ChevronDown,
   ChevronRight,
   FileText,
@@ -13,10 +14,13 @@ import {
   LayoutDashboard,
   Layers,
   LogOut,
+  Mail,
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   Settings,
+  UserRound,
   Users,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -38,6 +42,8 @@ const navigation: {
 ]
 const navItemClass =
   'flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-[13px] font-medium text-muted-foreground group-data-[collapsed=true]/sidebar:min-[821px]:justify-center group-data-[collapsed=true]/sidebar:min-[821px]:px-0'
+const menuItemClass =
+  'flex min-h-10 w-full min-w-0 items-center justify-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] leading-snug font-medium whitespace-normal text-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [overflow-wrap:anywhere] [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground'
 
 type WorkspaceLink = { id: string; name: string }
 
@@ -57,6 +63,8 @@ export function WorkspaceShell({
   onRoleChange,
   notify,
   modeLink,
+  createOrganization,
+  onAcceptInvitation,
 }: {
   children: ReactNode
   org: WorkspaceLink
@@ -73,6 +81,8 @@ export function WorkspaceShell({
   onRoleChange?: (role: Role) => void
   notify?: (text: string) => void
   modeLink?: { href: string; label: string }
+  createOrganization?: { label: string; onSelect: () => void }
+  onAcceptInvitation?: () => void
 }) {
   const [collapsed, setCollapsed] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -82,6 +92,12 @@ export function WorkspaceShell({
   const mobileToggleRef = useRef<HTMLButtonElement>(null)
   const organizationToggleRef = useRef<HTMLButtonElement>(null)
   const profileToggleRef = useRef<HTMLButtonElement>(null)
+  const selectWorkspaceAction = (action: () => void) => {
+    setOrgMenu(false)
+    if (mobileNavOpen) setMobileNavOpen(false)
+    else organizationToggleRef.current?.focus()
+    action()
+  }
   useEffect(() => {
     if (!mobileNavOpen) return
     const media = window.matchMedia('(max-width:820px)')
@@ -205,14 +221,14 @@ export function WorkspaceShell({
           {orgMenu && (
             <div
               className={cn(
-                'z-[45] rounded-xl border border-border bg-card p-1.5 shadow-xl motion-safe:animate-[menu-in_0.15s_ease-out] [&_.button]:w-full [&_.button]:justify-start [&_.button]:border-0 [&_.button]:text-left [&_.button]:whitespace-normal [&_.button]:shadow-none [&_.button]:[overflow-wrap:anywhere]',
-                'absolute top-[calc(100%-16px)] left-3.5 w-[210px] group-data-[collapsed=true]/sidebar:min-[821px]:top-0 group-data-[collapsed=true]/sidebar:min-[821px]:left-[62px]',
+                'z-[45] max-h-[calc(100dvh-9rem)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-1.5 shadow-xl motion-safe:animate-[menu-in_0.15s_ease-out]',
+                'absolute top-[calc(100%-16px)] left-3.5 w-[min(236px,calc(100vw-64px))] group-data-[collapsed=true]/sidebar:min-[821px]:top-0 group-data-[collapsed=true]/sidebar:min-[821px]:left-[62px]',
               )}
             >
               {workspaces.map((o) => (
                 <Button
-                  variant="outline"
-                  size="default"
+                  variant="ghost"
+                  className={menuItemClass}
                   type="button"
                   key={o.id}
                   onClick={() => {
@@ -221,10 +237,38 @@ export function WorkspaceShell({
                     onSwitchOrganization(o)
                   }}
                 >
-                  {o.name}
-                  {o.id === org.id ? ' ✓' : ''}
+                  <span className="min-w-0 flex-1">{o.name}</span>
+                  {o.id === org.id && (
+                    <Check size={16} aria-label="Current workspace" />
+                  )}
                 </Button>
               ))}
+              {(createOrganization || onAcceptInvitation) && (
+                <div className="mt-1 border-t border-border pt-1">
+                  {createOrganization && (
+                    <Button
+                      variant="ghost"
+                      className={menuItemClass}
+                      onClick={() =>
+                        selectWorkspaceAction(createOrganization.onSelect)
+                      }
+                    >
+                      <Plus aria-hidden="true" />
+                      {createOrganization.label}
+                    </Button>
+                  )}
+                  {onAcceptInvitation && (
+                    <Button
+                      variant="ghost"
+                      className={menuItemClass}
+                      onClick={() => selectWorkspaceAction(onAcceptInvitation)}
+                    >
+                      <Mail aria-hidden="true" />
+                      Accept invitation
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -323,14 +367,14 @@ export function WorkspaceShell({
           {profileMenu && (
             <div
               className={cn(
-                'absolute bottom-[calc(100%+4px)] left-3 grid w-[200px] gap-[3px] max-[820px]:left-3.5 group-data-[collapsed=true]/sidebar:min-[821px]:left-[62px]',
-                'z-[45] rounded-xl border border-border bg-card p-1.5 shadow-xl motion-safe:animate-[menu-in_0.15s_ease-out] [&_.button]:w-full [&_.button]:justify-start [&_.button]:border-0 [&_.button]:text-left [&_.button]:whitespace-normal [&_.button]:shadow-none [&_.button]:[overflow-wrap:anywhere]',
+                'absolute bottom-[calc(100%+4px)] left-3 w-[min(236px,calc(100vw-64px))] max-[820px]:left-3.5 group-data-[collapsed=true]/sidebar:min-[821px]:left-[62px]',
+                'z-[45] max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-1.5 shadow-xl motion-safe:animate-[menu-in_0.15s_ease-out]',
               )}
             >
               {onProfileSettings && (
                 <Button
-                  variant="outline"
-                  size="sm"
+                  variant="ghost"
+                  className={menuItemClass}
                   type="button"
                   onClick={() => {
                     setProfileMenu(false)
@@ -339,28 +383,27 @@ export function WorkspaceShell({
                     onProfileSettings?.()
                   }}
                 >
-                  Profile settings
+                  <UserRound aria-hidden="true" /> Profile settings
                 </Button>
               )}
               {modeLink && (
-                <a
-                  className="rounded-lg px-2 py-2 text-sm hover:bg-muted"
-                  href={modeLink.href}
-                >
-                  {modeLink.label}
+                <a className={menuItemClass} href={modeLink.href}>
+                  <Layers aria-hidden="true" /> {modeLink.label}
                 </a>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                type="button"
-                onClick={() => {
-                  onSignOut()
-                  setProfileMenu(false)
-                }}
-              >
-                <LogOut size={13} /> Sign out
-              </Button>
+              <div className="mt-1 border-t border-border pt-1">
+                <Button
+                  variant="ghost"
+                  className={menuItemClass}
+                  type="button"
+                  onClick={() => {
+                    onSignOut()
+                    setProfileMenu(false)
+                  }}
+                >
+                  <LogOut aria-hidden="true" /> Sign out
+                </Button>
+              </div>
             </div>
           )}
         </div>
