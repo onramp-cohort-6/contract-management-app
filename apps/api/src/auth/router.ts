@@ -8,9 +8,10 @@ import {
 import { rateLimit } from 'express-rate-limit'
 import { parseCookie } from 'cookie'
 import {
-  authResponseSchema,
+  sessionResponseSchema,
   acceptInvitationRequestSchema,
   loginRequestSchema,
+  logoutRequestSchema,
   logoutResponseSchema,
   registrationEmailResponseSchema,
   requestRegistrationEmailSchema,
@@ -27,7 +28,7 @@ import { HttpError } from '../http-error.js'
 
 type Sessions = ReturnType<typeof createSessionService>
 type Credentials = NonNullable<Awaited<ReturnType<Sessions['login']>>>
-export type AuthLocals = { user: AuthUser }
+export type AuthLocals = { user: AuthUser; sessionId: string }
 
 export const accessCookie = 'pactly_access'
 export const refreshCookie = 'pactly_refresh'
@@ -46,9 +47,10 @@ export function requireAuth(
   AuthLocals
 > {
   return async (req, res, next) => {
-    const user = await sessions.authenticate(cookies(req)[accessCookie])
-    if (!user) throw new HttpError(401, 'Invalid or expired session')
-    res.locals.user = user
+    const session = await sessions.authenticate(cookies(req)[accessCookie])
+    if (!session) throw new HttpError(401, 'Invalid or expired session')
+    res.locals.user = session.user
+    res.locals.sessionId = session.sessionId
     next()
   }
 }
@@ -88,7 +90,12 @@ export function createAuthRoutes(
       ...refreshOptions,
       maxAge: remaining,
     })
-    res.json(authResponseSchema.parse({ user: result.user }))
+    res.json(
+      sessionResponseSchema.parse({
+        user: result.user,
+        sessionId: result.sessionId,
+      }),
+    )
   }
 
   const headers: RequestHandler = (req, res, next) => {
@@ -241,8 +248,22 @@ export function createAuthRoutes(
     send(res, result)
   })
   router.post('/logout', async (req, res) => {
+    const body = logoutRequestSchema.safeParse(
+      req.body === undefined ? {} : req.body,
+    )
+    if (!body.success) throw new HttpError(400, 'Invalid sign-out input')
     const jar = cookies(req)
-    await sessions.logout(jar[refreshCookie], jar[accessCookie])
+    if (
+      !(await sessions.logout(
+        jar[refreshCookie],
+        jar[accessCookie],
+        body.data.sessionId,
+      ))
+    )
+      throw new HttpError(
+        409,
+        'The browser session changed. Sign in again to continue.',
+      )
     clear(res)
     res.json(logoutResponseSchema.parse({ success: true }))
   })
@@ -250,7 +271,12 @@ export function createAuthRoutes(
     '/me',
     requireAuth(sessions),
     (_req, res) => {
-      res.json(authResponseSchema.parse({ user: res.locals.user }))
+      res.json(
+        sessionResponseSchema.parse({
+          user: res.locals.user,
+          sessionId: res.locals.sessionId,
+        }),
+      )
     },
   )
   return { headers, preflight, protect, router }

@@ -1,6 +1,8 @@
-import type { Database, Prisma } from '@pactly/database'
+import { type Database, Prisma } from '@pactly/database'
 import {
   organizationMemberResponseSchema,
+  organizationSchema,
+  type CreateOrganizationIntent,
   type CreateOrganizationRequest,
   type MembershipRole,
   type OrganizationMember,
@@ -120,9 +122,67 @@ export function withOrganizationOwner<T>(
 }
 
 export function createOrganizationService(db: Database) {
+  async function findAccessible(
+    userId: string,
+    tenantId: string,
+  ): Promise<OrganizationSummary | null> {
+    const membership = await db.membership.findUnique({
+      where: {
+        tenantId_userId: { tenantId, userId },
+        organization: { deletedAt: null },
+      },
+      select: membershipSelect,
+    })
+    if (!membership) return null
+    return { ...membership.organization, role: membership.role }
+  }
+
   return {
-    create(userId: string, input: CreateOrganizationRequest) {
-      return createOwnedOrganization(db, userId, input)
+    async create(userId: string, input: CreateOrganizationIntent) {
+      const { requestId, name, description } = input
+      try {
+        const organization = await db.$transaction(async (tx) => {
+          const created = await createOwnedOrganization(tx, userId, input)
+          await tx.organizationCreation.create({
+            data: {
+              userId,
+              requestId,
+              organizationId: created.id,
+              name,
+              description,
+            },
+          })
+          return organizationSchema.parse(created)
+        })
+        return { organization, created: true }
+      } catch (error) {
+        if (
+          !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+          error.code !== 'P2002'
+        )
+          throw error
+
+        // PostgreSQL waits for the winning transaction before rejecting the
+        // duplicate, so its organization and membership are now visible.
+        const existing = await db.organizationCreation.findUnique({
+          where: { userId_requestId: { userId, requestId } },
+        })
+        if (!existing) throw error
+        if (
+          existing.name !== name ||
+          existing.description !== (description ?? null)
+        )
+          throw new HttpError(
+            409,
+            'This organization creation request already has different details',
+          )
+        const organization = await findAccessible(
+          userId,
+          existing.organizationId,
+        )
+        if (!organization) throw new HttpError(404, 'Organization not found')
+        return { organization, created: false }
+      }
     },
 
     async list(userId: string): Promise<OrganizationSummary[]> {
@@ -137,20 +197,7 @@ export function createOrganizationService(db: Database) {
       }))
     },
 
-    async findAccessible(
-      userId: string,
-      tenantId: string,
-    ): Promise<OrganizationSummary | null> {
-      const membership = await db.membership.findUnique({
-        where: {
-          tenantId_userId: { tenantId, userId },
-          organization: { deletedAt: null },
-        },
-        select: membershipSelect,
-      })
-      if (!membership) return null
-      return { ...membership.organization, role: membership.role }
-    },
+    findAccessible,
 
     async listMembers(
       tenantId: string,
