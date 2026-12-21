@@ -113,7 +113,7 @@ export function ContractDetail({
             {formatDate(c.updated)}
           </p>
         </div>
-        <div className="button-row flex min-w-0 flex-wrap items-center gap-2 shrink-0">
+        <div className="button-row flex max-w-full min-w-0 flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="default"
