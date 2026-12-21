@@ -13,16 +13,23 @@ import { ShieldCheck } from 'lucide-react'
 import { PactlySelect } from '@/components/pactly-select'
 import { roleSchema, type Member, type Role } from '@/lib/demo-models'
 
+export type MemberRow = Pick<
+  Member,
+  'id' | 'name' | 'email' | 'role' | 'joined'
+>
+
 export function MemberTable({
   members,
   owner,
   onRoleChange,
   onRemove,
+  busy,
 }: {
-  members: Member[]
+  members: MemberRow[]
   owner: boolean
-  onRoleChange: (member: Member, role: Role) => void
+  onRoleChange: (member: MemberRow, role: Role) => void
   onRemove: (id: string) => void
+  busy?: boolean
 }) {
   const ownerCount = members.filter((member) => member.role === 'Owner').length
   return (
@@ -68,6 +75,7 @@ export function MemberTable({
                   <PactlySelect
                     aria-label={`Role for ${m.name}`}
                     value={m.role}
+                    disabled={busy}
                     items={roleSchema.options.map((role) => ({
                       value: role,
                       label: role,
@@ -91,18 +99,20 @@ export function MemberTable({
                       <ShieldCheck size={15} />
                     </span>
                   ) : (
-                    <RowActions
-                      label={`Actions for ${m.name}`}
-                      actions={[
-                        {
-                          label: 'Remove member',
-                          destructive: true,
-                          onClick: () => {
-                            onRemove(m.id)
+                    !busy && (
+                      <RowActions
+                        label={`Actions for ${m.name}`}
+                        actions={[
+                          {
+                            label: 'Remove member',
+                            destructive: true,
+                            onClick: () => {
+                              onRemove(m.id)
+                            },
                           },
-                        },
-                      ]}
-                    />
+                        ]}
+                      />
+                    )
                   ))}
               </TableCell>
             </TableRow>

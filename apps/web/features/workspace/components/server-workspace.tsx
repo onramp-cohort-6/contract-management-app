@@ -1,6 +1,14 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   createOrganizationIntentSchema,
@@ -13,11 +21,17 @@ import {
   isTerminalOrganizationCreationError,
 } from '@/lib/api-client'
 import { AccountSignIn } from '@/features/auth/components/account-sign-in'
+import { AccountInvitationAction } from '@/features/auth/components/account-invitation-action'
 import { AuthCard } from '@/features/auth/components/auth-card'
 import {
   createBrowserSessionClient,
   type AccountSnapshot,
+  type AccountRequest,
 } from '@/features/auth/session-client'
+import { AccountMembers } from '@/features/members/components/account-members'
+import { AccountSettings } from '@/features/settings/components/account-settings'
+import { SettingsSkeleton } from '@/features/settings/components/settings-skeleton'
+import { roleLabels } from '../account-roles'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -173,6 +187,7 @@ function ConnectedWorkspace({ api, session }: Connection) {
     return (
       <AccountSignIn
         api={api}
+        onRegisterInvitation={session.registerFromInvitation}
         notice={notice}
         onLogin={async (credentials) => {
           await session.login(credentials)
@@ -190,6 +205,9 @@ function ConnectedWorkspace({ api, session }: Connection) {
     <AccountWorkspace
       key={`${view.account.user.id}:${view.account.revision}`}
       account={view.account}
+      session={session}
+      reconcile={load}
+      apiOrigin={api.origin}
       signOut={() => void signOut(() => session.logout(view.account))}
       intentKey={`pactly:organization-creation:${api.origin}:${view.account.user.id}`}
       create={async (input) => {
@@ -228,20 +246,11 @@ function ConnectedWorkspace({ api, session }: Connection) {
   )
 }
 
-const roleLabels = {
-  owner: 'Owner',
-  editor: 'Editor',
-  viewer: 'Viewer',
-} as const
 const deferred = {
   Contracts:
     'Contract records will be available when server-backed contract management is connected.',
   Templates:
     'Templates and previews will be available when server-backed template management is connected.',
-  Members:
-    'Member administration and invitations will be available in a later release.',
-  Settings:
-    'Profile and organization settings will be available in a later release.',
 }
 
 export function organizationCreationDestination(
@@ -257,11 +266,17 @@ function AccountWorkspace({
   signOut,
   create,
   intentKey,
+  session,
+  reconcile,
+  apiOrigin,
 }: {
   account: AccountSnapshot
   signOut: () => void
   create: (input: CreateOrganizationIntent) => Promise<string>
   intentKey: string
+  session: Connection['session']
+  reconcile: () => Promise<void>
+  apiOrigin: string
 }) {
   const router = useRouter()
   const section = workspacePage(usePathname())
@@ -288,6 +303,45 @@ function AccountWorkspace({
   const current =
     account.organizations.find(({ id }) => id === selected) ??
     account.organizations[0]
+  // Key the scope to the tenant selection, even if the user switches away and back.
+  const scope = useMemo(() => ({ id: current?.id }), [current?.id])
+  const activeScope = useRef<typeof scope | null>(null)
+  useLayoutEffect(() => {
+    activeScope.current = scope
+    return () => {
+      activeScope.current = null
+    }
+  }, [scope])
+  const request = useCallback<AccountRequest>(
+    (run) =>
+      session.withAccount(account, async (api) => {
+        if (activeScope.current !== scope)
+          throw new ApiError(
+            'The workspace changed before the request could start.',
+          )
+        return run(api)
+      }),
+    [account, scope, session],
+  )
+  const acceptAction = (
+    <AccountInvitationAction
+      email={account.user.email}
+      accept={async (token) => {
+        const version = selectionVersion.current
+        try {
+          const result = await request((api) => api.acceptInvitation({ token }))
+          await reconcile()
+          if (version === selectionVersion.current) {
+            setSelected(result.organizationId)
+            router.push('/dashboard')
+          }
+        } catch (cause) {
+          await reconcile()
+          throw cause
+        }
+      }}
+    />
+  )
   const createAndSelect = async (name: string) => {
     if (saving.current) return
     const startUrl = window.location.href
@@ -339,6 +393,7 @@ function AccountWorkspace({
         <Button variant="link" className="mt-3" onClick={signOut}>
           Sign out
         </Button>
+        <div className="mt-3">{acceptAction}</div>
       </AuthCard>
     )
 
@@ -352,11 +407,13 @@ function AccountWorkspace({
       role={roleLabels[current.role]}
       onSwitchOrganization={({ id }) => {
         selectionVersion.current++
+        if (id !== current.id) activeScope.current = null
         setCreating(false)
         setSelected(id)
         router.push('/dashboard')
       }}
       onSignOut={signOut}
+      onProfileSettings={() => router.push('/settings?tab=personal')}
       modeLink={{ href: '/dashboard?mode=demo', label: 'Open demo workspace' }}
     >
       {section === 'Dashboard' ? (
@@ -370,6 +427,7 @@ function AccountWorkspace({
           <p className="text-sm text-muted-foreground">
             You can switch between your organizations from the workspace menu.
           </p>
+          {acceptAction}
           {creating || pending ? (
             <OrganizationForm
               key={current.id}
@@ -383,6 +441,28 @@ function AccountWorkspace({
             </Button>
           )}
         </section>
+      ) : section === 'Members' ? (
+        <AccountMembers
+          key={current.id}
+          organizationId={current.id}
+          userId={account.user.id}
+          owner={current.role === 'owner'}
+          request={request}
+          reconcile={reconcile}
+          attemptKey={`pactly:invitation-attempt:${apiOrigin}:${account.user.id}:${current.id}`}
+          acceptAction={acceptAction}
+        />
+      ) : section === 'Settings' ? (
+        <Suspense fallback={<SettingsSkeleton />}>
+          <AccountSettings
+            key={current.id}
+            organization={current}
+            name={account.user.name}
+            email={account.user.email}
+            request={request}
+            reconcile={reconcile}
+          />
+        </Suspense>
       ) : (
         <section key={current.id} className="max-w-2xl space-y-2">
           <h1>{section}</h1>
