@@ -5,7 +5,7 @@ import {
   modalFooterClass,
 } from '@/components/layout-classes'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Modal } from '@/components/modal'
 import { PactlySelect } from '@/components/pactly-select'
 import { Button } from '@/components/ui/button'
@@ -16,25 +16,42 @@ import { roleSchema, type Role } from '@/lib/demo-models'
 export function InviteDialog({
   onClose,
   onSubmit,
+  account,
 }: {
   onClose: () => void
-  onSubmit: (email: string, role: Role) => string | undefined
+  onSubmit: (
+    email: string,
+    role: Role,
+  ) => string | undefined | Promise<string | undefined>
+  account?: boolean
 }) {
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<Role>('Editor')
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const submitting = useRef(false)
 
   return (
     <Modal
       title="Invite a member"
       description="Invite a teammate to collaborate in your workspace."
-      onClose={onClose}
+      onClose={() => {
+        if (!submitting.current) onClose()
+      }}
     >
       <form
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault()
-          const issue = onSubmit(email.trim(), role)
-          if (issue) setError(issue)
+          if (submitting.current) return
+          submitting.current = true
+          setBusy(true)
+          try {
+            const issue = await onSubmit(email.trim(), role)
+            if (issue) setError(issue)
+          } finally {
+            submitting.current = false
+            setBusy(false)
+          }
         }}
       >
         <div className={`${modalBodyClass}`}>
@@ -45,6 +62,7 @@ export function InviteDialog({
                 id="invite-email"
                 type="email"
                 required
+                disabled={busy}
                 value={email}
                 onChange={(event) => {
                   setEmail(event.target.value)
@@ -58,10 +76,15 @@ export function InviteDialog({
               <PactlySelect
                 id="invite-role"
                 value={role}
+                disabled={busy}
                 items={roleSchema.options}
                 onValueChange={setRole}
               />
-              <small>Invitations are simulated; no email will be sent.</small>
+              <small>
+                {account
+                  ? 'Pactly will attempt to email a code that expires in seven days.'
+                  : 'Invitations are simulated; no email will be sent.'}
+              </small>
             </div>
           </div>
           {error && (
@@ -71,10 +94,17 @@ export function InviteDialog({
           )}
         </div>
         <div className={`${modalFooterClass}`}>
-          <Button variant="outline" onClick={onClose}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            disabled={busy}
+          >
             Cancel
           </Button>
-          <Button type="submit">Create invitation</Button>
+          <Button type="submit" disabled={busy}>
+            {busy ? 'Creating…' : 'Create invitation'}
+          </Button>
         </div>
       </form>
     </Modal>
