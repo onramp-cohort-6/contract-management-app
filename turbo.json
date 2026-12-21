@@ -17,7 +17,8 @@
         "NODE_ENV",
         "AUTH_WEB_ORIGIN",
         "AUTH_JWT_SECRET",
-        "SMTP_*"
+        "SMTP_*",
+        "NEXT_PUBLIC_API_URL"
       ]
     },
     "typecheck": {

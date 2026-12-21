@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 
-for (const dir of ['apps/api', 'packages/database']) {
+for (const dir of ['apps/api', 'apps/web', 'packages/database']) {
   const source = new URL(`../${dir}/.env.example`, import.meta.url)
   const target = new URL(`../${dir}/.env`, import.meta.url)
   try {
