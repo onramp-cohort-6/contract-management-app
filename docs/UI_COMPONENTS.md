@@ -6,7 +6,17 @@ Use accessible control names, explicit button types in forms, and native PDF inp
 
 ## Browser smoke checks
 
-Use the [local setup](../README.md#local-setup) and sample data.
+Use the [local setup](../README.md#local-setup). For backend workflows, use a disposable database and Mailpit instance.
+
+### Account workspaces
+
+- Switch between workspaces with different roles. Verify that member and settings controls follow the current membership, and that the workspace updates after a self-demotion or self-removal.
+- Create and revoke invitations. Read the code in Mailpit and check both acceptance paths. Verify that a mismatched account cannot redeem the code.
+- If an invitation creation response is lost, reload the tab and check the invitation list before resubmitting. Confirm that the existing record can be recovered without sending a second invitation.
+
+### Demo workspace
+
+Open the demo and use its sample data.
 
 - Open all sidebar routes and a seeded contract detail URL. Check a missing contract, refresh, and a filtered return to the library.
 - Add a contract with pasted sample text. Edit it, check status history, and review extraction, summary, and citations. Upload a sample PDF and verify preview and download after refreshing the same tab.
