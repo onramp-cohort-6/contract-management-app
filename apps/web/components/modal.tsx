@@ -1,6 +1,6 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -15,11 +15,15 @@ export function Modal({
   description,
   onClose,
   children,
+  className,
+  initialFocus,
 }: {
   title: string
   description?: string
   onClose: () => void
   children: ReactNode
+  className?: string
+  initialFocus?: ComponentProps<typeof DialogContent>['initialFocus']
 }) {
   return (
     <Dialog
@@ -28,7 +32,7 @@ export function Modal({
         if (!open) onClose()
       }}
     >
-      <DialogContent>
+      <DialogContent className={className} initialFocus={initialFocus}>
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border p-5 max-[520px]:p-4">
           <div>
             <DialogTitle>{title}</DialogTitle>
