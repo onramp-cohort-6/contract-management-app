@@ -81,6 +81,9 @@ test('onboarding and organization access with PostgreSQL', async (t) => {
         db.membership.deleteMany({
           where: { organization: { name: { startsWith: prefix } } },
         }),
+        db.organizationCreation.deleteMany({
+          where: { user: { email: { startsWith: prefix } } },
+        }),
         db.organization.deleteMany({ where: { name: { startsWith: prefix } } }),
         db.user.deleteMany({ where: { email: { startsWith: prefix } } }),
       ])
@@ -382,7 +385,7 @@ test('onboarding and organization access with PostgreSQL', async (t) => {
   assert.equal(noCsrf.headers.get('Access-Control-Allow-Credentials'), 'true')
   const created = await post(
     '/organizations',
-    { name: `${prefix}-second` },
+    { name: `${prefix}-second`, requestId: randomUUID() },
     cookie,
   )
   assert.equal(created.status, 201)
@@ -475,5 +478,119 @@ test('onboarding and organization access with PostgreSQL', async (t) => {
   assert.deepEqual(
     new Set(remaining.organizations.map(({ id }) => id)),
     new Set([registered.organization.id, second.id]),
+  )
+
+  await t.test(
+    'concurrent organization requests share one tenant and preserve current membership scope',
+    async () => {
+      const intent = {
+        name: `${prefix}-concurrent-create`,
+        requestId: randomUUID(),
+      }
+      assert.equal(
+        (await post('/organizations', { name: intent.name }, cookie)).status,
+        400,
+      )
+      const concurrent = await Promise.all(
+        Array.from({ length: 4 }, () => post('/organizations', intent, cookie)),
+      )
+      assert.deepEqual(
+        concurrent.map(({ status }) => status).sort(),
+        [200, 200, 200, 201],
+      )
+      const results = await Promise.all(
+        concurrent.map(
+          async (response) =>
+            organizationResponseSchema.parse(await response.json())
+              .organization,
+        ),
+      )
+      const [organization] = results
+      assert.deepEqual(results, Array(4).fill(organization))
+      assert.equal(
+        await db.organization.count({ where: { name: intent.name } }),
+        1,
+      )
+      assert.equal(
+        await db.membership.count({ where: { tenantId: organization.id } }),
+        1,
+      )
+      assert.equal(
+        (
+          await post(
+            '/organizations',
+            { ...intent, description: 'Different' },
+            cookie,
+          )
+        ).status,
+        409,
+      )
+
+      const otherSession = await sessions.login(
+        outsider.email,
+        primary.password,
+        undefined,
+        undefined,
+      )
+      assert(otherSession)
+      const otherCookie = `${accessCookie}=${otherSession.accessToken}`
+      const other = await post('/organizations', intent, otherCookie)
+      assert.equal(other.status, 201)
+      assert.notEqual(
+        organizationResponseSchema.parse(await other.json()).organization.id,
+        organization.id,
+      )
+      assert.equal(
+        (await get(`/organizations/${organization.id}`, otherCookie)).status,
+        404,
+      )
+
+      const membership = { tenantId: organization.id, userId: account.id }
+      await db.membership.update({
+        where: { tenantId_userId: membership },
+        data: { role: 'viewer' },
+      })
+      const demoted = await post('/organizations', intent, cookie)
+      assert.equal(demoted.status, 200)
+      assert.equal(
+        organizationResponseSchema.parse(await demoted.json()).organization
+          .role,
+        'viewer',
+      )
+      await db.membership.delete({ where: { tenantId_userId: membership } })
+      assert.equal((await post('/organizations', intent, cookie)).status, 404)
+      assert.equal(
+        await db.organization.count({ where: { name: intent.name } }),
+        2,
+      )
+    },
+  )
+
+  await t.test(
+    'retrying a committed creation after discarding its response returns the original organization',
+    async () => {
+      const intent = {
+        name: `${prefix}-response-lost`,
+        requestId: randomUUID(),
+      }
+      const original = await post('/organizations', intent, cookie)
+      assert.equal(original.status, 201)
+      await original.body?.cancel()
+      const record = await db.organizationCreation.findUniqueOrThrow({
+        where: {
+          userId_requestId: { userId: account.id, requestId: intent.requestId },
+        },
+      })
+      const replay = await post('/organizations', intent, cookie)
+      assert.equal(replay.status, 200)
+      assert.equal(
+        organizationResponseSchema.parse(await replay.json()).organization.id,
+        record.organizationId,
+      )
+      assert.equal(
+        await db.organization.count({ where: { name: intent.name } }),
+        1,
+      )
+    },
   )
 })

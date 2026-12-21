@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { test } from 'node:test'
+import { sessionResponseSchema } from '@pactly/contracts'
 import { createDatabase } from '@pactly/database'
 import { createApp } from '../src/app.js'
 import {
@@ -105,9 +106,8 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
       password,
     })
     assert.equal(res.status, 200)
-    assert.deepEqual(await res.json(), {
-      user: { id: account.id, email, name: account.name },
-    })
+    const { user } = sessionResponseSchema.parse(await res.json())
+    assert.deepEqual(user, { id: account.id, email, name: account.name })
     return res
   }
 
@@ -327,12 +327,13 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
           },
         )
         assert.equal(second.status, 200)
-        assert.deepEqual(await second.json(), {
-          user: {
-            id: nextAccount.id,
-            email: nextAccount.email,
-            name: nextAccount.name,
-          },
+        const { user, sessionId } = sessionResponseSchema.parse(
+          await second.json(),
+        )
+        assert.deepEqual(user, {
+          id: nextAccount.id,
+          email: nextAccount.email,
+          name: nextAccount.name,
         })
         assert.equal(
           (await me(`${accessCookie}=${inFlight.accessToken}`)).status,
@@ -343,10 +344,59 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
             .status,
           401,
         )
-        assert.equal((await me(cookie(second, accessCookie))).status, 200)
+        const current = await me(cookie(second, accessCookie))
+        assert.equal(current.status, 200)
+        assert.equal(
+          sessionResponseSchema.parse(await current.json()).sessionId,
+          sessionId,
+        )
       } finally {
         await db.user.delete({ where: { id: nextAccount.id } })
       }
+    },
+  )
+
+  await t.test(
+    'a bound logout cannot clear or revoke replacement cookies for the same account',
+    async () => {
+      const previous = await sessions.login(
+        email,
+        password,
+        undefined,
+        undefined,
+      )
+      assert(previous)
+      const replacement = await sessions.login(
+        email,
+        password,
+        previous.refreshToken,
+        previous.accessToken,
+      )
+      assert(replacement)
+      const refresh = `${refreshCookie}=${replacement.refreshToken}`
+      const stale = await post('/logout', refresh, {
+        sessionId: previous.sessionId,
+      })
+      assert.equal(stale.status, 409)
+      assert.deepEqual(stale.headers.getSetCookie(), [])
+      assert.equal(
+        (await me(`${accessCookie}=${replacement.accessToken}`)).status,
+        200,
+      )
+
+      const out = await post('/logout', refresh, {
+        sessionId: replacement.sessionId,
+      })
+      assert.equal(out.status, 200)
+      assert.equal(
+        (await me(`${accessCookie}=${replacement.accessToken}`)).status,
+        401,
+      )
+      assert.equal(
+        (await post('/logout', '', { sessionId: replacement.sessionId }))
+          .status,
+        200,
+      )
     },
   )
 
