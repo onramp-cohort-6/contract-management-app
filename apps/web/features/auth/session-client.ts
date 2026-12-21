@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { ApiError, type createApiClient } from '@/lib/api-client'
 
 type Api = ReturnType<typeof createApiClient>
+export type AccountRequest = <T>(run: (api: Api) => Promise<T>) => Promise<T>
 type SessionBoundary = {
   lock: <T>(run: () => Promise<T>) => Promise<T>
   read: () => string | null
@@ -139,8 +140,27 @@ export function createSessionClient(api: Api, boundary: SessionBoundary) {
     save({ kind: 'signed-out' })
   }
 
+  function withAccount<T>(
+    expected: AccountSnapshot,
+    run: (api: Api) => Promise<T>,
+  ) {
+    return boundary.lock(async () => {
+      const current = await identity()
+      if (
+        !current ||
+        current.user.id !== expected.user.id ||
+        !sameSession(current, expected)
+      )
+        throw new ApiError(
+          'Your account session changed. Sign in again to continue.',
+        )
+      return run(api)
+    })
+  }
+
   return {
     state,
+    withAccount,
     restore: () =>
       boundary.lock(async (): Promise<AccountSnapshot | null> => {
         const current = await identity()
@@ -198,19 +218,17 @@ export function createSessionClient(api: Api, boundary: SessionBoundary) {
       expected: AccountSnapshot,
       input: CreateOrganizationIntent,
     ) =>
-      boundary.lock(async () => {
-        const current = await identity()
-        if (
-          !current ||
-          current.user.id !== expected.user.id ||
-          !sameSession(current, expected)
-        ) {
-          throw new ApiError(
-            'Your account session changed. Reload your workspace and try again.',
-          )
-        }
+      withAccount(expected, async () => {
         const { organization } = await api.createOrganization(input)
         return organization
+      }),
+    registerFromInvitation: (body: unknown) =>
+      boundary.lock(async () => {
+        if (state()?.kind === 'active')
+          throw new ApiError(
+            'Sign out before creating an account from an invitation.',
+          )
+        return api.registerFromInvitation(body)
       }),
   }
 }

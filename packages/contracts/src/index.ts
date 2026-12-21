@@ -169,6 +169,7 @@ export type RegisterFromInvitationRequest = z.infer<
   typeof registerFromInvitationRequestSchema
 >
 export type InvitationStatus = z.infer<typeof invitationStatusSchema>
+export type OrganizationInvitation = z.infer<typeof invitationSchema>
 
 export type CreateOrganizationRequest = z.infer<
   typeof createOrganizationRequestSchema
