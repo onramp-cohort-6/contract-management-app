@@ -35,6 +35,7 @@ export function createSessionService(db: Database, key: Uint8Array) {
   ) {
     return {
       user,
+      sessionId,
       accessToken: await access.issue(user.id, sessionId, expiresAt),
       refreshToken,
       expiresAt,
@@ -148,22 +149,26 @@ export function createSessionService(db: Database, key: Uint8Array) {
           revokedAt: null,
           expiresAt: { gt: new Date() },
         },
-        select: { user: { select: publicUser } },
+        select: { id: true, user: { select: publicUser } },
       })
-      return session?.user ?? null
+      return session && { user: session.user, sessionId: session.id }
     },
 
     async logout(
       refreshToken: string | undefined,
       accessToken: string | undefined,
+      expectedSessionId?: string,
     ) {
       const sessionId = await sessionFromCookies(refreshToken, accessToken)
+      if (sessionId && expectedSessionId && sessionId !== expectedSessionId)
+        return false
       if (sessionId) {
         await db.session.updateMany({
           where: { id: sessionId, revokedAt: null },
           data: { revokedAt: new Date() },
         })
       }
+      return true
     },
   }
 }

@@ -22,6 +22,12 @@ export const authUserSchema = z.object({
   name: z.string(),
 })
 export const authResponseSchema = z.object({ user: authUserSchema })
+export const sessionResponseSchema = authResponseSchema.extend({
+  sessionId: z.uuid(),
+})
+export const logoutRequestSchema = z.strictObject({
+  sessionId: z.uuid().optional(),
+})
 export const logoutResponseSchema = z.object({ success: z.literal(true) })
 export const apiErrorSchema = z.object({ error: z.string() })
 
@@ -35,6 +41,10 @@ export const createOrganizationRequestSchema = z.strictObject({
   name: persistedText.trim().min(1).max(200),
   description: persistedText.trim().max(2000).optional(),
 })
+export const createOrganizationIntentSchema =
+  createOrganizationRequestSchema.extend({
+    requestId: z.uuid(),
+  })
 export const membershipRoleSchema = z.enum(['owner', 'editor', 'viewer'])
 export const membershipParamsSchema = organizationParamsSchema.extend({
   membershipId: z.uuid(),
@@ -153,6 +163,9 @@ export type InvitationStatus = z.infer<typeof invitationStatusSchema>
 
 export type CreateOrganizationRequest = z.infer<
   typeof createOrganizationRequestSchema
+>
+export type CreateOrganizationIntent = z.infer<
+  typeof createOrganizationIntentSchema
 >
 export type RegisterRequest = z.infer<typeof registerRequestSchema>
 export type OrganizationSummary = z.infer<typeof organizationSchema>

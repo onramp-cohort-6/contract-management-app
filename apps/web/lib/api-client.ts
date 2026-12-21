@@ -1,7 +1,7 @@
 import {
   apiErrorSchema,
-  authResponseSchema,
-  createOrganizationRequestSchema,
+  sessionResponseSchema,
+  createOrganizationIntentSchema,
   loginRequestSchema,
   logoutResponseSchema,
   organizationListResponseSchema,
@@ -97,15 +97,16 @@ export function createApiClient(url: string, send: typeof fetch = fetch) {
 
   return {
     origin,
-    me: () => request('/auth/me', authResponseSchema),
+    me: () => request('/auth/me', sessionResponseSchema),
     login: (body: unknown) =>
       request(
         '/auth/login',
-        authResponseSchema,
+        sessionResponseSchema,
         input(loginRequestSchema, body),
       ),
-    refresh: () => request('/auth/refresh', authResponseSchema, {}),
-    logout: () => request('/auth/logout', logoutResponseSchema, {}),
+    refresh: () => request('/auth/refresh', sessionResponseSchema, {}),
+    logout: (sessionId: string) =>
+      request('/auth/logout', logoutResponseSchema, { sessionId }),
     requestCode: (body: unknown) =>
       request(
         '/auth/register/request',
@@ -124,7 +125,7 @@ export function createApiClient(url: string, send: typeof fetch = fetch) {
       request(
         '/organizations',
         organizationResponseSchema,
-        input(createOrganizationRequestSchema, body),
+        input(createOrganizationIntentSchema, body),
       ),
   }
 }

@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { createApiClient, errorMessage } from '@/lib/api-client'
+import {
+  createOrganizationIntentSchema,
+  type CreateOrganizationIntent,
+} from '@pactly/contracts'
+import { ApiError, createApiClient, errorMessage } from '@/lib/api-client'
 import { AccountSignIn } from '@/features/auth/components/account-sign-in'
 import { AuthCard } from '@/features/auth/components/auth-card'
 import {
@@ -23,7 +27,7 @@ type Connection = {
 type View =
   | { state: 'loading' }
   | { state: 'error'; message: string }
-  | { state: 'signed-out'; marker: string | null }
+  | { state: 'signed-out'; marker: ReturnType<Connection['session']['state']> }
   | { state: 'ready'; account: AccountSnapshot }
 
 export function ServerWorkspace() {
@@ -86,9 +90,12 @@ function ConnectedWorkspace({ api, session }: Connection) {
       try {
         const account = await session.restore()
         if (generation.current !== attempt) return
-        const marker = session.marker()
+        const marker = session.state()
         if (!account) setView({ state: 'signed-out', marker })
-        else if (marker === account.revision)
+        else if (
+          marker?.kind === 'active' &&
+          marker.revision === account.revision
+        )
           setView({ state: 'ready', account })
       } catch (error) {
         if (generation.current === attempt)
@@ -100,14 +107,17 @@ function ConnectedWorkspace({ api, session }: Connection) {
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== session.key || event.newValue === 'refreshing') return
-      void load(
-        event.newValue === 'changing' ||
-          event.newValue === 'signed-out' ||
-          event.newValue === 'expired' ||
-          event.newValue === 'reauthenticate' ||
-          event.newValue === 'logout-failed',
+      if (event.key !== session.key && event.key !== null) return
+      const marker = session.state()
+      if (marker?.kind === 'refresh') return
+      setView((current) =>
+        marker?.kind === 'active' &&
+        current.state === 'ready' &&
+        current.account.revision === marker.revision
+          ? current
+          : { state: 'loading' },
       )
+      void load()
     }
     const checkVisible = () => {
       if (document.visibilityState === 'visible') void load()
@@ -129,11 +139,11 @@ function ConnectedWorkspace({ api, session }: Connection) {
     }
   }, [load, session])
 
-  async function signOut(expected: string) {
+  async function signOut(run: () => Promise<void>) {
     ++generation.current
     setView({ state: 'loading' })
     try {
-      await session.logout(expected)
+      await run()
     } catch {
       // A failed logout is marked in shared storage and can be retried.
     }
@@ -146,14 +156,15 @@ function ConnectedWorkspace({ api, session }: Connection) {
       <WorkspaceError message={view.message} retry={() => void load(true)} />
     )
   if (view.state === 'signed-out') {
-    const notice =
-      view.marker === 'logout-failed'
-        ? 'Sign-out could not be confirmed. You can retry it or sign in again.'
-        : view.marker === 'reauthenticate'
-          ? 'Your session could not be confirmed. Sign in again to continue.'
-          : view.marker === 'expired'
-            ? 'Your session expired. Sign in again to continue.'
-            : undefined
+    const operation =
+      view.marker?.kind === 'logout' ? view.marker.operation : undefined
+    const notice = operation
+      ? 'Sign-out could not be confirmed. You can retry it or sign in again.'
+      : view.marker?.kind === 'reauthenticate'
+        ? 'Your session could not be confirmed. Sign in again to continue.'
+        : view.marker?.kind === 'expired'
+          ? 'Your session expired. Sign in again to continue.'
+          : undefined
     return (
       <AccountSignIn
         api={api}
@@ -163,8 +174,8 @@ function ConnectedWorkspace({ api, session }: Connection) {
           await load(true)
         }}
         onRetryLogout={
-          view.marker === 'logout-failed'
-            ? () => void signOut('logout-failed')
+          operation
+            ? () => void signOut(() => session.retryLogout(operation))
             : undefined
         }
       />
@@ -174,13 +185,38 @@ function ConnectedWorkspace({ api, session }: Connection) {
     <AccountWorkspace
       key={`${view.account.user.id}:${view.account.revision}`}
       account={view.account}
-      signOut={() => void signOut(view.account.revision)}
-      create={async (name) => {
+      signOut={() => void signOut(() => session.logout(view.account))}
+      intentKey={`pactly:organization-creation:${api.origin}:${view.account.user.id}`}
+      create={async (input) => {
         const organization = await session.createOrganization(
           view.account,
-          name,
+          input,
         )
-        await load()
+        const currentSession = session.state()
+        if (
+          currentSession?.kind === 'active' &&
+          currentSession.revision === view.account.revision
+        ) {
+          setView((current) => {
+            if (
+              current.state !== 'ready' ||
+              current.account.revision !== view.account.revision
+            )
+              return current
+            return {
+              state: 'ready',
+              account: {
+                ...current.account,
+                organizations: [
+                  ...current.account.organizations.filter(
+                    ({ id }) => id !== organization.id,
+                  ),
+                  organization,
+                ],
+              },
+            }
+          })
+        }
         return organization.id
       }}
     />
@@ -203,19 +239,40 @@ const deferred = {
     'Profile and organization settings will be available in a later release.',
 }
 
+export function organizationCreationDestination(
+  startUrl: string,
+  currentUrl: URL,
+) {
+  if (currentUrl.href === startUrl && currentUrl.pathname !== '/dashboard')
+    return '/dashboard'
+}
+
 function AccountWorkspace({
   account,
   signOut,
   create,
+  intentKey,
 }: {
   account: AccountSnapshot
   signOut: () => void
-  create: (name: string) => Promise<string>
+  create: (input: CreateOrganizationIntent) => Promise<string>
+  intentKey: string
 }) {
   const router = useRouter()
   const section = workspacePage(usePathname())
   const [selected, setSelected] = useState('')
   const [creating, setCreating] = useState(false)
+  const [pending, setPending] = useState(() => {
+    try {
+      const stored = sessionStorage.getItem(intentKey)
+      return stored
+        ? createOrganizationIntentSchema.safeParse(JSON.parse(stored)).data
+        : undefined
+    } catch {
+      return undefined
+    }
+  })
+  const saving = useRef(false)
   const selectionVersion = useRef(0)
   useEffect(
     () => () => {
@@ -227,12 +284,50 @@ function AccountWorkspace({
     account.organizations.find(({ id }) => id === selected) ??
     account.organizations[0]
   const createAndSelect = async (name: string) => {
+    if (saving.current) return
+    const startUrl = window.location.href
     const version = selectionVersion.current
-    const id = await create(name)
-    if (version !== selectionVersion.current) return
-    setSelected(id)
-    setCreating(false)
-    router.push('/dashboard')
+    const input =
+      pending ??
+      createOrganizationIntentSchema.safeParse({
+        name,
+        requestId: crypto.randomUUID(),
+      }).data
+    if (!input) throw new ApiError('Enter a valid organization name.')
+
+    // Persist before sending so a retry from a new form or a reloaded tab uses
+    // the same request ID, even if the original response never arrives.
+    sessionStorage.setItem(intentKey, JSON.stringify(input))
+    setPending(input)
+    saving.current = true
+    try {
+      const id = await create(input)
+      sessionStorage.removeItem(intentKey)
+      setPending(undefined)
+      if (version !== selectionVersion.current) return
+      setSelected(id)
+      setCreating(false)
+      const destination = organizationCreationDestination(
+        startUrl,
+        new URL(window.location.href),
+      )
+      if (destination) router.push(destination)
+    } catch (error) {
+      // A first 4xx response is definitive. After an uncertain failure, keep
+      // the intent even if this retry was rejected before reaching the write.
+      if (
+        !pending &&
+        error instanceof ApiError &&
+        error.status &&
+        error.status < 500
+      ) {
+        sessionStorage.removeItem(intentKey)
+        setPending(undefined)
+      }
+      throw error
+    } finally {
+      saving.current = false
+    }
   }
 
   if (!current)
@@ -241,7 +336,7 @@ function AccountWorkspace({
         title="Create an organization"
         description="You don’t have access to an organization yet. Create one to start your workspace."
       >
-        <OrganizationForm create={createAndSelect} />
+        <OrganizationForm create={createAndSelect} pending={pending} />
         <Button variant="link" className="mt-3" onClick={signOut}>
           Sign out
         </Button>
@@ -276,10 +371,11 @@ function AccountWorkspace({
           <p className="text-sm text-muted-foreground">
             You can switch between your organizations from the workspace menu.
           </p>
-          {creating ? (
+          {creating || pending ? (
             <OrganizationForm
               key={current.id}
               create={createAndSelect}
+              pending={pending}
               cancel={() => setCreating(false)}
             />
           ) : (
@@ -301,9 +397,11 @@ function AccountWorkspace({
 function OrganizationForm({
   create,
   cancel,
+  pending,
 }: {
   create: (name: string) => Promise<void>
   cancel?: () => void
+  pending?: CreateOrganizationIntent
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -336,8 +434,15 @@ function OrganizationForm({
           required
           maxLength={200}
           disabled={busy}
+          defaultValue={pending?.name}
+          readOnly={Boolean(pending)}
         />
       </div>
+      {pending && !busy && (
+        <p className="text-sm text-muted-foreground">
+          Retry this request to check whether the organization was created.
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -345,9 +450,13 @@ function OrganizationForm({
       )}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy}>
-          {busy ? 'Creating…' : 'Create organization'}
+          {busy
+            ? 'Creating…'
+            : pending
+              ? 'Retry creation'
+              : 'Create organization'}
         </Button>
-        {cancel && (
+        {cancel && !pending && (
           <Button
             variant="outline"
             type="button"

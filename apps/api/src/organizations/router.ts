@@ -2,7 +2,7 @@ import { Router, type Request, type RequestHandler } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import {
   createInvitationRequestSchema,
-  createOrganizationRequestSchema,
+  createOrganizationIntentSchema,
   invitationParamsSchema,
   membershipParamsSchema,
   organizationListResponseSchema,
@@ -134,13 +134,15 @@ export function createOrganizationRouter(
   router.post<Record<string, string>, unknown, unknown, unknown, AuthLocals>(
     '/',
     async (req, res) => {
-      const body = createOrganizationRequestSchema.safeParse(req.body)
+      const body = createOrganizationIntentSchema.safeParse(req.body)
       if (!body.success) throw new HttpError(400, 'Invalid organization input')
-      const organization = await organizations.create(
+      const { organization, created } = await organizations.create(
         res.locals.user.id,
         body.data,
       )
-      res.status(201).json(organizationResponseSchema.parse({ organization }))
+      res
+        .status(created ? 201 : 200)
+        .json(organizationResponseSchema.parse({ organization }))
     },
   )
   router.get<Record<string, string>, unknown, unknown, unknown, TenantLocals>(
