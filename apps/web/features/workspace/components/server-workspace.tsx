@@ -6,7 +6,12 @@ import {
   createOrganizationIntentSchema,
   type CreateOrganizationIntent,
 } from '@pactly/contracts'
-import { ApiError, createApiClient, errorMessage } from '@/lib/api-client'
+import {
+  ApiError,
+  createApiClient,
+  errorMessage,
+  isTerminalOrganizationCreationError,
+} from '@/lib/api-client'
 import { AccountSignIn } from '@/features/auth/components/account-sign-in'
 import { AuthCard } from '@/features/auth/components/auth-card'
 import {
@@ -313,16 +318,10 @@ function AccountWorkspace({
       )
       if (destination) router.push(destination)
     } catch (error) {
-      // A first 4xx response is definitive. After an uncertain failure, keep
-      // the intent even if this retry was rejected before reaching the write.
-      if (
-        !pending &&
-        error instanceof ApiError &&
-        error.status &&
-        error.status < 500
-      ) {
+      if (isTerminalOrganizationCreationError(error)) {
         sessionStorage.removeItem(intentKey)
         setPending(undefined)
+        setCreating(true)
       }
       throw error
     } finally {
