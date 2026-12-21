@@ -14,7 +14,7 @@ Pactly adapts the [bootcamp starter](https://github.com/chrisshaddad/bootcamp-st
 
 The API exposes `GET /health` for liveness and `GET /ready` for PostgreSQL and Redis connectivity. Unavailable dependencies return `503` from readiness. The readiness check does not verify migration state. The BullMQ ping worker and producer are restricted to local Redis. RustFS initialization and the smoke test are separate commands.
 
-The workspace layout restores the demo session and mounts the active screen. Feature views own their dialogs and local state. Contract library filters and comparison selection use URL parameters. Shared primitives and theme conventions are described in the [frontend guide](UI_COMPONENTS.md).
+The workspace layout chooses account mode by default. An explicit `?mode=demo` choice installs the browser-local provider for that tab. Account mode restores API identity and organizations before rendering the shared shell. Deferred workspace screens show availability messages. Feature views own their dialogs and local state. Shared primitives and theme conventions are described in the [frontend guide](UI_COMPONENTS.md).
 
 ## API sessions
 
@@ -24,7 +24,9 @@ Run `pnpm db:deploy` against the API's database before starting the API. Readine
 
 Access JWTs last up to five minutes and expire by the session deadline. PostgreSQL validates session state on every authenticated request. The session and refresh cookie expire seven days after login. Rotation keeps that original deadline. A replay revokes the session, including concurrent reuse or a retry after a lost refresh response. Retain consumed digests until session expiry so replay remains detectable. An API-only rollback leaves session rows in place. Unexpired sessions can resume when the auth-enabled API returns with the same database and signing key.
 
-Successful login revokes the previous session identified by the request cookies. The browser can still apply a late response that replaces or clears the new cookies. Before enabling browser auth, serialize login, refresh, and logout across tabs and recover from revocation by signing in again. Revocation applies to subsequent requests. A logout that encounters a database error must be retried while the session is still identifiable.
+The browser calls the Express origin configured by `NEXT_PUBLIC_API_URL` with credentials. Use the same hostname locally for both services, with `AUTH_WEB_ORIGIN` set to the exact web origin. Deploy to same-site HTTPS origins and preserve the public `/auth` path for the scoped refresh cookie. The browser never reads either credential cookie.
+
+Account mode uses Web Locks on the configured frontend origin to serialize login, refresh, and logout across tabs. A waiting tab checks `/auth/me` after taking the lock and refreshes only after a `401`. Shared local storage holds coordination state and random revisions, while credentials stay in HttpOnly cookies. An interrupted or uncertain refresh requires explicit sign-in. An uncertain logout hides the workspace and offers a deliberate retry. Account changes invalidate stale revisions before account writes and remount the shell. Organization changes reset the workspace content and keep focus in the switcher. Account mode requires a secure context or localhost and a browser with Web Locks and local storage enabled.
 
 Registration and sign-in use the same trimmed, lowercase email format. PostgreSQL requires canonical email storage and the existing unique index prevents duplicates. The migration locks writes to `users`, checks for collisions, and normalizes rows in one transaction. If it halts, review the affected accounts with their owners and resolve the conflicting addresses explicitly. Set `DATABASE_URL` in the command environment to the affected database, then run `pnpm --filter @pactly/database exec prisma migrate resolve --rolled-back 20261221090000_normalize_user_emails` from the repository root. With the same `DATABASE_URL`, run `pnpm db:deploy`. The migration preserves account IDs, memberships, and sessions.
 
@@ -91,7 +93,7 @@ PDF bytes live in origin-wide IndexedDB. Saves stage a key, store the PDF, then 
 
 ## Backend integration checklist
 
-- **Tenant authority.** Connect API sessions, organization access, and invitations to the frontend. Reuse current-membership checks for tenant routes and apply tenant predicates to each resource query.
+- **Tenant authority.** Connect member administration, invitations, and organization settings to the account workspace. Reuse current-membership checks for tenant routes and apply tenant predicates to each resource query.
 - **Contract and template records.** Persist metadata, document versions, status history, and deletion state in PostgreSQL. Use concurrency checks to reject stale writes. Decide retention and erasure rules, and define whether templates need versioning and approval.
 - **Object storage.** Resolve document IDs from authorized tenant metadata before reading or writing RustFS. The storage module builds `organizations/<organizationId>/<objectId>` keys. Credentials can span organizations, so callers must enforce tenant checks. Provision a private bucket and verify its access policy. Reconcile failed uploads and retire objects only after reference ownership is established.
 - **Storage capacity and isolation.** Move browser records and PDFs to PostgreSQL and RustFS. Define per-tenant limits and recovery for failed writes so large reference text or abandoned uploads cannot block unrelated work.
