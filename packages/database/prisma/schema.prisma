@@ -20,16 +20,17 @@ enum MembershipRole {
 }
 
 model User {
-  id              String       @id @default(uuid()) @db.Uuid
-  email           String       @unique @db.VarChar(320)
-  name            String       @db.VarChar(200)
-  passwordHash    String       @map("password_hash")
-  emailVerifiedAt DateTime?    @map("email_verified_at") @db.Timestamptz(6)
-  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
-  memberships     Membership[]
-  sessions        Session[]
-  invitationsSent Invitation[]
+  id                    String                 @id @default(uuid()) @db.Uuid
+  email                 String                 @unique @db.VarChar(320)
+  name                  String                 @db.VarChar(200)
+  passwordHash          String                 @map("password_hash")
+  emailVerifiedAt       DateTime?              @map("email_verified_at") @db.Timestamptz(6)
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  memberships           Membership[]
+  sessions              Session[]
+  invitationsSent       Invitation[]
+  organizationCreations OrganizationCreation[]
 
   @@map("users")
 }
@@ -69,16 +70,30 @@ model RefreshToken {
 }
 
 model Organization {
-  id          String       @id @default(uuid()) @db.Uuid
-  name        String       @db.VarChar(200)
+  id          String                @id @default(uuid()) @db.Uuid
+  name        String                @db.VarChar(200)
   description String?
-  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt   DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime?             @map("deleted_at") @db.Timestamptz(6)
   memberships Membership[]
   invitations Invitation[]
+  creation    OrganizationCreation?
 
   @@map("organizations")
+}
+
+model OrganizationCreation {
+  userId         String       @map("user_id") @db.Uuid
+  requestId      String       @map("request_id") @db.Uuid
+  organizationId String       @unique @map("organization_id") @db.Uuid
+  name           String       @db.VarChar(200)
+  description    String?
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@id([userId, requestId])
+  @@map("organization_creations")
 }
 
 model Invitation {
