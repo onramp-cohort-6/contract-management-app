@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { createSessionClient } from '../features/auth/session-client'
 import { ApiError, createApiClient } from '../lib/api-client'
@@ -13,24 +14,33 @@ const bob = {
   name: 'Bob',
   email: 'bob@example.test',
 }
+const initialRevision = randomUUID()
+const initialSessionId = randomUUID()
+const intent = { name: 'Example', requestId: randomUUID() }
 
 function fixture() {
-  let marker: string | null = 'initial-session'
+  let marker = JSON.stringify({
+    kind: 'active',
+    revision: initialRevision,
+    sessionId: initialSessionId,
+  })
   let tail = Promise.resolve()
-  let revision = 0
   let user = alice
+  let sessionId = initialSessionId
   let valid = false
   let refreshFails = false
   let refreshExpired = false
   let logoutFails = false
+  let loseLogin = false
   let refreshes = 0
   let writes = 0
+  const logoutRequests: string[] = []
 
   const api = createApiClient('http://localhost:4001', async (url, init) => {
     switch (new URL(String(url)).pathname) {
       case '/auth/me':
         return valid
-          ? Response.json({ user })
+          ? Response.json({ user, sessionId })
           : Response.json({ error: 'Expired session' }, { status: 401 })
       case '/auth/refresh':
         refreshes++
@@ -38,16 +48,30 @@ function fixture() {
         if (refreshExpired)
           return Response.json({ error: 'Expired session' }, { status: 401 })
         valid = true
-        return Response.json({ user })
+        return Response.json({ user, sessionId })
       case '/auth/login':
         assert.equal(init?.method, 'POST')
+        if (JSON.parse(String(init.body)).password === 'wrong')
+          return Response.json(
+            { error: 'Invalid email or password' },
+            { status: 401 },
+          )
         valid = true
         user = bob
-        return Response.json({ user })
-      case '/auth/logout':
+        sessionId = randomUUID()
+        return Response.json(loseLogin ? {} : { user, sessionId })
+      case '/auth/logout': {
+        const expected = JSON.parse(String(init?.body)).sessionId
+        logoutRequests.push(expected)
+        if (expected !== sessionId)
+          return Response.json(
+            { error: 'The browser session changed' },
+            { status: 409 },
+          )
         if (logoutFails) throw new Error('Response lost')
         valid = false
         return Response.json({ success: true })
+      }
       case '/organizations':
         if (init?.method === 'POST') {
           writes++
@@ -70,7 +94,7 @@ function fixture() {
     write: (value: string) => {
       marker = value
     },
-    revision: () => `revision-${++revision}`,
+    revision: randomUUID,
     lock<T>(run: () => Promise<T>) {
       const result = tail.then(run)
       tail = result.then(
@@ -92,6 +116,10 @@ function fixture() {
     failLogout: (enabled: boolean) => {
       logoutFails = enabled
     },
+    loseLoginResponse: () => {
+      loseLogin = true
+    },
+    logoutRequests,
     refreshes: () => refreshes,
     writes: () => writes,
     boundary,
@@ -112,18 +140,18 @@ test('waiting tabs recheck the access cookie and rotate only once', async () => 
   )
   assert.deepEqual(
     accounts.map((item) => item?.revision),
-    Array(3).fill('initial-session'),
+    Array(3).fill(initialRevision),
   )
 })
 
 test('an uncertain refresh blocks waiting tabs and reloads until explicit sign-in', async () => {
-  const { first, second, failRefresh, refreshes, boundary } = fixture()
+  const { first, second, failRefresh, refreshes } = fixture()
   failRefresh()
   assert.deepEqual(await Promise.all([first.restore(), second.restore()]), [
     null,
     null,
   ])
-  assert.equal(boundary.read(), 'reauthenticate')
+  assert.equal(first.state()?.kind, 'reauthenticate')
   assert.equal(await second.restore(), null)
   assert.equal(refreshes(), 1)
   await first.login({ email: bob.email, password: 'fixture password' })
@@ -132,21 +160,21 @@ test('an uncertain refresh blocks waiting tabs and reloads until explicit sign-i
 
 test('a crash during rotation needs explicit sign-in even when a cookie may have been set', async () => {
   const { first, second, refreshes, boundary } = fixture()
-  boundary.write('refreshing')
+  boundary.write(JSON.stringify({ kind: 'refresh' }))
   assert.equal(await first.restore(), null)
-  assert.equal(boundary.read(), 'reauthenticate')
+  assert.equal(first.state()?.kind, 'reauthenticate')
   assert.equal(await second.restore(), null)
   assert.equal(refreshes(), 0)
 })
 
 test('an expired session stops refresh attempts across tabs', async () => {
-  const { first, second, expireRefresh, refreshes, boundary } = fixture()
+  const { first, second, expireRefresh, refreshes } = fixture()
   expireRefresh()
   assert.deepEqual(await Promise.all([first.restore(), second.restore()]), [
     null,
     null,
   ])
-  assert.equal(boundary.read(), 'expired')
+  assert.equal(first.state()?.kind, 'expired')
   assert.equal(await second.restore(), null)
   assert.equal(refreshes(), 1)
 })
@@ -157,34 +185,89 @@ test('switching accounts invalidates stale organization writes and logout action
   assert(stale)
   await first.login({ email: bob.email, password: 'fixture password' })
   await assert.rejects(
-    second.createOrganization(stale, 'Old tab'),
+    second.createOrganization(stale, intent),
     /session changed/,
   )
-  await assert.rejects(second.logout(stale.revision), /session changed/)
+  await assert.rejects(second.logout(stale), /session changed/)
   const active = await second.restore()
   assert(active)
   assert.equal(active.user.id, bob.id)
   assert.equal(writes(), 0)
-  assert.equal(
-    (await second.createOrganization(active, 'Example')).role,
-    'owner',
-  )
-  await first.logout(active.revision)
+  assert.equal((await second.createOrganization(active, intent)).role, 'owner')
+  await first.logout(active)
   assert.equal(await second.restore(), null)
 })
 
-test('an uncertain logout hides the account until a deliberate retry', async () => {
-  const { first, second, failLogout, boundary, refreshes } = fixture()
+test('a pending logout survives reload, rejected login and interrupted login', async () => {
+  const { first, second, failLogout, boundary, refreshes, logoutRequests } =
+    fixture()
   const active = await first.restore()
   assert(active)
   failLogout(true)
-  await assert.rejects(first.logout(active.revision))
-  assert.equal(boundary.read(), 'logout-failed')
+  await assert.rejects(first.logout(active))
+  const pending = first.state()
+  assert.equal(pending?.kind, 'logout')
+  assert.equal(pending.operation.revision, active.revision)
+  assert.equal(pending.operation.sessionId, active.sessionId)
   assert.equal(await second.restore(), null)
+  await assert.rejects(
+    second.login({ email: bob.email, password: 'wrong' }),
+    /Invalid email or password/,
+  )
+  assert.deepEqual(second.state(), pending)
+  boundary.write(
+    JSON.stringify({ kind: 'login', pendingLogout: pending.operation }),
+  )
+  assert.equal(await second.restore(), null)
+  assert.deepEqual(second.state(), pending)
   assert.equal(refreshes(), 1)
   failLogout(false)
-  await first.logout('logout-failed')
-  assert.equal(boundary.read(), 'signed-out')
+  await second.retryLogout(pending.operation)
+  assert.deepEqual(logoutRequests, [active.sessionId, active.sessionId])
+  assert.equal(first.state()?.kind, 'signed-out')
+})
+
+test('a stale cross-tab retry cannot act on a newer pending logout', async () => {
+  const { first, second, failLogout, logoutRequests } = fixture()
+  const active = await first.restore()
+  assert(active)
+  failLogout(true)
+  await assert.rejects(first.logout(active))
+  const stale = first.state()
+  assert.equal(stale?.kind, 'logout')
+  await second.login({ email: bob.email, password: 'fixture password' })
+  const replacement = await second.restore()
+  assert(replacement)
+  assert.equal(replacement.user.id, bob.id)
+  await assert.rejects(second.logout(replacement))
+  const current = second.state()
+  assert.equal(current?.kind, 'logout')
+  assert.notEqual(current.operation.id, stale.operation.id)
+  await assert.rejects(first.retryLogout(stale.operation), /request changed/)
+  assert.deepEqual(logoutRequests, [active.sessionId, replacement.sessionId])
+  assert.deepEqual(second.state(), current)
+})
+
+test('an uncertain login retains the old operation but its retry cannot revoke replacement cookies', async () => {
+  const { first, second, failLogout, loseLoginResponse } = fixture()
+  const active = await first.restore()
+  assert(active)
+  failLogout(true)
+  await assert.rejects(first.logout(active))
+  const pending = first.state()
+  assert.equal(pending?.kind, 'logout')
+  loseLoginResponse()
+  await assert.rejects(
+    second.login({ email: bob.email, password: 'fixture password' }),
+    /unexpected response/,
+  )
+  assert.equal(await second.restore(), null)
+  assert.deepEqual(second.state(), pending)
+  await assert.rejects(
+    second.retryLogout(pending.operation),
+    /browser session changed/,
+  )
+  assert.deepEqual(first.state(), pending)
 })
 
 test('the API uses credentialed requests, adds CSRF to writes, and reports throttling', async () => {

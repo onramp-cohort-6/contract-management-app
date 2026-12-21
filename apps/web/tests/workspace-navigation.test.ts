@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AuthScreen } from '../features/auth/components/auth-screen'
+import { organizationCreationDestination } from '../features/workspace/components/server-workspace'
 import {
   findDemoMemberships,
   initialDemoSession,
@@ -65,5 +66,29 @@ test('demo membership lookup includes all matching organizations in updated data
   assert.deepEqual(
     findDemoMemberships(organizations, 'unknown@example.test'),
     [],
+  )
+})
+
+test('organization creation redirects only if the original route is still open', () => {
+  const original = 'http://localhost:4000/members'
+  assert.equal(
+    organizationCreationDestination(original, new URL(original)),
+    '/dashboard',
+  )
+  assert.equal(
+    organizationCreationDestination(original, new URL('/contracts', original)),
+    undefined,
+  )
+  assert.equal(
+    organizationCreationDestination(
+      original,
+      new URL('?tab=invited', original),
+    ),
+    undefined,
+  )
+  const dashboard = new URL('/dashboard', original)
+  assert.equal(
+    organizationCreationDestination(dashboard.href, dashboard),
+    undefined,
   )
 })
