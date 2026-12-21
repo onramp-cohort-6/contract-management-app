@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { createSessionClient } from '../features/auth/session-client'
+import {
+  AccountSessionChangedError,
+  createSessionClient,
+} from '../features/auth/session-client'
 import {
   ApiError,
   createApiClient,
@@ -120,6 +123,9 @@ function fixture() {
     expireRefresh: () => {
       refreshExpired = true
     },
+    expireAccess: () => {
+      valid = false
+    },
     failLogout: (enabled: boolean) => {
       logoutFails = enabled
     },
@@ -184,6 +190,28 @@ test('an expired session stops refresh attempts across tabs', async () => {
   assert.equal(first.state()?.kind, 'expired')
   assert.equal(await second.restore(), null)
   assert.equal(refreshes(), 1)
+})
+
+test('account operations distinguish session expiry from ordinary request errors', async () => {
+  const { first, expireAccess, expireRefresh } = fixture()
+  const account = await first.restore()
+  assert(account)
+  const ordinary = new ApiError('Save unavailable', 503)
+  await assert.rejects(
+    first.withAccount(account, async () => {
+      throw ordinary
+    }),
+    (error) => error === ordinary,
+  )
+  assert.equal(first.state()?.kind, 'active')
+  expireAccess()
+  expireRefresh()
+  await assert.rejects(
+    first.withAccount(account, async () => assert.fail('Unexpected write')),
+    AccountSessionChangedError,
+  )
+  assert.equal(first.state()?.kind, 'expired')
+  assert.equal(await first.restore(), null)
 })
 
 test('switching accounts invalidates stale organization writes and logout actions', async () => {

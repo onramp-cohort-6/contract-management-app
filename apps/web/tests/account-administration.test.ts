@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { createApiClient } from '../lib/api-client'
-import { recordedInvitation } from '../features/members/invitation-attempt'
+import { findMatchingInvitation } from '../features/members/invitation-attempt'
+import { organizationChanges } from '../features/settings/organization-draft'
 
 test('tenant operations use the scoped paths, shared validation and credentialed CSRF writes', async () => {
   const tenant = randomUUID()
@@ -69,16 +70,44 @@ test('invitation recovery distinguishes new records from prior history and other
     role: record.role,
     previousIds: [record.id],
   }
-  const other = { ...record, id: randomUUID() }
+  const other = { ...record, id: randomUUID(), invitedById: randomUUID() }
   assert.equal(
-    recordedInvitation(attempt, [
+    findMatchingInvitation(attempt, [
       record,
       { ...other, email: 'other@example.test' },
       { ...other, role: 'owner' },
     ]),
     undefined,
   )
-  assert.equal(recordedInvitation(attempt, [record, other]), other)
+  assert.equal(findMatchingInvitation(attempt, [record, other]), other)
+})
+
+test('settings patches preserve concurrent changes to untouched fields and allow clearing the description', async () => {
+  const id = randomUUID()
+  let saved = {
+    id,
+    name: 'Original',
+    description: 'Original description',
+    role: 'owner' as const,
+  }
+  const draft = { name: 'Renamed' }
+  const api = createApiClient(
+    'http://localhost:4001',
+    async (_url, request) => {
+      assert.deepEqual(JSON.parse(String(request?.body)), { name: 'Renamed' })
+      saved = { ...saved, name: 'Renamed' }
+      return Response.json({ organization: saved })
+    },
+  )
+  const changes = organizationChanges(saved, draft)
+  saved.description = 'Concurrent description'
+  assert.deepEqual(organizationChanges(saved, draft), changes)
+  const result = await api.updateOrganization(id, changes)
+  assert.equal(result.organization.description, 'Concurrent description')
+  assert.deepEqual(organizationChanges(saved, { description: '' }), {
+    description: '',
+  })
+  assert.deepEqual(organizationChanges(saved, { name: 'Renamed' }), {})
 })
 
 test('invitation redemption sends only proof and credentials appropriate to each flow', async () => {
