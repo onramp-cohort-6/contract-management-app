@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { createSessionClient } from '../features/auth/session-client'
-import { ApiError, createApiClient } from '../lib/api-client'
+import {
+  ApiError,
+  createApiClient,
+  isTerminalOrganizationCreationError,
+} from '../lib/api-client'
 
 const alice = {
   id: 'd41e1f07-c476-42f2-8e45-521e759d88b1',
@@ -65,7 +69,10 @@ function fixture() {
         logoutRequests.push(expected)
         if (expected !== sessionId)
           return Response.json(
-            { error: 'The browser session changed' },
+            {
+              error: 'The browser session changed',
+              code: 'logout_session_mismatch',
+            },
             { status: 409 },
           )
         if (logoutFails) throw new Error('Response lost')
@@ -267,9 +274,34 @@ test('an uncertain login retains the old operation but its retry cannot revoke r
     second.retryLogout(pending.operation),
     /browser session changed/,
   )
-  assert.deepEqual(first.state(), pending)
+  assert.equal(first.state()?.kind, 'reauthenticate')
+  assert.equal(await first.restore(), null)
+  assert.equal(first.state()?.kind, 'reauthenticate')
+  await assert.rejects(first.retryLogout(pending.operation), /request changed/)
 })
 
+test('only authoritative creation replay errors release the pending intent', async () => {
+  const responses = [
+    [404, 'organization_creation_unavailable', true],
+    [409, 'organization_creation_conflict', true],
+    [404, undefined, false],
+    [409, undefined, false],
+    [429, undefined, false],
+    [401, undefined, false],
+    [403, undefined, false],
+    [500, 'organization_creation_unavailable', false],
+    [201, undefined, false],
+  ] as const
+  for (const [status, code, terminal] of responses) {
+    const api = createApiClient('http://localhost:4001', async () =>
+      Response.json({ error: 'Request failed', code }, { status }),
+    )
+    await assert.rejects(api.createOrganization(intent), (error: unknown) => {
+      assert.equal(isTerminalOrganizationCreationError(error), terminal)
+      return true
+    })
+  }
+})
 test('the API uses credentialed requests, adds CSRF to writes, and reports throttling', async () => {
   const api = createApiClient('http://localhost:4001', async (url, request) => {
     assert.equal(url, 'http://localhost:4001/auth/register/request')
