@@ -7,9 +7,10 @@ import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Check, Building2, UserRound } from 'lucide-react'
 import type { Organization, Role } from '@/lib/demo-data'
+import { errorMessage } from '@/lib/api-client'
 
 export type SettingsTab = 'Organization' | 'Personal'
 
@@ -23,14 +24,19 @@ export function SettingsPage({
   onSaveOrganization,
   onSaveProfile,
 }: {
-  org: Organization
+  org: Pick<Organization, 'name' | 'description'> & {
+    members?: readonly unknown[]
+  }
   role: Role
   profileName: string
   profileEmail: string
   tab: SettingsTab
   onTabChange: (tab: SettingsTab) => void
-  onSaveOrganization: (name: string, description: string) => string | undefined
-  onSaveProfile: (name: string, email: string) => string | undefined
+  onSaveOrganization: (
+    name: string,
+    description: string,
+  ) => string | undefined | Promise<string | undefined>
+  onSaveProfile?: (name: string, email: string) => string | undefined
 }) {
   const [orgName, setOrgName] = useState(org.name)
   const [description, setDescription] = useState(org.description)
@@ -38,11 +44,13 @@ export function SettingsPage({
   const [email, setEmail] = useState(profileEmail)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const submitting = useRef(false)
   const organization = tab === 'Organization'
   const dirty = organization
     ? orgName !== org.name || description !== org.description
     : name !== profileName || email !== profileEmail
-  const editable = !organization || role === 'Owner'
+  const editable = organization ? role === 'Owner' : Boolean(onSaveProfile)
   const identity = organization ? org.name : profileName
   const initials = identity
     .split(' ')
@@ -86,7 +94,7 @@ export function SettingsPage({
       >
         <TabsList aria-label="Settings sections">
           {(['Organization', 'Personal'] as const).map((item) => (
-            <TabsTrigger key={item} value={item}>
+            <TabsTrigger key={item} value={item} disabled={busy}>
               {item}
             </TabsTrigger>
           ))}
@@ -121,12 +129,22 @@ export function SettingsPage({
               </span>
             </div>
             <form
-              onSubmit={(event) => {
+              onSubmit={async (event) => {
                 event.preventDefault()
-                if (!editable || !dirty) return
-                const issue = organization
-                  ? onSaveOrganization(orgName, description)
-                  : onSaveProfile(name, email)
+                if (!editable || !dirty || submitting.current) return
+                submitting.current = true
+                setBusy(true)
+                let issue
+                try {
+                  issue = await (organization
+                    ? onSaveOrganization(orgName, description)
+                    : onSaveProfile?.(name, email))
+                } catch (cause) {
+                  issue = errorMessage(cause)
+                } finally {
+                  submitting.current = false
+                  setBusy(false)
+                }
                 if (issue) {
                   setSaved(false)
                   setError(issue)
@@ -134,6 +152,7 @@ export function SettingsPage({
                 }
                 if (organization) {
                   setOrgName(orgName.trim())
+                  setDescription(description.trim())
                 } else {
                   setName(name.trim())
                   setEmail(email.trim().toLowerCase())
@@ -166,11 +185,13 @@ export function SettingsPage({
                     </span>
                     <div>
                       <strong>{identity}</strong>
-                      <span>
-                        {organization
-                          ? `${org.members.length} workspace members`
-                          : profileEmail}
-                      </span>
+                      {organization ? (
+                        org.members && (
+                          <span>{org.members.length} workspace members</span>
+                        )
+                      ) : (
+                        <span>{profileEmail}</span>
+                      )}
                     </div>
                   </div>
                   <div className={`${fieldClass}`}>
@@ -180,7 +201,8 @@ export function SettingsPage({
                     <Input
                       id={organization ? 'org-name' : 'profile-name'}
                       value={organization ? orgName : name}
-                      disabled={!editable}
+                      readOnly={!editable}
+                      disabled={busy}
                       required
                       onChange={(event) => {
                         setSaved(false)
@@ -201,7 +223,8 @@ export function SettingsPage({
                           id="org-desc"
                           rows={3}
                           value={description}
-                          disabled={!editable}
+                          readOnly={!editable}
+                          disabled={busy}
                           onChange={(event) => {
                             setDescription(event.target.value)
                             setSaved(false)
@@ -217,6 +240,8 @@ export function SettingsPage({
                           type="email"
                           value={email}
                           required
+                          readOnly={!editable}
+                          disabled={busy}
                           onChange={(event) => {
                             setEmail(event.target.value)
                             setSaved(false)
@@ -228,7 +253,9 @@ export function SettingsPage({
                   </div>
                   {!editable && (
                     <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-                      Only owners can edit organization settings.
+                      {organization
+                        ? 'Only owners can edit organization settings.'
+                        : 'Personal profile editing is unavailable in account mode.'}
                     </p>
                   )}
                   {error && (
@@ -258,7 +285,7 @@ export function SettingsPage({
                   variant="outline"
                   size="default"
                   onClick={reset}
-                  disabled={!dirty || !editable}
+                  disabled={!dirty || !editable || busy}
                 >
                   Discard changes
                 </Button>
@@ -268,11 +295,12 @@ export function SettingsPage({
                   type="submit"
                   disabled={
                     !editable ||
+                    busy ||
                     !dirty ||
                     !(organization ? orgName.trim() : name.trim())
                   }
                 >
-                  {'Save changes'}
+                  {busy ? 'Saving…' : 'Save changes'}
                 </Button>
               </div>
             </form>
