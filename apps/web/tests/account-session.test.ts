@@ -196,6 +196,14 @@ test('switching accounts invalidates stale organization writes and logout action
     /session changed/,
   )
   await assert.rejects(second.logout(stale), /session changed/)
+  let ran = false
+  await assert.rejects(
+    second.withAccount(stale, async () => {
+      ran = true
+    }),
+    /session changed/,
+  )
+  assert.equal(ran, false)
   const active = await second.restore()
   assert(active)
   assert.equal(active.user.id, bob.id)
