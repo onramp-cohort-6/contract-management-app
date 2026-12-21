@@ -31,22 +31,22 @@ pnpm dev
 
 `services:init` runs `setup:env` before starting Compose. The setup script creates the local environment files from the examples, generates unique RustFS credentials, and keeps existing files. In Windows PowerShell, use `pnpm.cmd` if the PowerShell execution policy blocks the pnpm shim.
 
-| Service       | Local address                                 |
-| ------------- | --------------------------------------------- |
-| Web prototype | http://localhost:4000                         |
-| Express API   | http://127.0.0.1:4001/health and /ready       |
-| PostgreSQL    | 127.0.0.1:15433                               |
-| Redis         | 127.0.0.1:6380                                |
-| Mailpit       | http://localhost:8025, SMTP on 127.0.0.1:1025 |
-| RustFS S3     | http://127.0.0.1:19000                        |
+| Service     | Local address                                 |
+| ----------- | --------------------------------------------- |
+| Web app     | http://localhost:4000                         |
+| Express API | http://localhost:4001/health and /ready       |
+| PostgreSQL  | 127.0.0.1:15433                               |
+| Redis       | 127.0.0.1:6380                                |
+| Mailpit     | http://localhost:8025, SMTP on 127.0.0.1:1025 |
+| RustFS S3   | http://127.0.0.1:19000                        |
 
 The API listens on loopback. `/health` reports process liveness and `/ready` checks PostgreSQL and Redis connectivity. Schema state is tracked separately by Prisma.
 
-API sign-in requires an existing database user with an Argon2id password hash. Prototype sample accounts exist only in the browser. See [API sessions](docs/ARCHITECTURE.md#api-sessions) for setup and integration tests.
+Open the web app and choose **Create an account**. Read the verification code in Mailpit, then enter it with your name, organization, and chosen password. Sign in after registration. If your setup predates the web environment file, run `pnpm setup:env` again. It creates the missing file and preserves existing configuration. See [API sessions](docs/ARCHITECTURE.md#api-sessions) for setup and integration tests.
 
 Run `pnpm db:deploy` when setting up a fresh Pactly database. Use `pnpm db:migrate --name <change>` only when developing a new schema change. Stop local services with `pnpm services:stop` to preserve their volumes.
 
-To run just the frontend after installing dependencies, run `pnpm dev:web` and open [localhost:4000](http://localhost:4000). The demo opens with the seeded Northstar owner. After signing out, use a current demo member's email and a sample password of at least six characters. The [product workflows](docs/PRODUCT_WORKFLOWS.md) list sample accounts and the main flows.
+For frontend-only work, run `pnpm dev:web` and open the [demo workspace](http://localhost:4000/dashboard?mode=demo). The demo opens with the seeded Northstar owner and runs without the API. After signing out, use a current demo member's email and a sample password of at least six characters. The [product workflows](docs/PRODUCT_WORKFLOWS.md) list sample accounts and the main flows.
 
 ### Environment files
 
@@ -54,6 +54,7 @@ To run just the frontend after installing dependencies, run `pnpm dev:web` and o
 | ------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `.env`                   | [root example](.env.example)                       | `RUSTFS_HOST_PORT`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` |
 | `apps/api/.env`          | [API example](apps/api/.env.example)               | `NODE_ENV`, `API_PORT`, `DATABASE_URL`, `REDIS_URL`, `AUTH_WEB_ORIGIN`, `AUTH_JWT_SECRET`               |
+| `apps/web/.env`          | [Web example](apps/web/.env.example)               | `NEXT_PUBLIC_API_URL`                                                                                   |
 | `packages/database/.env` | [database example](packages/database/.env.example) | `DATABASE_URL` for Prisma commands                                                                      |
 
 Keep local files and credentials out of Git. The PostgreSQL username and password in the examples are public development defaults for the loopback Compose service. For a PostgreSQL port conflict, keep the Compose host port and both `DATABASE_URL` settings aligned.

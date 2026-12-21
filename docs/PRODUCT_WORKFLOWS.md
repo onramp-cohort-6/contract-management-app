@@ -2,6 +2,12 @@
 
 Pactly organizes agreements, reference templates, and renewal deadlines. Use sample data in the browser-local demo.
 
+## Account workspace
+
+Register with your email address, confirm the code, and choose your password and first organization's name. Sign in to create more organizations or switch between organizations where you have an active membership. The workspace displays your current membership role from the API.
+
+Member administration, invitations, and organization settings are available through the API only. Contracts, documents, templates, and AI workflows are available in the demo.
+
 ## Demo workspace and roles
 
 The initial workspace is Northstar Studio, signed in as `sarah@northstar.com` (Owner). After signing out, sign in with a current member email and a sample password of at least six characters. Northstar also includes `daniel@northstar.com` (Editor) and `alex@northstar.com` (Viewer). Harbor & Co. starts with a separate owner account, `sarah@harbor.co`. The switcher lists workspaces where the signed-in email has a membership.
@@ -14,7 +20,7 @@ Any member can view their organization's member list. Owners can change roles, r
 
 Owners can also email seven-day invitations for Owner, Editor, or Viewer access. Existing users sign in with the matching verified email before accepting. New recipients choose their own password and join the inviting organization during registration. These workflows use the API and SMTP. The browser demo continues to simulate invitations.
 
-## Add and review a contract
+## Add and review a demo contract
 
 1. Choose an upload, pasted text, or manual entry. A PDF can be paired with pasted text. The sample agreement is available in the form.
 2. Review extracted suggestions and confirm the title, counterparty, dates, value, currency, and terms. Add tags or internal notes as needed.
