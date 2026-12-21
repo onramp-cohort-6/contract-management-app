@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { Eye, EyeOff } from 'lucide-react'
+import { PasswordInput } from './password-input'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -66,14 +66,29 @@ export function AccountSignIn({
               ? 'New recipients can create an account with an invitation code. If you already have an account, sign in first to accept it.'
               : 'Enter the code from your email and choose a password for your account.'
       }
+      footer={
+        <a
+          className="font-semibold text-primary underline-offset-4 hover:underline focus-visible:underline"
+          href="/dashboard?mode=demo"
+        >
+          Open demo workspace
+        </a>
+      }
     >
       {(notice || message) && (
-        <p role="status" className="mt-3 text-sm text-muted-foreground">
+        <p
+          role="status"
+          className="rounded-lg border border-border bg-muted/45 px-3 py-2.5 text-sm leading-relaxed text-muted-foreground"
+        >
           {message || notice}
         </p>
       )}
       {onRetryLogout && (
-        <Button className="mt-3" variant="outline" onClick={onRetryLogout}>
+        <Button
+          className="justify-self-start"
+          variant="outline"
+          onClick={onRetryLogout}
+        >
           Retry sign out
         </Button>
       )}
@@ -144,7 +159,7 @@ export function AccountSignIn({
           }
         }}
       >
-        <fieldset disabled={busy} className="min-w-0">
+        <fieldset disabled={busy} className="grid min-w-0 gap-4">
           {!choosingPassword ? (
             <div className={fieldClass}>
               <Label htmlFor="account-email">Email address</Label>
@@ -162,7 +177,7 @@ export function AccountSignIn({
           ) : (
             <>
               {stage === 'verify' && (
-                <p className="mt-4 text-xs break-all text-muted-foreground">
+                <p className="min-w-0 text-sm font-medium text-muted-foreground">
                   {email}
                 </p>
               )}
@@ -210,30 +225,20 @@ export function AccountSignIn({
           {stage !== 'request' && (
             <div className={fieldClass}>
               <Label htmlFor="account-password">Password</Label>
-              <div className="flex min-w-0 items-center gap-1">
-                <Input
-                  id="account-password"
-                  name="password"
-                  type={show ? 'text' : 'password'}
-                  autoComplete={
-                    stage === 'login' ? 'current-password' : 'new-password'
-                  }
-                  required
-                  value={password}
-                  minLength={choosingPassword ? 15 : undefined}
-                  maxLength={1024}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-lg"
-                  aria-label={show ? 'Hide password' : 'Show password'}
-                  onClick={() => setShow(!show)}
-                >
-                  {show ? <EyeOff size={16} /> : <Eye size={16} />}
-                </Button>
-              </div>
+              <PasswordInput
+                id="account-password"
+                name="password"
+                visible={show}
+                onToggle={() => setShow(!show)}
+                autoComplete={
+                  stage === 'login' ? 'current-password' : 'new-password'
+                }
+                required
+                value={password}
+                minLength={choosingPassword ? 15 : undefined}
+                maxLength={1024}
+                onChange={(event) => setPassword(event.target.value)}
+              />
               {choosingPassword && (
                 <p className="text-xs text-muted-foreground">
                   Use at least 15 characters.
@@ -257,7 +262,7 @@ export function AccountSignIn({
         {error && (
           <p
             role="alert"
-            className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-rose-700"
+            className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-sm leading-relaxed text-destructive"
           >
             {error}
           </p>
@@ -274,7 +279,7 @@ export function AccountSignIn({
                   : 'Create workspace'}
         </Button>
       </form>
-      <div className="mt-3 flex flex-wrap justify-center text-xs">
+      <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2.5">
         {stage === 'login' ? (
           <>
             <Button
@@ -317,12 +322,6 @@ export function AccountSignIn({
           </>
         )}
       </div>
-      <a
-        className="mt-3 block text-center text-xs font-medium text-primary underline"
-        href="/dashboard?mode=demo"
-      >
-        Open demo workspace
-      </a>
     </AuthCard>
   )
 }

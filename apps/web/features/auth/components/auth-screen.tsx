@@ -4,7 +4,7 @@ import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { useState } from 'react'
-import { Eye, EyeOff } from 'lucide-react'
+import { PasswordInput } from './password-input'
 import { AuthCard } from './auth-card'
 import { type Organization, today } from '@/lib/demo-data'
 import { PactlySelect } from '@/components/pactly-select'
@@ -42,6 +42,14 @@ export function AuthScreen({
   return (
     <AuthCard
       demo
+      footer={
+        <a
+          className="font-semibold text-primary underline-offset-4 hover:underline focus-visible:underline"
+          href="/dashboard?mode=account"
+        >
+          Use an account workspace
+        </a>
+      }
       title={
         mode === 'login'
           ? 'Welcome back'
@@ -92,7 +100,7 @@ export function AuthScreen({
             />
           </div>
           {chosen && (
-            <div className={`${calloutClass} mt-5`}>
+            <div className={calloutClass}>
               Invited to {chosen.organization.name} as {chosen.invitation.role}.{' '}
               {valid
                 ? 'Ready to accept.'
@@ -138,7 +146,7 @@ export function AuthScreen({
           >
             Create a new account
           </Button>
-          <div className="mt-4 text-center text-xs text-muted-foreground [&_.button]:inline">
+          <div className="flex flex-wrap items-center justify-center gap-2 text-sm text-muted-foreground">
             <Button
               type="button"
               variant="link"
@@ -193,6 +201,8 @@ export function AuthScreen({
             <Label htmlFor="email">Email address</Label>
             <Input
               id="email"
+              name="email"
+              autoComplete="username"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -202,29 +212,19 @@ export function AuthScreen({
           </div>
           <div className={`${fieldClass}`}>
             <Label htmlFor="password">Password</Label>
-            <div className="relative flex min-w-0 items-center gap-1">
-              <Input
-                id="password"
-                type={show ? 'text' : 'password'}
-                autoComplete={
-                  mode === 'login' ? 'current-password' : 'new-password'
-                }
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                placeholder="Enter your password"
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-lg"
-                className="icon-button inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-primary"
-                aria-label={show ? 'Hide password' : 'Show password'}
-                onClick={() => setShow(!show)}
-              >
-                {show ? <EyeOff size={16} /> : <Eye size={16} />}
-              </Button>
-            </div>
+            <PasswordInput
+              id="password"
+              name="password"
+              visible={show}
+              onToggle={() => setShow(!show)}
+              autoComplete={
+                mode === 'login' ? 'current-password' : 'new-password'
+              }
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              placeholder="Enter your password"
+            />
           </div>
           {mode === 'register' && (
             <>
@@ -232,6 +232,7 @@ export function AuthScreen({
                 <Label htmlFor="confirm">Confirm password</Label>
                 <Input
                   id="confirm"
+                  name="confirm"
                   type="password"
                   autoComplete="new-password"
                   value={confirm}
@@ -254,7 +255,7 @@ export function AuthScreen({
           {error && (
             <p
               role="alert"
-              className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-rose-700"
+              className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-sm leading-relaxed text-destructive"
             >
               {error}
             </p>
@@ -262,7 +263,7 @@ export function AuthScreen({
           <Button variant="default" size="default" type="submit">
             {mode === 'login' ? 'Sign in' : 'Create workspace'}
           </Button>
-          <div className="mt-4 text-center text-xs text-muted-foreground [&_.button]:inline">
+          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 text-sm text-muted-foreground">
             {mode === 'login' ? (
               <>
                 New to Pactly?{' '}
@@ -295,7 +296,7 @@ export function AuthScreen({
               </>
             )}
           </div>
-          <div className="mt-4 text-center text-xs text-muted-foreground [&_.button]:inline">
+          <div className="flex justify-center">
             <Button
               type="button"
               variant="link"
@@ -310,12 +311,6 @@ export function AuthScreen({
           </div>
         </form>
       )}
-      <a
-        className="mt-5 block text-center text-xs font-medium text-primary underline"
-        href="/dashboard?mode=account"
-      >
-        Use an account workspace
-      </a>
     </AuthCard>
   )
 }
