@@ -125,7 +125,17 @@ export function createSessionClient(api: Api, boundary: SessionBoundary) {
   }
 
   async function finishLogout(operation: LogoutOperation) {
-    await api.logout(operation.sessionId)
+    try {
+      await api.logout(operation.sessionId)
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        error.status === 409 &&
+        error.code === 'logout_session_mismatch'
+      )
+        save({ kind: 'reauthenticate' })
+      throw error
+    }
     save({ kind: 'signed-out' })
   }
 
