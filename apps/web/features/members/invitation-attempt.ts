@@ -7,7 +7,7 @@ export const invitationAttemptSchema = createInvitationRequestSchema.extend({
 })
 export type InvitationAttempt = z.infer<typeof invitationAttemptSchema>
 
-export function recordedInvitation(
+export function findMatchingInvitation(
   attempt: InvitationAttempt,
   invitations: OrganizationInvitation[],
 ) {
