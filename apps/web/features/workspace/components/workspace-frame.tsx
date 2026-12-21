@@ -19,6 +19,25 @@ const pages = {
 } as const
 export type WorkspacePage = (typeof pages)[keyof typeof pages]
 
+export function WorkspacePending() {
+  return (
+    <main className="mx-auto min-h-dvh max-w-[1560px] px-[clamp(18px,3vw,40px)] pt-8">
+      <LoadingLayout label="Restoring workspace">
+        <LoadingHeading />
+        <Skeleton className="h-48 w-full" />
+      </LoadingLayout>
+    </main>
+  )
+}
+
+export function workspacePage(pathname: string): WorkspacePage {
+  return (
+    Object.entries(pages).find(
+      ([segment]) => pathname.split('/')[1] === segment,
+    )?.[1] ?? 'Dashboard'
+  )
+}
+
 export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname()
   const { id } = useParams<{ id?: string }>()
@@ -32,24 +51,12 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     previewRole,
     setRolePreview,
   } = useWorkspace()
-  if (!ready) {
-    return (
-      <main className="mx-auto min-h-dvh max-w-[1560px] px-[clamp(18px,3vw,40px)] pt-8">
-        <LoadingLayout label="Restoring workspace">
-          <LoadingHeading />
-          <Skeleton className="h-48 w-full" />
-        </LoadingLayout>
-      </main>
-    )
-  }
+  if (!ready) return <WorkspacePending />
   if (!session.authenticated) return <WorkspaceSignIn />
 
   const { profileEmail, profileName, role, accessibleOrgIds, organizations } =
     session
-  const section =
-    Object.entries(pages).find(
-      ([segment]) => pathname.split('/')[1] === segment,
-    )?.[1] ?? 'Dashboard'
+  const section = workspacePage(pathname)
   const contract =
     section === 'Contracts' && id
       ? activeWorkspaceContract(session, id)
@@ -86,6 +93,10 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
           notify(`Role preview: ${next}`)
         }}
         notify={notify}
+        modeLink={{
+          href: '/dashboard?mode=account',
+          label: 'Use account workspace',
+        }}
       >
         {children}
       </WorkspaceShell>

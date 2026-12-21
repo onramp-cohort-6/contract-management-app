@@ -22,7 +22,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { PactlySelect } from '@/components/pactly-select'
-import type { Organization, Role } from '@/lib/demo-models'
+import type { Role } from '@/lib/demo-models'
 import type { WorkspacePage } from './workspace-frame'
 
 const navigation: {
@@ -39,6 +39,8 @@ const navigation: {
 const navItemClass =
   'flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-[13px] font-medium text-muted-foreground group-data-[collapsed=true]/sidebar:min-[821px]:justify-center group-data-[collapsed=true]/sidebar:min-[821px]:px-0'
 
+type WorkspaceLink = { id: string; name: string }
+
 export function WorkspaceShell({
   children,
   org,
@@ -54,21 +56,23 @@ export function WorkspaceShell({
   onProfileSettings,
   onRoleChange,
   notify,
+  modeLink,
 }: {
   children: ReactNode
-  org: Organization
-  workspaces: Organization[]
+  org: WorkspaceLink
+  workspaces: WorkspaceLink[]
   page: WorkspacePage
   contract?: { id: string; title: string }
   profileName: string
   profileEmail: string
   role: Role
-  roleOptions: Role[]
-  onSwitchOrganization: (organization: Organization) => void
+  roleOptions?: Role[]
+  onSwitchOrganization: (organization: WorkspaceLink) => void
   onSignOut: () => void
   onProfileSettings?: () => void
-  onRoleChange: (role: Role) => void
-  notify: (text: string) => void
+  onRoleChange?: (role: Role) => void
+  notify?: (text: string) => void
+  modeLink?: { href: string; label: string }
 }) {
   const [collapsed, setCollapsed] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -190,7 +194,7 @@ export function WorkspaceShell({
               )}
             >
               <strong>{org.name}</strong>
-              <span>Workspace</span>
+              <span>{roleOptions ? 'Demo workspace' : 'Workspace'}</span>
             </span>
             <ChevronDown
               className="group-data-[collapsed=true]/sidebar:min-[821px]:hidden"
@@ -323,20 +327,29 @@ export function WorkspaceShell({
                 'z-[45] rounded-xl border border-border bg-card p-1.5 shadow-xl motion-safe:animate-[menu-in_0.15s_ease-out] [&_.button]:w-full [&_.button]:justify-start [&_.button]:border-0 [&_.button]:text-left [&_.button]:whitespace-normal [&_.button]:shadow-none [&_.button]:[overflow-wrap:anywhere]',
               )}
             >
-              <Button
-                variant="outline"
-                size="sm"
-                type="button"
-                disabled={!onProfileSettings}
-                onClick={() => {
-                  setProfileMenu(false)
-                  if (mobileNavOpen) setMobileNavOpen(false)
-                  else profileToggleRef.current?.focus()
-                  onProfileSettings?.()
-                }}
-              >
-                Profile settings
-              </Button>{' '}
+              {onProfileSettings && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={() => {
+                    setProfileMenu(false)
+                    if (mobileNavOpen) setMobileNavOpen(false)
+                    else profileToggleRef.current?.focus()
+                    onProfileSettings?.()
+                  }}
+                >
+                  Profile settings
+                </Button>
+              )}
+              {modeLink && (
+                <a
+                  className="rounded-lg px-2 py-2 text-sm hover:bg-muted"
+                  href={modeLink.href}
+                >
+                  {modeLink.label}
+                </a>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -405,40 +418,53 @@ export function WorkspaceShell({
             )}
           </div>
           <div className="flex shrink-0 items-center gap-2 max-[520px]:[&>.icon-button]:hidden max-[520px]:[&>.avatar]:hidden">
-            <Label className="flex min-w-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground [&_[data-slot=select-trigger]]:min-w-0">
-              <span className="max-[520px]:hidden">Role preview</span>{' '}
-              <PactlySelect
-                aria-label="Prototype role switcher"
-                className="min-h-0! border-0! p-0! text-[11px]! text-[#59647a]! max-[520px]:text-xs!"
-                value={role}
-                items={roleOptions}
-                onValueChange={onRoleChange}
-              />
-            </Label>
-            <Button
-              variant="ghost"
-              size="icon-lg"
-              type="button"
-              className="icon-button inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-primary"
-              aria-label="Help"
-              onClick={() =>
-                notify(
-                  'Demo only: use sample documents. Records are stored in this browser session; AI and authentication are simulated.',
-                )
-              }
-            >
-              <HelpCircle size={17} />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-lg"
-              type="button"
-              className="icon-button inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-primary"
-              aria-label="Notifications"
-              onClick={() => notify('You’re all caught up.')}
-            >
-              <Bell size={17} />
-            </Button>
+            {roleOptions && onRoleChange ? (
+              <Label className="flex min-w-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground [&_[data-slot=select-trigger]]:min-w-0">
+                <span className="max-[520px]:hidden">Role preview</span>{' '}
+                <PactlySelect
+                  aria-label="Prototype role switcher"
+                  className="min-h-0! border-0! p-0! text-[11px]! text-[#59647a]! max-[520px]:text-xs!"
+                  value={role}
+                  items={roleOptions}
+                  onValueChange={onRoleChange}
+                />
+              </Label>
+            ) : (
+              <span
+                className="rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted-foreground"
+                aria-label="Workspace role"
+              >
+                {role}
+              </span>
+            )}
+            {notify && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon-lg"
+                  type="button"
+                  className="icon-button inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-primary"
+                  aria-label="Help"
+                  onClick={() =>
+                    notify(
+                      'Demo only: use sample documents. Records are stored in this browser session; AI and authentication are simulated.',
+                    )
+                  }
+                >
+                  <HelpCircle size={17} />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-lg"
+                  type="button"
+                  className="icon-button inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-primary"
+                  aria-label="Notifications"
+                  onClick={() => notify('You’re all caught up.')}
+                >
+                  <Bell size={17} />
+                </Button>
+              </>
+            )}
             <span className="avatar grid size-9 shrink-0 place-items-center rounded-full bg-[#e4e9f3] text-xs font-semibold text-[#465b81] size-[30px]">
               {profileName
                 .split(' ')
