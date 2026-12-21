@@ -22,7 +22,7 @@ import {
   isTerminalOrganizationCreationError,
 } from '@/lib/api-client'
 import { AccountSignIn } from '@/features/auth/components/account-sign-in'
-import { AccountInvitationAction } from '@/features/auth/components/account-invitation-action'
+import { AccountInvitationDialog } from '@/features/auth/components/account-invitation-dialog'
 import { AuthCard } from '@/features/auth/components/auth-card'
 import {
   createBrowserSessionClient,
@@ -35,11 +35,13 @@ import { AccountSettings } from '@/features/settings/components/account-settings
 import { SettingsSkeleton } from '@/features/settings/components/settings-skeleton'
 import { roleLabels } from '../account-roles'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { fieldClass } from '@/components/layout-classes'
+import { BookOpen, Building2, FileText, Mail } from 'lucide-react'
+import { Card } from '@/components/ui/card'
 import { WorkspacePending, workspacePage } from './workspace-frame'
 import { WorkspaceShell } from './workspace-shell'
+import { AccountDashboard } from './account-dashboard'
+import { OrganizationDialog } from './organization-dialog'
+import { WorkspaceEmptyState } from './workspace-empty-state'
 
 type Connection = {
   api: ReturnType<typeof createApiClient>
@@ -82,21 +84,26 @@ function WorkspaceError({
     <AuthCard
       title="Workspace unavailable"
       description="Pactly could not restore your account workspace."
+      footer={
+        <a
+          className="font-semibold text-primary underline-offset-4 hover:underline focus-visible:underline"
+          href="/dashboard?mode=demo"
+        >
+          Open demo workspace
+        </a>
+      }
     >
-      <p role="alert" className="mt-4 text-sm text-muted-foreground">
+      <p
+        role="alert"
+        className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-sm leading-relaxed text-destructive"
+      >
         {message}
       </p>
       {retry && (
-        <Button className="mt-4" onClick={retry}>
+        <Button size="lg" onClick={retry}>
           Retry
         </Button>
       )}
-      <a
-        className="mt-4 block text-sm text-primary underline"
-        href="/dashboard?mode=demo"
-      >
-        Open demo workspace
-      </a>
     </AuthCard>
   )
 }
@@ -301,10 +308,18 @@ function ConnectedWorkspace({ api, session }: Connection) {
 }
 
 const deferred = {
-  Contracts:
-    'Contract records will be available when server-backed contract management is connected.',
-  Templates:
-    'Templates and previews will be available when server-backed template management is connected.',
+  Contracts: {
+    title: 'Contract library is unavailable',
+    description:
+      'Contract records and documents are not connected to account workspaces yet.',
+    Icon: FileText,
+  },
+  Templates: {
+    title: 'Template library is unavailable',
+    description:
+      'Templates and document previews are not connected to account workspaces yet.',
+    Icon: BookOpen,
+  },
 }
 
 export function organizationCreationDestination(
@@ -339,7 +354,7 @@ function AccountWorkspace({
   const router = useRouter()
   const section = workspacePage(usePathname())
   const [selected, setSelected] = useState('')
-  const [creating, setCreating] = useState(false)
+  const [dialog, setDialog] = useState<'create' | 'accept' | null>(null)
   const [pending, setPending] = useState(() => {
     try {
       const stored = sessionStorage.getItem(intentKey)
@@ -383,25 +398,32 @@ function AccountWorkspace({
       ),
     [account, scope, session, reconcileSessionChange],
   )
+  const openCreate = () => setDialog('create')
+  const openAccept = () => setDialog('accept')
+  const closeDialog = () => setDialog(null)
+  const createLabel = pending
+    ? 'Resume organization creation'
+    : 'Create organization'
   const acceptAction = (
-    <AccountInvitationAction
-      email={account.user.email}
-      accept={async (token) => {
-        const version = selectionVersion.current
-        try {
-          const result = await request((api) => api.acceptInvitation({ token }))
-          await reconcile()
-          if (version === selectionVersion.current) {
-            setSelected(result.organizationId)
-            router.push('/dashboard')
-          }
-        } catch (cause) {
-          await reconcile()
-          throw cause
-        }
-      }}
-    />
+    <Button variant="outline" onClick={openAccept}>
+      <Mail size={16} aria-hidden="true" />
+      Accept invitation
+    </Button>
   )
+  const acceptInvitation = async (token: string) => {
+    const version = selectionVersion.current
+    try {
+      const result = await request((api) => api.acceptInvitation({ token }))
+      await reconcile()
+      if (version === selectionVersion.current) {
+        setSelected(result.organizationId)
+        router.push('/dashboard')
+      }
+    } catch (cause) {
+      await reconcile()
+      throw cause
+    }
+  }
   const createAndSelect = async (name: string) => {
     if (saving.current) return
     const startUrl = window.location.href
@@ -425,7 +447,7 @@ function AccountWorkspace({
       setPending(undefined)
       if (version !== selectionVersion.current) return
       setSelected(id)
-      setCreating(false)
+      closeDialog()
       const destination = organizationCreationDestination(
         startUrl,
         new URL(window.location.href),
@@ -435,178 +457,138 @@ function AccountWorkspace({
       if (isTerminalOrganizationCreationError(error)) {
         sessionStorage.removeItem(intentKey)
         setPending(undefined)
-        setCreating(true)
       }
       throw error
     } finally {
       saving.current = false
     }
   }
+  const workspaceDialog =
+    dialog === 'create' ? (
+      <OrganizationDialog
+        create={createAndSelect}
+        pending={pending}
+        onClose={closeDialog}
+      />
+    ) : dialog === 'accept' ? (
+      <AccountInvitationDialog
+        email={account.user.email}
+        accept={acceptInvitation}
+        onClose={closeDialog}
+      />
+    ) : null
 
   if (!current)
     return (
-      <AuthCard
-        title="Create an organization"
-        description="You don’t have access to an organization yet. Create one to start your workspace."
-      >
-        <OrganizationForm create={createAndSelect} pending={pending} />
-        <Button variant="link" className="mt-3" onClick={signOut}>
-          Sign out
-        </Button>
-        <div className="mt-3">{acceptAction}</div>
-      </AuthCard>
+      <>
+        <AuthCard
+          title="Create an organization"
+          description="Your account has no workspaces yet. Create an organization or join a team with an invitation."
+          footer={
+            <Button variant="link" onClick={signOut}>
+              Sign out
+            </Button>
+          }
+        >
+          <div className="grid gap-3">
+            <Button size="lg" onClick={openCreate}>
+              <Building2 size={17} aria-hidden="true" />
+              {createLabel}
+            </Button>
+            <Button size="lg" variant="outline" onClick={openAccept}>
+              <Mail size={17} aria-hidden="true" />
+              Accept invitation
+            </Button>
+          </div>
+        </AuthCard>
+        {workspaceDialog}
+      </>
     )
 
+  const deferredSection =
+    section === 'Contracts' || section === 'Templates'
+      ? deferred[section]
+      : null
   return (
-    <WorkspaceShell
-      page={section}
-      org={current}
-      workspaces={account.organizations}
-      profileName={account.user.name}
-      profileEmail={account.user.email}
-      role={roleLabels[current.role]}
-      onSwitchOrganization={({ id }) => {
-        selectionVersion.current++
-        if (id !== current.id) activeScope.current = null
-        setCreating(false)
-        setSelected(id)
-        router.push('/dashboard')
-      }}
-      onSignOut={signOut}
-      onProfileSettings={() => router.push('/settings?tab=personal')}
-      modeLink={{ href: '/dashboard?mode=demo', label: 'Open demo workspace' }}
-    >
-      {section === 'Dashboard' ? (
-        <section key={current.id} className="max-w-2xl space-y-4">
-          <h1>{current.name}</h1>
-          {current.description && (
-            <p className="text-sm text-muted-foreground">
-              {current.description}
-            </p>
-          )}
-          <p className="text-sm text-muted-foreground">
-            You can switch between your organizations from the workspace menu.
-          </p>
-          {acceptAction}
-          {creating || pending ? (
-            <OrganizationForm
-              key={current.id}
-              create={createAndSelect}
-              pending={pending}
-              cancel={() => setCreating(false)}
-            />
-          ) : (
-            <Button variant="outline" onClick={() => setCreating(true)}>
-              Create organization
-            </Button>
-          )}
-        </section>
-      ) : section === 'Members' ? (
-        <AccountMembers
-          key={current.id}
-          organizationId={current.id}
-          userId={account.user.id}
-          owner={current.role === 'owner'}
-          request={request}
-          reconcile={reconcile}
-          attemptKey={`pactly:invitation-attempt:${apiOrigin}:${account.user.id}:${current.id}`}
-          acceptAction={acceptAction}
-        />
-      ) : section === 'Settings' ? (
-        <Suspense fallback={<SettingsSkeleton />}>
-          <AccountSettings
-            onSaved={onOrganizationSaved}
-            key={current.id}
+    <>
+      <WorkspaceShell
+        page={section}
+        org={current}
+        workspaces={account.organizations}
+        profileName={account.user.name}
+        profileEmail={account.user.email}
+        role={roleLabels[current.role]}
+        onSwitchOrganization={({ id }) => {
+          selectionVersion.current++
+          if (id !== current.id) activeScope.current = null
+          closeDialog()
+          setSelected(id)
+          router.push('/dashboard')
+        }}
+        onSignOut={signOut}
+        onProfileSettings={() => router.push('/settings?tab=personal')}
+        createOrganization={{ label: createLabel, onSelect: openCreate }}
+        onAcceptInvitation={openAccept}
+        modeLink={{
+          href: '/dashboard?mode=demo',
+          label: 'Open demo workspace',
+        }}
+      >
+        {section === 'Dashboard' ? (
+          <AccountDashboard
             organization={current}
-            name={account.user.name}
-            email={account.user.email}
+            onCreate={openCreate}
+            createLabel={createLabel}
+            acceptAction={acceptAction}
+          />
+        ) : section === 'Members' ? (
+          <AccountMembers
+            key={current.id}
+            organizationId={current.id}
+            userId={account.user.id}
+            owner={current.role === 'owner'}
             request={request}
             reconcile={reconcile}
+            attemptKey={`pactly:invitation-attempt:${apiOrigin}:${account.user.id}:${current.id}`}
+            acceptAction={acceptAction}
           />
-        </Suspense>
-      ) : (
-        <section key={current.id} className="max-w-2xl space-y-2">
-          <h1>{section}</h1>
-          <p className="text-sm text-muted-foreground">{deferred[section]}</p>
-        </section>
-      )}
-    </WorkspaceShell>
-  )
-}
-
-function OrganizationForm({
-  create,
-  cancel,
-  pending,
-}: {
-  create: (name: string) => Promise<void>
-  cancel?: () => void
-  pending?: CreateOrganizationIntent
-}) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const submitting = useRef(false)
-  return (
-    <form
-      className="max-w-md space-y-3"
-      onSubmit={async (event) => {
-        event.preventDefault()
-        if (submitting.current) return
-        const name = String(new FormData(event.currentTarget).get('name') ?? '')
-        submitting.current = true
-        setBusy(true)
-        setError('')
-        try {
-          await create(name)
-        } catch (cause) {
-          setError(errorMessage(cause))
-        } finally {
-          submitting.current = false
-          setBusy(false)
-        }
-      }}
-    >
-      <div className={fieldClass}>
-        <Label htmlFor="new-organization">Organization name</Label>
-        <Input
-          name="name"
-          id="new-organization"
-          required
-          maxLength={200}
-          disabled={busy}
-          defaultValue={pending?.name}
-          readOnly={Boolean(pending)}
-        />
-      </div>
-      {pending && !busy && (
-        <p className="text-sm text-muted-foreground">
-          Retry this request to check whether the organization was created.
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={busy}>
-          {busy
-            ? 'Creating…'
-            : pending
-              ? 'Retry creation'
-              : 'Create organization'}
-        </Button>
-        {cancel && !pending && (
-          <Button
-            variant="outline"
-            type="button"
-            disabled={busy}
-            onClick={cancel}
-          >
-            Cancel
-          </Button>
+        ) : section === 'Settings' ? (
+          <Suspense fallback={<SettingsSkeleton />}>
+            <AccountSettings
+              onSaved={onOrganizationSaved}
+              key={current.id}
+              organization={current}
+              name={account.user.name}
+              email={account.user.email}
+              request={request}
+              reconcile={reconcile}
+            />
+          </Suspense>
+        ) : (
+          deferredSection && (
+            <section className="mx-auto w-full max-w-[1100px] space-y-5">
+              <h1>{section}</h1>
+              <Card>
+                <WorkspaceEmptyState
+                  icon={<deferredSection.Icon aria-hidden="true" />}
+                  title={deferredSection.title}
+                  description={deferredSection.description}
+                  action={
+                    <Button
+                      variant="outline"
+                      onClick={() => router.push('/dashboard')}
+                    >
+                      Back to dashboard
+                    </Button>
+                  }
+                  className="py-12"
+                />
+              </Card>
+            </section>
+          )
         )}
-      </div>
-    </form>
+      </WorkspaceShell>
+      {workspaceDialog}
+    </>
   )
 }

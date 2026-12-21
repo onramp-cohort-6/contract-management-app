@@ -3,9 +3,8 @@ import {
   invitationsTableClass,
   pageHeadingClass,
   tableWrapClass,
-  emptyClass,
 } from '@/components/layout-classes'
-import { Plus } from 'lucide-react'
+import { Mail, Plus, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -18,6 +17,8 @@ import type { ReactNode } from 'react'
 import type { Role } from '@/lib/demo-models'
 import { InvitationTable, type InvitationRow } from './invitation-table'
 import { MemberTable, type MemberRow } from './member-table'
+import { WorkspaceEmptyState } from '@/features/workspace/components/workspace-empty-state'
+import { Skeleton } from '@/components/ui/skeleton'
 
 export type MembersTab = 'Members' | 'Invitations'
 
@@ -36,6 +37,7 @@ export function MembersPanel({
   message,
   invitationError,
   inviteDisabled,
+  loadingInvitations,
   showInvitations = owner,
 }: {
   members: MemberRow[]
@@ -52,12 +54,15 @@ export function MembersPanel({
   message?: ReactNode
   invitationError?: boolean
   inviteDisabled?: boolean
+  loadingInvitations?: boolean
   showInvitations?: boolean
 }) {
   const active = showInvitations ? tab : 'Members'
   const membersSelected = active === 'Members'
+  const emptyInvitations =
+    !membersSelected && !invitationError && !invitations.length
   return (
-    <>
+    <section className="mx-auto w-full max-w-[1100px]">
       <div className={pageHeadingClass}>
         <div>
           <h1>Members</h1>
@@ -65,9 +70,9 @@ export function MembersPanel({
             Manage the people in your workspace.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex min-w-0 flex-wrap gap-2 max-[350px]:grid max-[350px]:w-full">
           {actions}
-          {owner && (
+          {owner && !emptyInvitations && (
             <Button
               onClick={onInvite}
               disabled={busy || invitationError || inviteDisabled}
@@ -88,12 +93,14 @@ export function MembersPanel({
         <TabsList aria-label="Member sections">
           <TabsTrigger value="Members">
             Members{' '}
-            <span className="ml-[5px] text-[#a5aebb]">{members.length}</span>
+            <span className="ml-1.5 text-muted-foreground tabular-nums">
+              {members.length}
+            </span>
           </TabsTrigger>
           {showInvitations && (
             <TabsTrigger value="Invitations">
               Invitations{' '}
-              <span className="ml-[5px] text-[#a5aebb]">
+              <span className="ml-1.5 text-muted-foreground tabular-nums">
                 {invitations.length}
               </span>
             </TabsTrigger>
@@ -116,7 +123,7 @@ export function MembersPanel({
             <div
               className={`${tableWrapClass} ${membersSelected ? membersTableClass : invitationsTableClass}`}
             >
-              {membersSelected ? (
+              {membersSelected && members.length > 0 && (
                 <MemberTable
                   members={members}
                   owner={owner}
@@ -124,29 +131,56 @@ export function MembersPanel({
                   onRemove={onRemove}
                   onRoleChange={onRoleChange}
                 />
-              ) : (
-                !invitationError && (
+              )}
+              {!membersSelected &&
+                !invitationError &&
+                invitations.length > 0 && (
                   <InvitationTable
                     invitations={invitations}
                     owner={owner}
                     busy={busy}
                     onRevoke={onRevoke}
                   />
-                )
-              )}
+                )}
               {membersSelected && !members.length && (
-                <div className={emptyClass}>No members to display.</div>
+                <WorkspaceEmptyState
+                  icon={<Users aria-hidden="true" />}
+                  title="No members to display"
+                  description="People with access to this workspace will appear here."
+                />
               )}
-              {!membersSelected && !invitationError && !invitations.length && (
-                <div className={emptyClass}>
-                  <strong>No invitations yet</strong>
-                  <p>Invite someone to collaborate in your workspace.</p>
+              {emptyInvitations && (
+                <WorkspaceEmptyState
+                  icon={<Mail aria-hidden="true" />}
+                  title="No invitations yet"
+                  description="Invitations you create and their status will appear here."
+                  action={
+                    owner && (
+                      <Button
+                        onClick={onInvite}
+                        disabled={busy || inviteDisabled}
+                      >
+                        <Plus size={16} aria-hidden="true" />
+                        Invite member
+                      </Button>
+                    )
+                  }
+                />
+              )}
+              {!membersSelected && loadingInvitations && (
+                <div
+                  className="space-y-3 p-5"
+                  role="status"
+                  aria-label="Loading invitations"
+                >
+                  <Skeleton className="h-10 w-full" />
+                  <Skeleton className="h-10 w-full" />
                 </div>
               )}
             </div>
           </Card>
         </TabsContent>
       </Tabs>
-    </>
+    </section>
   )
 }

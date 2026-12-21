@@ -30,10 +30,13 @@ export function InviteDialog({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const submitting = useRef(false)
+  const emailInput = useRef<HTMLInputElement>(null)
 
   return (
     <Modal
       title="Invite a member"
+      className="max-w-md"
+      initialFocus={emailInput}
       description="Invite a teammate to collaborate in your workspace."
       onClose={() => {
         if (!submitting.current) onClose()
@@ -55,11 +58,12 @@ export function InviteDialog({
         }}
       >
         <div className={`${modalBodyClass}`}>
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 [&>*]:min-w-0">
+          <div className="grid gap-4 [&>*]:min-w-0">
             <div className={`${fieldClass} col-span-full`}>
               <Label htmlFor="invite-email">Email address</Label>
               <Input
                 id="invite-email"
+                ref={emailInput}
                 type="email"
                 required
                 disabled={busy}
@@ -88,7 +92,10 @@ export function InviteDialog({
             </div>
           </div>
           {error && (
-            <p role="alert" className="mt-3 text-sm text-rose-700">
+            <p
+              role="alert"
+              className="mt-3 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-sm leading-relaxed text-destructive [overflow-wrap:anywhere]"
+            >
               {error}
             </p>
           )}
