@@ -1,6 +1,6 @@
 # Contracts CRUD: implementation plan
 
-Status: PR 1 is implemented and awaiting review, 24 December 2026.
+Status: PR 1 and PR 2 are implemented and awaiting review, 24 December 2026.
 
 ## Goal
 
@@ -95,21 +95,21 @@ Every write runs in one transaction:
 
 ### PR 2: API (`feat/contracts-api`)
 
-- [ ] Generalize `withOrganizationOwner` to accept allowed roles and a lock mode, keeping current callers unchanged
-- [ ] Create `apps/api/src/contracts/service.ts` with list, get, create, update, remove, and listTags
-- [ ] Put the tenant and `deletedAt: null` filter in one shared helper
-- [ ] Put the expiry rule in a pure function and unit test it
-- [ ] Create `apps/api/src/contracts/router.ts` and mount it from the organization router and `index.ts`
-- [ ] Add `apps/api/test/contracts.integration.ts`, which CI picks up automatically, covering:
-  - [ ] create, read, update, and delete
-  - [ ] a member of tenant A gets `404` for tenant B's contract on read, update, and delete
-  - [ ] tenant B's contracts and tags never appear in tenant A's lists
-  - [ ] every role against every route
-  - [ ] two edits with the same version: one succeeds, one gets `409`
-  - [ ] a role downgrade during a write
-  - [ ] history rows for create, status change, and automatic expiry
-  - [ ] filters, sorting, page limits, and searches containing `%` or `_`
-- [ ] Document the endpoints in `docs/ARCHITECTURE.md`
+- [x] Add `withOrganizationRole` with allowed roles and a lock mode. `withOrganizationOwner` wraps it, so current callers are unchanged
+- [x] Create `apps/api/src/contracts/service.ts` with list, get, create, update, remove, and listTags
+- [x] Put the tenant and `deletedAt: null` filter in one shared helper
+- [x] Put the expiry rule in a pure function and unit test it
+- [x] Create `apps/api/src/contracts/router.ts` and mount it from the organization router and `index.ts`
+- [x] Add `apps/api/test/contracts.integration.ts`, which CI picks up automatically, covering:
+  - [x] create, read, update, and delete
+  - [x] a member of tenant A gets `404` for tenant B's contract on read, update, and delete
+  - [x] tenant B's contracts and tags never appear in tenant A's lists
+  - [x] every role against every route
+  - [x] two edits with the same version: one succeeds, one gets `409`
+  - [x] a role downgrade during a write
+  - [x] history rows for create, status change, and automatic expiry
+  - [x] filters, sorting, page limits, and searches containing `%` or `_`
+- [x] Document the endpoints in `docs/ARCHITECTURE.md`
 
 ### PR 3: web (`feat/contracts-web`)
 
