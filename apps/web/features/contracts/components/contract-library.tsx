@@ -5,8 +5,13 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { ConfirmationDialog } from '@/components/confirmation-dialog'
 import { useWorkspace } from '@/features/workspace/workspace-provider'
 import type { Contract } from '@/lib/demo-models'
-import { readContractQuery, type ContractQuery } from '../contract-query'
-import { contractHref } from '../contract-routes'
+import { readContractQuery } from '../contract-query'
+import {
+  changeContractQuery,
+  clearedFilters,
+  contractHref,
+  currentContractQuery,
+} from '../contract-routes'
 import { useContractActions } from '../use-contract-actions'
 import { ContractForm } from './contract-form'
 import { ContractsPage } from './contracts-page'
@@ -23,25 +28,10 @@ export function ContractLibrary() {
     | null
   >(null)
 
-  function changeQuery(patch: Partial<ContractQuery>, replace = false) {
-    const current = readContractQuery(
-      new URLSearchParams(window.location.search),
-    )
-    const url = contractHref({
-      query: { ...current, ...patch, page: patch.page ?? 1 },
-    })
-    if (url === window.location.pathname + window.location.search) return
-    if (replace) window.history.replaceState(null, '', url)
-    else window.history.pushState(null, '', url)
-  }
-
   if (!ready) return <ContractLibrarySkeleton />
 
   function open(id: string) {
-    const current = readContractQuery(
-      new URLSearchParams(window.location.search),
-    )
-    router.push(contractHref({ id, query: current }))
+    router.push(contractHref({ id, query: currentContractQuery() }))
   }
 
   return (
@@ -49,10 +39,8 @@ export function ContractLibrary() {
       <ContractsPage
         contracts={organization.contracts}
         query={query}
-        onChange={changeQuery}
-        onClear={() =>
-          changeQuery({ status: 'All', search: '', tags: [], from: '', to: '' })
-        }
+        onChange={changeContractQuery}
+        onClear={() => changeContractQuery(clearedFilters)}
         onAdd={() => {
           if (canEdit) setDialog({ type: 'edit' })
         }}
