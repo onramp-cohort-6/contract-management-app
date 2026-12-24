@@ -9,6 +9,8 @@ import {
 } from './auth/registration-mail.js'
 import { createRegistrationService } from './auth/registration-service.js'
 import { createSessionService } from './auth/session-service.js'
+import { createContractRouter } from './contracts/router.js'
+import { createContractService } from './contracts/service.js'
 import { createOrganizationRouter } from './organizations/router.js'
 import { createInvitationService } from './organizations/invitation-service.js'
 import { createOrganizationService } from './organizations/service.js'
@@ -53,7 +55,12 @@ const app = createApp(
     }
   },
   createAuthRoutes(sessions, auth, registration, invitations),
-  createOrganizationRouter(organizations, sessions, invitations),
+  createOrganizationRouter(
+    organizations,
+    sessions,
+    invitations,
+    createContractRouter(organizations, createContractService(db)),
+  ),
 )
 const server = app.listen(env.API_PORT, '127.0.0.1')
 const shutdown = installShutdown(

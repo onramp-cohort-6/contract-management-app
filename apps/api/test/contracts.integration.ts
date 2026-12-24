@@ -1,0 +1,617 @@
+import assert from 'node:assert/strict'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { test } from 'node:test'
+import {
+  contractListResponseSchema,
+  contractResponseSchema,
+  tagListResponseSchema,
+  type MembershipRole,
+} from '@pactly/contracts'
+import { createDatabase, type Prisma } from '@pactly/database'
+import { createApp } from '../src/app.js'
+import { hashPassword } from '../src/auth/credentials.js'
+import { createRegistrationService } from '../src/auth/registration-service.js'
+import { accessCookie, createAuthRoutes } from '../src/auth/router.js'
+import { createSessionService } from '../src/auth/session-service.js'
+import { createContractRouter } from '../src/contracts/router.js'
+import { createContractService } from '../src/contracts/service.js'
+import { createOrganizationRouter } from '../src/organizations/router.js'
+import { createOrganizationService } from '../src/organizations/service.js'
+import { waitForBlockedTransaction } from './lock-wait.js'
+
+const url = process.env.TEST_DATABASE_URL
+assert(
+  url,
+  'Set TEST_DATABASE_URL to a disposable, migrated PostgreSQL database',
+)
+const origin = 'https://app.example.com'
+
+test('contracts with PostgreSQL', async (t) => {
+  const db = createDatabase(url)
+  const prefix = `contracts-${randomUUID()}`
+  const organizationIds: string[] = []
+  const sessions = createSessionService(db, randomBytes(32))
+  const organizations = createOrganizationService(db)
+  const auth = createAuthRoutes(
+    sessions,
+    { origin, secure: true },
+    createRegistrationService(db, async () => {}),
+  )
+  // A server per subtest keeps each one within the shared request limit.
+  async function startServer() {
+    const server = createApp(
+      async () => true,
+      auth,
+      createOrganizationRouter(
+        organizations,
+        sessions,
+        undefined,
+        createContractRouter(organizations, createContractService(db)),
+      ),
+    ).listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const address = server.address()
+    assert(address && typeof address !== 'string')
+    base = `http://127.0.0.1:${address.port}`
+    return async () => {
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  }
+  let base = ''
+  let stopServer: () => Promise<void> = async () => {}
+  t.beforeEach(async () => {
+    await stopServer()
+    stopServer = await startServer()
+  })
+  t.after(async () => {
+    await stopServer()
+    try {
+      const where = { tenantId: { in: organizationIds } }
+      await db.$transaction([
+        db.contractStatusHistory.deleteMany({ where }),
+        db.contractTag.deleteMany({ where }),
+        db.tag.deleteMany({ where }),
+        db.contract.deleteMany({ where }),
+        db.membership.deleteMany({ where }),
+        db.organization.deleteMany({ where: { id: { in: organizationIds } } }),
+        db.user.deleteMany({ where: { email: { startsWith: prefix } } }),
+      ])
+    } finally {
+      await db.$disconnect()
+    }
+  })
+
+  const password = 'contracts integration password'
+  const passwordHash = await hashPassword(password)
+  async function user(name: string) {
+    const email = `${prefix}-${name}@example.com`
+    const account = await db.user.create({
+      data: { email, name, passwordHash },
+    })
+    const session = await sessions.login(email, password, undefined, undefined)
+    assert(session)
+    return { id: account.id, cookie: `${accessCookie}=${session.accessToken}` }
+  }
+  const [owner, editor, viewer, outsider] = await Promise.all(
+    ['owner', 'editor', 'viewer', 'outsider'].map(user),
+  )
+
+  async function createOrganization(
+    name: string,
+    members: Record<string, MembershipRole>,
+  ) {
+    const { id } = await db.organization.create({
+      data: {
+        name: `${prefix}-${name}`,
+        memberships: {
+          create: Object.entries(members).map(([userId, role]) => ({
+            userId,
+            role,
+          })),
+        },
+      },
+    })
+    organizationIds.push(id)
+    return id
+  }
+  const workspace = (name: string) =>
+    createOrganization(name, {
+      [owner.id]: 'owner',
+      [editor.id]: 'editor',
+      [viewer.id]: 'viewer',
+    })
+
+  type Actor = { cookie: string } | null
+  function request(
+    tenantId: string,
+    path: string,
+    actor: Actor,
+    method = 'GET',
+    body?: object,
+    csrf = true,
+  ) {
+    return fetch(`${base}/organizations/${tenantId}${path}`, {
+      method,
+      headers: {
+        Origin: origin,
+        ...(actor && { Cookie: actor.cookie }),
+        ...(csrf && { 'X-Pactly-CSRF': '1' }),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    })
+  }
+  async function status(...args: Parameters<typeof request>) {
+    const response = await request(...args)
+    await response.arrayBuffer()
+    return response.status
+  }
+  async function contractFrom(response: Response, expected: number) {
+    const body: unknown = await response.json()
+    assert.equal(response.status, expected, JSON.stringify(body))
+    const { contract } = contractResponseSchema.parse(body)
+    // The response holds nothing beyond the shared schema.
+    assert.deepEqual(body, { contract })
+    return contract
+  }
+  const minimal = { title: 'Agreement', counterparty: 'Acme' }
+  async function create(tenantId: string, body: object = {}, actor = owner) {
+    return contractFrom(
+      await request(tenantId, '/contracts', actor, 'POST', {
+        ...minimal,
+        ...body,
+      }),
+      201,
+    )
+  }
+  async function update(tenantId: string, id: string, body: object) {
+    return contractFrom(
+      await request(tenantId, `/contracts/${id}`, owner, 'PATCH', body),
+      200,
+    )
+  }
+  async function list(tenantId: string, query = '', actor = owner) {
+    const response = await request(tenantId, `/contracts${query}`, actor)
+    const body: unknown = await response.json()
+    assert.equal(response.status, 200, JSON.stringify(body))
+    const parsed = contractListResponseSchema.parse(body)
+    assert.deepEqual(body, parsed)
+    return parsed
+  }
+  const titles = async (...args: Parameters<typeof list>) =>
+    (await list(...args)).contracts.map(({ title }) => title)
+  async function tagNames(tenantId: string, actor = owner) {
+    const response = await request(tenantId, '/tags', actor)
+    assert.equal(response.status, 200)
+    return tagListResponseSchema.parse(await response.json()).tags
+  }
+
+  await t.test(
+    'a contract can be created, read, edited and deleted',
+    async () => {
+      const org = await workspace('crud')
+      const created = await create(
+        org,
+        {
+          title: '  Master services  ',
+          effectiveDate: '2027-01-01',
+          expiryDate: '2099-12-31',
+          value: '123456789012345.6789',
+          currency: 'USD',
+          paymentTerms: 'Net 30',
+          notes: 'First line\nSecond line',
+          tags: ['Services', 'services', 'Legal'],
+        },
+        editor,
+      )
+      assert.equal(created.title, 'Master services')
+      assert.equal(created.status, 'draft')
+      assert.equal(created.effectiveDate, '2027-01-01')
+      assert.equal(created.expiryDate, '2099-12-31')
+      assert.equal(created.value, '123456789012345.6789')
+      assert.equal(created.notes, 'First line\nSecond line')
+      assert.equal(created.renewalTerms, null)
+      assert.equal(created.version, 1)
+      assert.deepEqual(new Set(created.tags), new Set(['Services', 'Legal']))
+
+      const path = `/contracts/${created.id}`
+      assert.deepEqual(
+        await contractFrom(await request(org, path, viewer), 200),
+        created,
+      )
+
+      const edited = await update(org, created.id, {
+        version: 1,
+        counterparty: 'Globex',
+        notes: null,
+        value: null,
+        tags: ['legal', 'Renewal'],
+      })
+      assert.equal(edited.version, 2)
+      assert.equal(edited.counterparty, 'Globex')
+      assert.equal(edited.title, 'Master services')
+      assert.equal(edited.paymentTerms, 'Net 30')
+      assert.equal(edited.effectiveDate, '2027-01-01')
+      assert.equal(edited.notes, null)
+      assert.equal(edited.value, null)
+      assert.deepEqual(new Set(edited.tags), new Set(['Legal', 'Renewal']))
+      assert.ok(edited.updatedAt > created.updatedAt)
+      assert.equal(edited.createdAt, created.createdAt)
+      const retagged = await update(org, created.id, { version: 2, tags: [] })
+      assert.deepEqual(retagged.tags, [])
+      assert.deepEqual(await tagNames(org), [])
+
+      assert.equal(await status(org, path, owner, 'DELETE'), 204)
+      assert.equal(await status(org, path, owner), 404)
+      assert.equal(
+        await status(org, path, owner, 'PATCH', { version: 4, title: 'Back' }),
+        404,
+      )
+      assert.equal(await status(org, path, owner, 'DELETE'), 404)
+      assert.equal((await list(org)).total, 0)
+      // Deletion is soft, so the record and its history remain.
+      const kept = await db.contract.findUniqueOrThrow({
+        where: { id: created.id },
+        include: { statusHistory: true },
+      })
+      assert.ok(kept.deletedAt)
+      assert.equal(kept.statusHistory.length, 1)
+    },
+  )
+
+  await t.test(
+    'invalid input is rejected before anything is saved',
+    async () => {
+      const org = await workspace('validation')
+      const { id } = await create(org, {
+        effectiveDate: '2027-01-01',
+        value: '10',
+        currency: 'USD',
+      })
+      const path = `/contracts/${id}`
+      for (const body of [
+        { title: 'Missing counterparty' },
+        { ...minimal, title: ' ' },
+        { ...minimal, tenantId: randomUUID() },
+        { ...minimal, value: '10' },
+        { ...minimal, title: 'NUL\u0000' },
+        { ...minimal, effectiveDate: '2027-02-01', expiryDate: '2027-01-01' },
+      ])
+        assert.equal(await status(org, '/contracts', owner, 'POST', body), 400)
+      for (const body of [
+        { title: 'No version' },
+        { version: 1 },
+        // Each of these is only invalid against the stored contract.
+        { version: 1, expiryDate: '2026-12-31' },
+        { version: 1, currency: null },
+      ])
+        assert.equal(await status(org, path, owner, 'PATCH', body), 400)
+      assert.equal(await status(org, '/contracts/not-a-uuid', owner), 400)
+      assert.equal(await status(org, `/contracts/${randomUUID()}`, owner), 404)
+      assert.equal(
+        await status(org, '/contracts', owner, 'POST', minimal, false),
+        403,
+      )
+      const { contracts, total } = await list(org)
+      assert.equal(total, 1)
+      assert.equal(contracts[0].version, 1)
+    },
+  )
+
+  await t.test('every role is checked on every route', async () => {
+    const org = await workspace('roles')
+    const { id } = await create(org)
+    const missing = `/contracts/${randomUUID()}`
+    const cases: [string, string, object | undefined, number[]][] = [
+      // Expected status for owner, editor, viewer, outsider and signed out.
+      ['GET', '/contracts', undefined, [200, 200, 200, 404, 401]],
+      ['GET', `/contracts/${id}`, undefined, [200, 200, 200, 404, 401]],
+      ['GET', '/tags', undefined, [200, 200, 200, 404, 401]],
+      ['POST', '/contracts', minimal, [201, 201, 403, 404, 401]],
+      // A missing contract shows who passes the role check without a change.
+      [
+        'PATCH',
+        missing,
+        { version: 1, title: 'New' },
+        [404, 404, 403, 404, 401],
+      ],
+      ['DELETE', missing, undefined, [404, 403, 403, 404, 401]],
+    ]
+    for (const [method, path, body, expected] of cases) {
+      const actual = []
+      for (const actor of [owner, editor, viewer, outsider, null])
+        actual.push(await status(org, path, actor, method, body))
+      assert.deepEqual(actual, expected, `${method} ${path}`)
+    }
+    const path = `/contracts/${id}`
+    const change = { version: 1, title: 'New' }
+    assert.equal(await status(org, path, viewer, 'PATCH', change), 403)
+    assert.equal(await status(org, path, editor, 'DELETE'), 403)
+    assert.equal(await status(org, path, editor, 'PATCH', change), 200)
+  })
+
+  await t.test(
+    'tenants cannot reach each other’s contracts or tags',
+    async () => {
+      const first = await createOrganization('tenant-a', {
+        [owner.id]: 'owner',
+      })
+      // This owner belongs to both tenants, so only the route decides the scope.
+      const second = await createOrganization('tenant-b', {
+        [outsider.id]: 'owner',
+        [owner.id]: 'owner',
+      })
+      const own = await create(first, {
+        title: 'Own',
+        tags: ['Shared', 'Mine'],
+      })
+      const foreign = await create(
+        second,
+        { title: 'Foreign', tags: ['shared', 'Secret'] },
+        outsider,
+      )
+      const path = `/contracts/${foreign.id}`
+      const change = { version: 1, title: 'Taken' }
+      for (const [method, body] of [
+        ['GET', undefined],
+        ['PATCH', change],
+        ['DELETE', undefined],
+      ] as const) {
+        // Through the caller's own tenant, and as a non-member of the other.
+        assert.equal(await status(first, path, owner, method, body), 404)
+        assert.equal(
+          await status(first, `/contracts/${own.id}`, outsider, method, body),
+          404,
+        )
+      }
+      assert.deepEqual(await titles(first), ['Own'])
+      assert.deepEqual(await titles(first, '?search=Foreign'), [])
+      assert.deepEqual(await titles(first, '?tag=Secret'), [])
+      assert.deepEqual(await titles(first, '?tag=shared'), ['Own'])
+      assert.deepEqual(await titles(second, '?tag=shared'), ['Foreign'])
+      assert.deepEqual(await tagNames(first), ['Mine', 'Shared'])
+      assert.deepEqual(await tagNames(second), ['Secret', 'shared'])
+      assert.deepEqual(
+        await contractFrom(await request(second, path, outsider), 200),
+        foreign,
+      )
+
+      await db.organization.update({
+        where: { id: second },
+        data: { deletedAt: new Date() },
+      })
+      assert.equal(await status(second, path, outsider), 404)
+      assert.equal(await status(second, '/contracts', outsider), 404)
+      assert.equal(
+        await status(second, '/contracts', outsider, 'POST', minimal),
+        404,
+      )
+    },
+  )
+
+  await t.test(
+    'only one of two edits to the same version is saved',
+    async () => {
+      const org = await workspace('versions')
+      const { id } = await create(org)
+      const responses = await Promise.all(
+        [owner, editor].map((actor, index) =>
+          request(org, `/contracts/${id}`, actor, 'PATCH', {
+            version: 1,
+            title: `Edit ${index}`,
+            tags: [`Tag ${index}`],
+          }),
+        ),
+      )
+      const winner = responses.findIndex((response) => response.status === 200)
+      const saved = await contractFrom(responses[winner], 200)
+      const loser = responses[1 - winner]
+      assert.equal(loser.status, 409)
+      assert.deepEqual(await loser.json(), {
+        error: 'This contract was changed by someone else',
+        code: 'contract_version_conflict',
+      })
+      assert.equal(saved.version, 2)
+      assert.equal(saved.title, `Edit ${winner}`)
+      assert.deepEqual(saved.tags, [`Tag ${winner}`])
+      assert.deepEqual(
+        await contractFrom(await request(org, `/contracts/${id}`, owner), 200),
+        saved,
+      )
+    },
+  )
+
+  await t.test('concurrent contracts share new tags', async () => {
+    const org = await workspace('shared-tags')
+    const names = ['Alpha', 'Beta', 'Gamma', 'Delta']
+    const created = await Promise.all(
+      Array.from({ length: 8 }, (_, index) =>
+        create(org, {
+          tags: index % 2 ? names : names.map((n) => n.toUpperCase()).reverse(),
+        }),
+      ),
+    )
+    for (const { tags } of created) assert.equal(tags.length, names.length)
+    assert.equal(await db.tag.count({ where: { tenantId: org } }), names.length)
+  })
+
+  // Runs the change in a transaction that stays open until the request waits on it.
+  async function whileBlocked(
+    change: (tx: Prisma.TransactionClient) => Promise<unknown>,
+    send: () => Promise<Response>,
+  ) {
+    let pending: Promise<Response> | undefined
+    await db.$transaction(async (tx) => {
+      const [{ pid }] = await tx.$queryRaw<
+        { pid: number }[]
+      >`SELECT pg_backend_pid() AS pid`
+      await change(tx)
+      pending = send()
+      await waitForBlockedTransaction(db, pid)
+    })
+    assert(pending)
+    return pending
+  }
+
+  await t.test('a role lost during a write stops that write', async () => {
+    const org = await workspace('downgrade')
+    const { id } = await create(org)
+    const downgrade = (userId: string, role: MembershipRole) =>
+      async function change(tx: Prisma.TransactionClient) {
+        await tx.$queryRaw`SELECT id FROM organizations WHERE id = ${org}::uuid FOR UPDATE`
+        await tx.membership.update({
+          where: { tenantId_userId: { tenantId: org, userId } },
+          data: { role },
+        })
+      }
+    const path = `/contracts/${id}`
+    const edit = await whileBlocked(downgrade(editor.id, 'viewer'), () =>
+      request(org, path, editor, 'PATCH', { version: 1, title: 'Too late' }),
+    )
+    assert.equal(edit.status, 403)
+    const removal = await whileBlocked(downgrade(owner.id, 'editor'), () =>
+      request(org, path, owner, 'DELETE'),
+    )
+    assert.equal(removal.status, 403)
+    const { contracts } = await list(org)
+    assert.equal(contracts[0].title, 'Agreement')
+    assert.equal(contracts[0].version, 1)
+  })
+
+  await t.test(
+    'an edit waiting on a deletion finds nothing to change',
+    async () => {
+      const org = await workspace('delete-race')
+      const { id } = await create(org)
+      const edit = await whileBlocked(
+        (tx) =>
+          tx.contract.update({
+            where: { id },
+            data: { deletedAt: new Date() },
+          }),
+        () =>
+          request(org, `/contracts/${id}`, owner, 'PATCH', {
+            version: 1,
+            title: 'Too late',
+          }),
+      )
+      assert.equal(edit.status, 404)
+    },
+  )
+
+  await t.test('status changes are recorded with who made them', async () => {
+    const org = await workspace('history')
+    const changes = (contract: Awaited<ReturnType<typeof create>>) =>
+      contract.history.map(({ previousStatus, newStatus, changedBy }) => [
+        previousStatus,
+        newStatus,
+        changedBy?.id ?? null,
+      ])
+    const created = await create(org, {}, editor)
+    assert.deepEqual(changes(created), [[null, 'draft', editor.id]])
+
+    const active = await update(org, created.id, {
+      version: 1,
+      status: 'active',
+    })
+    const renamed = await update(org, created.id, {
+      version: 2,
+      title: 'Renamed',
+      status: 'active',
+    })
+    assert.deepEqual(changes(renamed), changes(active))
+    assert.equal(active.history[1].changedBy?.name, 'owner')
+
+    // Saving a past expiry date without a status still expires the contract.
+    const expired = await update(org, created.id, {
+      version: 3,
+      expiryDate: '2020-01-01',
+    })
+    assert.equal(expired.status, 'expired')
+    const reactivated = await update(org, created.id, {
+      version: 4,
+      status: 'active',
+    })
+    assert.equal(reactivated.status, 'expired')
+    assert.deepEqual(changes(reactivated), [
+      [null, 'draft', editor.id],
+      ['draft', 'active', owner.id],
+      ['active', 'expired', null],
+    ])
+
+    const pastDue = await create(org, {
+      status: 'active',
+      expiryDate: '2020-01-01',
+    })
+    assert.equal(pastDue.status, 'expired')
+    assert.deepEqual(changes(pastDue), [[null, 'expired', null]])
+  })
+
+  await t.test('lists can be filtered, sorted and paged', async () => {
+    const org = await workspace('queries')
+    for (const body of [
+      { title: 'Bravo 100% cover', expiryDate: '2098-01-31', tags: ['Legal'] },
+      { title: 'alpha_one', counterparty: 'Initech', status: 'active' },
+      { title: 'Delta \\ path', expiryDate: '2097-06-30', tags: ['HR'] },
+      {
+        title: 'Charlie 1000',
+        counterparty: 'initech Ltd',
+        status: 'active',
+        expiryDate: '2099-12-31',
+        tags: ['Legal', 'HR'],
+      },
+    ])
+      await create(org, body)
+    const [alpha, bravo, charlie, delta] = [
+      'alpha_one',
+      'Bravo 100% cover',
+      'Charlie 1000',
+      'Delta \\ path',
+    ]
+    const expectations: [string, string[]][] = [
+      ['', [charlie, delta, alpha, bravo]],
+      ['?direction=asc', [bravo, alpha, delta, charlie]],
+      ['?sort=title&direction=asc', [alpha, bravo, charlie, delta]],
+      ['?sort=title', [delta, charlie, bravo, alpha]],
+      // Contracts without an expiry date come last in both directions.
+      ['?sort=expiryDate&direction=asc', [delta, bravo, charlie, alpha]],
+      ['?sort=expiryDate', [charlie, bravo, delta, alpha]],
+      ['?search=INITECH', [charlie, alpha]],
+      ['?search=%25', [bravo]],
+      ['?search=_', [alpha]],
+      ['?search=%5C', [delta]],
+      ['?status=active', [charlie, alpha]],
+      ['?tag=legal', [charlie, bravo]],
+      ['?tag=Legal&tag=HR', [charlie, delta, bravo]],
+      ['?tag=Unknown', []],
+      // Both ends of the range are included.
+      ['?expiryFrom=2098-01-31&expiryTo=2099-12-31', [charlie, bravo]],
+      ['?expiryTo=2098-01-30', [delta]],
+      ['?status=active&expiryFrom=2099-01-01&tag=hr', [charlie]],
+    ]
+    for (const [query, expected] of expectations)
+      assert.deepEqual(await titles(org, query), expected, query)
+
+    const page = await list(org, '?pageSize=3&page=2')
+    assert.deepEqual(
+      page.contracts.map(({ title }) => title),
+      [bravo],
+    )
+    assert.deepEqual([page.total, page.page, page.pageSize], [4, 2, 3])
+    const beyond = await list(org, '?page=9')
+    assert.deepEqual([beyond.contracts, beyond.total], [[], 4])
+    assert.equal(beyond.pageSize, 8)
+    for (const query of [
+      '?pageSize=101',
+      '?page=0',
+      '?sort=notes',
+      '?status=pending',
+      '?expiryFrom=tomorrow',
+      '?tenantId=1',
+    ])
+      assert.equal(await status(org, `/contracts${query}`, owner), 400, query)
+    assert.deepEqual(await tagNames(org, viewer), ['HR', 'Legal'])
+  })
+})
