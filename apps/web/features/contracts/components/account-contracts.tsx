@@ -37,6 +37,7 @@ export function AccountContracts({
   const { organizationId } = scope
   const query = readContractQuery(useSearchParams())
   const [search, setSearch] = useState(query.search)
+  const [initialLoading, setInitialLoading] = useState(true)
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(query.search), 300)
     return () => window.clearTimeout(timer)
@@ -86,8 +87,13 @@ export function AccountContracts({
       />
     )
   )
-  if (!current && !failure && !hasContractFilters(query) && query.page === 1)
-    return <ContractLibrarySkeleton />
+  const loading = !current && !failure
+  const showSkeleton =
+    initialLoading && loading && !hasContractFilters(query) && query.page === 1
+  useEffect(() => {
+    if (!showSkeleton) setInitialLoading(false)
+  }, [showSkeleton])
+  if (showSkeleton) return <ContractLibrarySkeleton />
 
   return (
     <ContractLibraryView
@@ -99,7 +105,7 @@ export function AccountContracts({
       query={query}
       message={failure}
       unavailable={Boolean(failure)}
-      loading={!current && !failure}
+      loading={loading}
       onChange={(patch, replace) =>
         changeContractQuery(patch, replace, organizationId)
       }

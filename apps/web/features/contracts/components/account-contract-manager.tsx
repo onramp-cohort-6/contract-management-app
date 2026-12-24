@@ -17,6 +17,7 @@ import { contractHref } from '../contract-routes'
 import {
   contractKeys,
   detailOptions,
+  loadContractForEdit,
   refreshContracts,
   type ContractScope,
 } from '../account-queries'
@@ -63,6 +64,7 @@ export function AccountContractManager({
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
   const [opening, setOpening] = useState(false)
+  const editRequest = useRef<Promise<ContractRecord> | null>(null)
   const active = useRef(false)
   const busy = useRef(false)
   const canEdit = role !== 'viewer'
@@ -78,6 +80,8 @@ export function AccountContractManager({
     }
   }, [])
   function show(next: Dialog | null) {
+    editRequest.current = null
+    setOpening(false)
     setError('')
     setConflict(false)
     setDialog(next)
@@ -119,18 +123,20 @@ export function AccountContractManager({
       show({ type: 'edit', original: record })
       return
     }
-    busy.current = true
     setOpening(true)
+    const pending = client.fetchQuery(detailOptions(scope, request, record.id))
+    editRequest.current = pending
+    const isCurrent = () => active.current && editRequest.current === pending
     try {
-      const original = await client.fetchQuery(
-        detailOptions(scope, request, record.id),
-      )
-      if (active.current) show({ type: 'edit', original })
+      const original = await loadContractForEdit(pending, isCurrent)
+      if (original && isCurrent()) show({ type: 'edit', original })
     } catch (cause) {
-      failed(cause)
+      if (isCurrent()) failed(cause)
     } finally {
-      busy.current = false
-      setOpening(false)
+      if (isCurrent()) {
+        editRequest.current = null
+        setOpening(false)
+      }
     }
   }
   async function submit(change: ContractChange) {
@@ -150,8 +156,12 @@ export function AccountContractManager({
       if (change.type === 'create') {
         try {
           const pending = pendingCreation(intentKey)
-          if (pending) setDialog({ type: 'create', pending })
-          else setDialog({ type: 'create' })
+          if (
+            !pending ||
+            !change.pending ||
+            pending.requestId === change.pending.requestId
+          )
+            setDialog({ type: 'create', pending })
         } catch {
           setError('The stored creation request could not be read.')
           return
@@ -221,7 +231,7 @@ export function AccountContractManager({
             submit(
               dialog.type === 'edit'
                 ? { ...dialog, values }
-                : { type: 'create', values },
+                : { type: 'create', values, pending: dialog.pending },
             )
           }
         />

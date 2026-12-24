@@ -66,6 +66,21 @@ export function detailOptions(
   })
 }
 
+// A new dialog supersedes a library edit lookup, even when the manager
+// stays mounted. Ignore both late results and late failures.
+export async function loadContractForEdit(
+  pending: Promise<ContractRecord>,
+  isCurrent: () => boolean,
+) {
+  try {
+    const record = await pending
+    return isCurrent() ? record : undefined
+  } catch (error) {
+    if (isCurrent()) throw error
+    return undefined
+  }
+}
+
 export function tagOptions(scope: ContractScope, request: AccountRequest) {
   return queryOptions({
     queryKey: contractKeys(scope).tags,
