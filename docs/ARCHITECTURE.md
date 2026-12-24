@@ -2,7 +2,7 @@
 
 ## Implemented foundation
 
-Pactly adapts the [bootcamp starter](https://github.com/chrisshaddad/bootcamp-starter) to Express. The [logical ERD](Pactly_ERD.dbml) describes the proposed product model. The Prisma migrations cover identity, sessions, registration, organizations, memberships, invitations, organization creation requests, contracts, tags, and contract status history. The contracts API is available. Account mode shows a contract's overview and has no contract list or forms yet.
+Pactly adapts the [bootcamp starter](https://github.com/chrisshaddad/bootcamp-starter) to Express. The [logical ERD](Pactly_ERD.dbml) describes the proposed product model. The Prisma migrations cover identity, sessions, registration, organizations, memberships, invitations, organization creation requests, contracts, tags, and contract status history. The contracts API is available. Account mode shows the contract list and a contract's overview, and has no contract forms yet.
 
 | Area                 | Responsibility                                                                                                                      |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |

@@ -113,17 +113,18 @@ Every write runs in one transaction:
 
 ### PR 3: web (`feat/contracts-web`)
 
-- [ ] Add contract and tag methods to `apps/web/lib/api-client.ts`
-- [ ] Add a mapper between API values and display labels (`active` to `Active`)
-- [ ] Change `ContractsPage` to receive rows, total, and tags as props. The demo keeps using `filterContracts`
-- [ ] Add `AccountContracts` for the list, modeled on `AccountMembers`, with loading, empty, and error states
-- [ ] Delay search requests while typing. The API allows 120 requests per minute
+- [x] Add contract and tag read methods to `apps/web/lib/api-client.ts`
+- [ ] Add the create, update, and delete methods
+- [x] Add a mapper between API values and display labels (`active` to `Active`)
+- [x] Move the list markup into `ContractLibraryView`, which receives rows, total, and tags as props. The demo keeps using `filterContracts`
+- [x] Add `AccountContracts` for the list, modeled on `AccountMembers`, with loading, empty, and error states
+- [x] Delay search requests while typing. The API allows 120 requests per minute
 - [ ] Add an account contract form that reuses `ContractMetadataFields`, without the document step
 - [x] Add an account detail view with the overview, tags, and notes, opened at `/contracts/<id>`
 - [ ] Add the remaining detail tabs, starting with history
 - [ ] On `409`, keep the user's entries and offer to load the latest version
 - [x] Handle `/contracts/<id>` in `server-workspace.tsx`, since account mode does not render the route's page
-- [ ] Replace the `Contracts` list placeholder in `server-workspace.tsx`
+- [x] Replace the `Contracts` list placeholder in `server-workspace.tsx`
 - [ ] Reset the screen when the workspace changes, and hide actions the role cannot use
 - [ ] Add web tests for the mapper, API client, and query translation
 - [ ] Update `docs/PRODUCT_WORKFLOWS.md` and the smoke checks in `docs/UI_COMPONENTS.md`
