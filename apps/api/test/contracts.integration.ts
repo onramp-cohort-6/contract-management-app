@@ -526,6 +526,7 @@ test('contracts with PostgreSQL', async (t) => {
   async function whileBlocked(
     change: (tx: Prisma.TransactionClient) => Promise<unknown>,
     send: () => Promise<Response>,
+    afterWait?: (tx: Prisma.TransactionClient) => Promise<unknown>,
   ) {
     let pending: Promise<Response> | undefined
     await db.$transaction(async (tx) => {
@@ -535,6 +536,7 @@ test('contracts with PostgreSQL', async (t) => {
       await change(tx)
       pending = send()
       await waitForBlockedTransaction(db, pid)
+      await afterWait?.(tx)
     })
     assert(pending)
     return pending
@@ -573,6 +575,51 @@ test('contracts with PostgreSQL', async (t) => {
         latest.history.map((event) => event.newStatus),
         ['draft', 'active'],
       )
+    },
+  )
+
+  await t.test(
+    'creation replay waits for the contract lock before reading history or deletion state',
+    async () => {
+      const org = await workspace('replay-lock')
+      const body = { ...minimal, requestId: randomUUID() }
+      const original = await create(org, body)
+      const replay = () => request(org, '/contracts', owner, 'POST', body)
+      const lock = (tx: Prisma.TransactionClient) =>
+        tx.$queryRaw`SELECT id FROM contracts WHERE id = ${original.id}::uuid FOR UPDATE`
+      // Start the replay before writing. An uncommitted update could otherwise
+      // block the initial insert and mask a missing lock on the replay itself.
+      const updated = await whileBlocked(lock, replay, async (tx) => {
+        await tx.contract.update({
+          where: { id: original.id },
+          data: { status: 'active', version: 2 },
+        })
+        await tx.contractStatusHistory.create({
+          data: {
+            tenantId: org,
+            contractId: original.id,
+            contractVersion: 2,
+            previousStatus: 'draft',
+            newStatus: 'active',
+            changedById: owner.id,
+          },
+        })
+      })
+      const result = await contractFrom(updated, 200)
+      assert.equal(result.version, 2)
+      assert.equal(result.status, 'active')
+      assert.deepEqual(
+        result.history.map((event) => event.newStatus),
+        ['draft', 'active'],
+      )
+      const deleted = await whileBlocked(lock, replay, async (tx) => {
+        await tx.contract.update({
+          where: { id: original.id },
+          data: { deletedAt: new Date(), version: 3 },
+        })
+      })
+      assert.equal(deleted.status, 404)
+      assert.equal((await deleted.json()).code, 'contract_creation_unavailable')
     },
   )
 
