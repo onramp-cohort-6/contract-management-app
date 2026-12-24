@@ -2,7 +2,7 @@
 
 ## Implemented foundation
 
-Pactly adapts the [bootcamp starter](https://github.com/chrisshaddad/bootcamp-starter) to Express. The [logical ERD](Pactly_ERD.dbml) describes the proposed product model. The Prisma migrations cover identity, sessions, registration, organizations, memberships, invitations, organization creation requests, contracts, tags, and contract status history. Account mode supports contract metadata management and status history.
+Pactly adapts the [bootcamp starter](https://github.com/chrisshaddad/bootcamp-starter) to Express. The [logical ERD](Pactly_ERD.dbml) describes the proposed product model. The Prisma migrations cover identity, sessions, registration, organizations, memberships, invitations, organization creation requests, contracts, tags, contract status history, and versioned templates. Account mode supports contract metadata management, status history, and the template library.
 
 | Area                 | Responsibility                                                                                                                      |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -46,7 +46,7 @@ Trusted CORS preflights for the auth and organization APIs are validated before 
 
 Unexpected API failures return a generic error with a server-generated `X-Request-ID` when headers can still be sent. Server diagnostics record that ID, the registered route template, the method, and the error status. They exclude request contents and exception details. Persisted profile and organization text rejects NUL characters at the API boundary with a validation error.
 
-For integration tests, use disposable PostgreSQL and Mailpit instances. Set `TEST_DATABASE_URL`, `TEST_SMTP_PORT` (the loopback SMTP port), and `TEST_MAILPIT_URL` (the HTTP inbox origin). Run `pnpm db:deploy` with `DATABASE_URL` set to the same test database, then run `pnpm --filter @pactly/api test:auth`. The command builds the API's workspace dependencies and runs the authentication, onboarding, organization management, invitation, and contract suites. CI provisions both services.
+For integration tests, use disposable PostgreSQL and Mailpit instances. Set `TEST_DATABASE_URL`, `TEST_SMTP_PORT` (the loopback SMTP port), and `TEST_MAILPIT_URL` (the HTTP inbox origin). Run `pnpm db:deploy` with `DATABASE_URL` set to the same test database, then run `pnpm --filter @pactly/api test:auth`. The command builds the API's workspace dependencies and runs the authentication, onboarding, organization management, invitation, contract, and template suites. CI provisions both services.
 
 ## API organization onboarding
 
@@ -139,6 +139,10 @@ For an upgrade, stop traffic to the old contract API and drain in-flight writes.
 ### Future document ingestion
 
 PDF uploads will be staged and processed separately within the organization. AI will suggest metadata for user review. A contract will be created only after the user confirms the required title and counterparty. Both fields remain required in PostgreSQL. The confirmed document can then be linked as a contract document version.
+
+## API templates
+
+`GET /organizations/:organizationId/templates` lists the organization's non-deleted templates by name for any current member. Each template includes metadata for its highest version number, or `latestVersion: null` when it has no versions. Storage keys, document content, and processing errors are omitted. Missing, deleted, and inaccessible organizations return the same `404`.
 
 ## Prototype data boundaries
 

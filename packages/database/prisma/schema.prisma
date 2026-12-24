@@ -19,6 +19,23 @@ enum MembershipRole {
   @@map("membership_role")
 }
 
+enum ProcessingStatus {
+  pending
+  processing
+  completed
+  failed
+
+  @@map("processing_status")
+}
+
+enum DocumentSource {
+  pdf
+  text
+  rich_text
+
+  @@map("document_source")
+}
+
 enum ContractStatus {
   draft
   active
@@ -29,19 +46,21 @@ enum ContractStatus {
 }
 
 model User {
-  id                    String                  @id @default(uuid()) @db.Uuid
-  email                 String                  @unique @db.VarChar(320)
-  name                  String                  @db.VarChar(200)
-  passwordHash          String                  @map("password_hash")
-  emailVerifiedAt       DateTime?               @map("email_verified_at") @db.Timestamptz(6)
-  createdAt             DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
-  memberships           Membership[]
-  sessions              Session[]
-  invitationsSent       Invitation[]
-  organizationCreations OrganizationCreation[]
-  contractsCreated      Contract[]
-  contractStatusChanges ContractStatusHistory[]
+  id                      String                  @id @default(uuid()) @db.Uuid
+  email                   String                  @unique @db.VarChar(320)
+  name                    String                  @db.VarChar(200)
+  passwordHash            String                  @map("password_hash")
+  emailVerifiedAt         DateTime?               @map("email_verified_at") @db.Timestamptz(6)
+  createdAt               DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  memberships             Membership[]
+  sessions                Session[]
+  invitationsSent         Invitation[]
+  organizationCreations   OrganizationCreation[]
+  contractsCreated        Contract[]
+  contractStatusChanges   ContractStatusHistory[]
+  templatesCreated        Template[]
+  templateVersionsCreated TemplateVersion[]
 
   @@map("users")
 }
@@ -94,6 +113,8 @@ model Organization {
   tags                  Tag[]
   contractTags          ContractTag[]
   contractStatusHistory ContractStatusHistory[]
+  templates             Template[]
+  templateVersions      TemplateVersion[]
 
   @@map("organizations")
 }
@@ -146,32 +167,75 @@ model Membership {
   @@map("memberships")
 }
 
+// Reference agreements for comparison. Deletion is soft, through deletedAt.
+model Template {
+  id           String            @id @default(uuid()) @db.Uuid
+  tenantId     String            @map("tenant_id") @db.Uuid
+  name         String            @db.VarChar(250)
+  description  String?
+  createdById  String            @map("created_by") @db.Uuid
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt    DateTime?         @map("deleted_at") @db.Timestamptz(6)
+  organization Organization      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  createdBy    User              @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  versions     TemplateVersion[]
+
+  @@unique([tenantId, id])
+  @@map("templates")
+}
+
+// Content is immutable per version. Processing fields can change. The highest version is current.
+model TemplateVersion {
+  id               String           @id @default(uuid()) @db.Uuid
+  tenantId         String           @map("tenant_id") @db.Uuid
+  templateId       String           @map("template_id") @db.Uuid
+  versionNumber    Int              @map("version_number")
+  sourceType       DocumentSource   @map("source_type")
+  /// Private RustFS object key for PDF sources. Null for pasted text.
+  storageKey       String?          @map("storage_key")
+  originalFilename String?          @map("original_filename")
+  contentText      String?          @map("content_text")
+  contentJson      Json?            @map("content_json")
+  processingStatus ProcessingStatus @default(pending) @map("processing_status")
+  errorMessage     String?          @map("error_message")
+  createdById      String           @map("created_by") @db.Uuid
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization     Organization     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  template         Template         @relation(fields: [tenantId, templateId], references: [tenantId, id], onDelete: Restrict)
+  createdBy        User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, templateId, versionNumber])
+  @@map("template_versions")
+}
+
 // Date order, value and currency checks are defined in the migration SQL.
 model Contract {
-  id            String                  @id @default(uuid()) @db.Uuid
-  tenantId      String                  @map("tenant_id") @db.Uuid
-  title         String                  @db.VarChar(250)
-  counterparty  String                  @db.VarChar(250)
-  status        ContractStatus          @default(draft)
-  effectiveDate DateTime?               @map("effective_date") @db.Date
-  expiryDate    DateTime?               @map("expiry_date") @db.Date
-  value         Decimal?                @map("contract_value") @db.Decimal(19, 4)
-  currency      String?                 @db.Char(3)
-  paymentTerms  String?                 @map("payment_terms")
-  renewalTerms  String?                 @map("renewal_terms")
-  notes         String?
+  id                String                  @id @default(uuid()) @db.Uuid
+  tenantId          String                  @map("tenant_id") @db.Uuid
+  title             String                  @db.VarChar(250)
+  counterparty      String                  @db.VarChar(250)
+  status            ContractStatus          @default(draft)
+  effectiveDate     DateTime?               @map("effective_date") @db.Date
+  expiryDate        DateTime?               @map("expiry_date") @db.Date
+  value             Decimal?                @map("contract_value") @db.Decimal(19, 4)
+  currency          String?                 @db.Char(3)
+  paymentTerms      String?                 @map("payment_terms")
+  renewalTerms      String?                 @map("renewal_terms")
+  notes             String?
   // Incremented by every update so stale edits can be rejected.
-  version       Int                     @default(1)
-  createdById   String                  @map("created_by") @db.Uuid
-  creationRequestId String?             @map("creation_request_id") @db.Uuid
-  creationDigest String?                @map("creation_digest") @db.Char(64)
-  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt     DateTime?               @map("deleted_at") @db.Timestamptz(6)
-  organization  Organization            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  createdBy     User                    @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  tags          ContractTag[]
-  statusHistory ContractStatusHistory[]
+  version           Int                     @default(1)
+  createdById       String                  @map("created_by") @db.Uuid
+  creationRequestId String?                 @map("creation_request_id") @db.Uuid
+  creationDigest    String?                 @map("creation_digest") @db.Char(64)
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime?               @map("deleted_at") @db.Timestamptz(6)
+  organization      Organization            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  createdBy         User                    @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  tags              ContractTag[]
+  statusHistory     ContractStatusHistory[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, createdById, creationRequestId], map: "contracts_creation_intent_key")
