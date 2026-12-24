@@ -146,7 +146,16 @@ PDF uploads will be staged and processed separately within the organization. AI 
 
 `POST /organizations/:organizationId/templates` lets Owners and Editors create a template with its first version. Returns `201` with `{ template }` in the list format. Send `multipart/form-data` with `sourceType`, `name`, and an optional `description`. A `text` template adds `contentText` of up to 200,000 characters. A `pdf` template adds one `file` of up to 20 MB, and a larger file returns `413`. Text templates may also use JSON within the API's 100 KB body limit. PDF versions stay `pending` until text extraction exists.
 
-The API uploads the PDF under its version ID, then rechecks the actor's role and saves both records in one transaction. If the upload or transaction fails, it deletes the object after confirming that no version refers to it. An interrupted process or failed cleanup can leave an unreferenced object. A failed cleanup is logged with its object ID. The API requires the `S3_*` settings at startup and an existing bucket for uploads.
+| Endpoint                                                            | Access and behavior                                                                                                                                                                                |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /organizations/:organizationId/templates/:templateId`          | Any current member. Returns `{ template, contentText }`. `contentText` is the latest version's text, or `null` for a PDF.                                                                          |
+| `GET /organizations/:organizationId/templates/:templateId/download` | Any current member. Streams the latest PDF or text through the API as an attachment.                                                                                                               |
+| `PATCH /organizations/:organizationId/templates/:templateId`        | Owners and Editors. Accepts JSON or `multipart/form-data` with `expectedUpdatedAt` and any of `name`, `description`, and either `contentText` or a PDF `file`. Returns the updated `{ template }`. |
+| `DELETE /organizations/:organizationId/templates/:templateId`       | Owners only. Marks the template as deleted and returns `204`.                                                                                                                                      |
+
+Send the last `updatedAt` you received as `expectedUpdatedAt`. If the template has changed since then, the update returns `409` and saves nothing. A new PDF or changed text becomes the next version. Earlier versions and their files are kept, including after deletion. Missing and deleted templates, and templates from another organization, return the same `404`.
+
+The API uploads the PDF under its version ID, then rechecks the actor's role and saves the records in one transaction. If the upload or transaction fails, it deletes the object after confirming that no version refers to it. An interrupted process or failed cleanup can leave an unreferenced object. A failed cleanup is logged with its object ID. The API requires the `S3_*` settings at startup and an existing bucket for uploads.
 
 ## Prototype data boundaries
 

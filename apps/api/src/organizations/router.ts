@@ -1,3 +1,4 @@
+import { pipeline } from 'node:stream/promises'
 import { Router, type Request } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import {
@@ -9,9 +10,12 @@ import {
   organizationListResponseSchema,
   organizationMembersResponseSchema,
   organizationResponseSchema,
+  templateDetailResponseSchema,
   templateListResponseSchema,
+  templateParamsSchema,
   updateMembershipRoleRequestSchema,
   updateOrganizationRequestSchema,
+  updateTemplateRequestSchema,
 } from '@pactly/contracts'
 import { requireAuth, type AuthLocals } from '../auth/middleware.js'
 import type { createSessionService } from '../auth/session-service.js'
@@ -26,6 +30,13 @@ import {
   type TenantLocals,
   type Organizations,
 } from './access.js'
+
+function templateId(params: Record<string, string>) {
+  const parsed = templateParamsSchema.safeParse(params)
+  if (!parsed.success) throw new HttpError(400, 'Invalid template ID')
+  return parsed.data.templateId
+}
+
 export function createOrganizationRouter(
   organizations: Organizations,
   sessions: ReturnType<typeof createSessionService>,
@@ -133,6 +144,110 @@ export function createOrganizationRouter(
               req.file,
             ),
           )
+      },
+    )
+    router.get<
+      Record<string, string>,
+      unknown,
+      unknown,
+      Request['query'],
+      TenantLocals
+    >(
+      '/:organizationId/templates/:templateId',
+      memberOnly,
+      async (req, res) => {
+        const { organization, user } = res.locals
+        const detail = await templates.get(
+          organization.id,
+          user.id,
+          templateId(req.params),
+        )
+        res.json(templateDetailResponseSchema.parse(detail))
+      },
+    )
+    router.get<
+      Record<string, string>,
+      unknown,
+      unknown,
+      Request['query'],
+      TenantLocals
+    >(
+      '/:organizationId/templates/:templateId/download',
+      memberOnly,
+      async (req, res) => {
+        const { organization, user } = res.locals
+        const file = await templates.download(
+          organization.id,
+          user.id,
+          templateId(req.params),
+        )
+        // Set the type last because attachment() infers one from the filename.
+        res.attachment(file.filename.replace(/[/\\]/g, '-'))
+        res.set('Content-Type', file.contentType)
+        if (file.contentLength !== undefined)
+          res.set('Content-Length', String(file.contentLength))
+        try {
+          await pipeline(file.body, res)
+        } catch (error) {
+          // The client cancelled. The pipeline has already closed both streams.
+          if (
+            !(error instanceof Error) ||
+            !('code' in error) ||
+            error.code !== 'ERR_STREAM_PREMATURE_CLOSE'
+          )
+            throw error
+        }
+      },
+    )
+    router.patch<
+      Record<string, string>,
+      unknown,
+      unknown,
+      Request['query'],
+      TenantLocals
+    >(
+      '/:organizationId/templates/:templateId',
+      memberOnly,
+      requireOrganizationRole('owner', 'editor'),
+      readPdfUpload,
+      async (req, res) => {
+        const id = templateId(req.params)
+        const body = updateTemplateRequestSchema.safeParse(req.body)
+        if (!body.success) throw new HttpError(400, 'Invalid template input')
+        const { name, description, contentText } = body.data
+        if (
+          (req.file && contentText !== undefined) ||
+          (!req.file &&
+            name === undefined &&
+            description === undefined &&
+            contentText === undefined)
+        )
+          throw new HttpError(400, 'Invalid template input')
+        const { organization, user } = res.locals
+        res.json(
+          await templates.update(
+            organization.id,
+            user.id,
+            id,
+            body.data,
+            req.file,
+          ),
+        )
+      },
+    )
+    router.delete<
+      Record<string, string>,
+      unknown,
+      unknown,
+      Request['query'],
+      TenantLocals
+    >(
+      '/:organizationId/templates/:templateId',
+      ...ownerOnly,
+      async (req, res) => {
+        const { organization, user } = res.locals
+        await templates.remove(organization.id, user.id, templateId(req.params))
+        res.status(204).end()
       },
     )
   }

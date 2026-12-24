@@ -2,8 +2,11 @@ import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { test } from 'node:test'
+import { Readable } from 'node:stream'
 import { buffer } from 'node:stream/consumers'
+import { setTimeout as delay } from 'node:timers/promises'
 import {
+  templateDetailResponseSchema,
   templateListResponseSchema,
   templateResponseSchema,
   type MembershipRole,
@@ -144,10 +147,16 @@ test('templates with PostgreSQL and RustFS', async (t) => {
       headers: { Origin: origin, ...(cookie && { Cookie: cookie }) },
     })
   }
-  function create(tenantId: string, body: FormData | object, cookie?: string) {
+  function send(
+    method: string,
+    tenantId: string,
+    path: string,
+    cookie?: string,
+    body?: FormData | object,
+  ) {
     const form = body instanceof FormData
-    return fetch(`${base}/organizations/${tenantId}/templates`, {
-      method: 'POST',
+    return fetch(`${base}/organizations/${tenantId}/templates${path}`, {
+      method,
       headers: {
         Origin: origin,
         'X-Pactly-CSRF': '1',
@@ -156,6 +165,20 @@ test('templates with PostgreSQL and RustFS', async (t) => {
       },
       body: form ? body : JSON.stringify(body),
     })
+  }
+  function create(tenantId: string, body: FormData | object, cookie?: string) {
+    return send('POST', tenantId, '', cookie, body)
+  }
+  async function created(tenantId: string, body: FormData | object) {
+    const response = await create(tenantId, body, owner.cookie)
+    assert.equal(response.status, 201)
+    return templateResponseSchema.parse(await response.json()).template
+  }
+  function pdfChange(expectedUpdatedAt: string, content: string) {
+    const form = new FormData()
+    form.set('expectedUpdatedAt', expectedUpdatedAt)
+    form.set('file', new Blob([content]), 'revised.pdf')
+    return form
   }
   function pdfForm(
     content: Buffer<ArrayBuffer> = Buffer.from('%PDF-1.4 fixture'),
@@ -530,6 +553,317 @@ test('templates with PostgreSQL and RustFS', async (t) => {
         where: { tenantId: org.id },
       })
       assert(await stored(org.id, saved.id))
+    },
+  )
+
+  await t.test(
+    'any member can view and download text and PDF templates',
+    async () => {
+      const org = await workspace(
+        'read',
+        { userId: owner.id, role: 'owner' },
+        { userId: viewer.id, role: 'viewer' },
+      )
+      const pasted = await created(org.id, { ...text, name: 'Accord / été' })
+      // The declared type must not follow the uploaded filename.
+      const pdf = await created(org.id, pdfForm(undefined, 'page.html'))
+      for (const [template, contentText, type, filename, content] of [
+        [
+          pasted,
+          'Reference agreement',
+          'text/plain; charset=utf-8',
+          "filename*=UTF-8''Accord%20-%20%C3%A9t%C3%A9.txt",
+          'Reference agreement',
+        ],
+        [
+          pdf,
+          null,
+          'application/pdf',
+          'filename=page.html',
+          '%PDF-1.4 fixture',
+        ],
+      ] as const) {
+        const view = await send('GET', org.id, `/${template.id}`, viewer.cookie)
+        assert.equal(view.status, 200)
+        // Exact equality also proves that no storage key is returned.
+        assert.deepEqual(await view.json(), { template, contentText })
+
+        const download = await send(
+          'GET',
+          org.id,
+          `/${template.id}/download`,
+          viewer.cookie,
+        )
+        assert.equal(download.status, 200)
+        assert.equal(download.headers.get('Content-Type'), type)
+        assert.equal(
+          download.headers.get('Content-Length'),
+          String(Buffer.byteLength(content)),
+        )
+        assert.equal(download.headers.get('Cache-Control'), 'no-store')
+        const disposition = download.headers.get('Content-Disposition') ?? ''
+        assert.match(disposition, /^attachment;/)
+        assert(disposition.includes(filename), disposition)
+        assert.equal(await download.text(), content)
+      }
+    },
+  )
+
+  await t.test(
+    'a cancelled download closes the storage stream without reporting an error',
+    async (c) => {
+      const org = await workspace('cancel', { userId: owner.id, role: 'owner' })
+      const target = await created(org.id, pdfForm())
+      const body = new Readable({
+        read() {
+          this.push(Buffer.alloc(64 * 1024))
+        },
+      })
+      c.mock.method(uploads, 'getObject', async () => ({
+        body,
+        contentType: undefined,
+        contentLength: undefined,
+      }))
+      const closed = new Promise((resolve) => body.once('close', resolve))
+      const log = c.mock.method(process.stderr, 'write', () => true)
+      const controller = new AbortController()
+      const response = await fetch(
+        `${base}/organizations/${org.id}/templates/${target.id}/download`,
+        { headers: { Cookie: owner.cookie }, signal: controller.signal },
+      )
+      assert.equal(response.status, 200)
+      controller.abort()
+      await closed
+      await delay(50)
+      assert.equal(log.mock.callCount(), 0)
+    },
+  )
+
+  await t.test(
+    'content changes add versions and keep earlier text and files',
+    async () => {
+      const org = await workspace(
+        'versions',
+        { userId: owner.id, role: 'owner' },
+        { userId: editor.id, role: 'editor' },
+      )
+      let current = await created(org.id, text)
+      async function change(body: FormData | object) {
+        const response = await send(
+          'PATCH',
+          org.id,
+          `/${current.id}`,
+          editor.cookie,
+          body,
+        )
+        assert.equal(response.status, 200)
+        const next = templateResponseSchema.parse(
+          await response.json(),
+        ).template
+        assert(next.updatedAt > current.updatedAt)
+        current = next
+        return next.latestVersion
+      }
+      const first = current.latestVersion
+      // Metadata and unchanged text keep the current version.
+      assert.deepEqual(
+        await change({
+          expectedUpdatedAt: current.updatedAt,
+          name: 'Renamed',
+          description: null,
+          contentText: text.contentText,
+        }),
+        first,
+      )
+      assert.equal(current.name, 'Renamed')
+      assert.equal(current.description, null)
+
+      await change({
+        expectedUpdatedAt: current.updatedAt,
+        contentText: 'Second text',
+      })
+      const third = await change(pdfChange(current.updatedAt, '%PDF-third'))
+      const fourth = await change(pdfChange(current.updatedAt, '%PDF-fourth'))
+      assert(third && fourth)
+      assert.equal(current.name, 'Renamed')
+      const versions = await db.templateVersion.findMany({
+        where: { templateId: current.id },
+        orderBy: { versionNumber: 'asc' },
+      })
+      assert.deepEqual(
+        versions.map((item) => [
+          item.versionNumber,
+          item.sourceType,
+          item.contentText,
+          item.storageKey,
+          item.createdById,
+        ]),
+        [
+          [1, 'text', 'Reference agreement', null, owner.id],
+          [2, 'text', 'Second text', null, editor.id],
+          [3, 'pdf', null, storageKey(org.id, third.id), editor.id],
+          [4, 'pdf', null, storageKey(org.id, fourth.id), editor.id],
+        ],
+      )
+      assert.equal(
+        (await stored(org.id, third.id))?.body.toString(),
+        '%PDF-third',
+      )
+      const download = await send(
+        'GET',
+        org.id,
+        `/${current.id}/download`,
+        owner.cookie,
+      )
+      assert.equal(await download.text(), '%PDF-fourth')
+    },
+  )
+
+  await t.test(
+    'conflicting updates save one change and discard the other upload',
+    async (c) => {
+      const org = await workspace(
+        'conflict',
+        { userId: owner.id, role: 'owner' },
+        { userId: editor.id, role: 'editor' },
+      )
+      const original = await created(org.id, pdfForm())
+      const put = c.mock.method(uploads, 'putObject')
+      const responses = await Promise.all(
+        [owner, editor].map((actor) =>
+          send(
+            'PATCH',
+            org.id,
+            `/${original.id}`,
+            actor.cookie,
+            pdfChange(original.updatedAt, '%PDF-race'),
+          ),
+        ),
+      )
+      assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 409])
+      const stale = await send(
+        'PATCH',
+        org.id,
+        `/${original.id}`,
+        owner.cookie,
+        {
+          expectedUpdatedAt: original.updatedAt,
+          name: 'Stale',
+        },
+      )
+      assert.equal(stale.status, 409)
+
+      const versions = await db.templateVersion.findMany({
+        where: { templateId: original.id },
+        orderBy: { versionNumber: 'asc' },
+      })
+      assert.deepEqual(
+        versions.map(({ versionNumber }) => versionNumber),
+        [1, 2],
+      )
+      for (const { id } of versions) assert(await stored(org.id, id))
+      const attempts = put.mock.calls.map(({ arguments: [, id] }) => id)
+      assert.equal(attempts.length, 2)
+      const discarded = attempts.filter((id) => id !== versions[1].id)
+      assert.equal(discarded.length, 1)
+      assert.equal(await stored(org.id, discarded[0]), undefined)
+      assert.deepEqual(await names(org.id, owner.cookie), ['Reference PDF'])
+    },
+  )
+
+  await t.test(
+    'template operations enforce roles, organization scope and input',
+    async () => {
+      const org = await workspace(
+        'scope',
+        { userId: owner.id, role: 'owner' },
+        { userId: editor.id, role: 'editor' },
+        { userId: viewer.id, role: 'viewer' },
+      )
+      const other = await workspace('other-scope', {
+        userId: outsider.id,
+        role: 'owner',
+      })
+      const target = await created(org.id, text)
+      const path = `/${target.id}`
+      const change = { expectedUpdatedAt: target.updatedAt, name: 'Changed' }
+      const operations = [
+        ['GET', path, undefined],
+        ['GET', `${path}/download`, undefined],
+        ['PATCH', path, change],
+        ['DELETE', path, undefined],
+      ] as const
+      for (const [method, url, body] of operations) {
+        for (const [tenantId, cookie, status] of [
+          [org.id, undefined, 401],
+          [org.id, outsider.cookie, 404],
+          // The template ID is real but belongs to another organization.
+          [other.id, outsider.cookie, 404],
+        ] as const) {
+          const response = await send(method, tenantId, url, cookie, body)
+          assert.equal(response.status, status, `${method} ${url}`)
+        }
+      }
+      for (const [method, actor] of [
+        ['PATCH', viewer],
+        ['DELETE', viewer],
+        ['DELETE', editor],
+      ] as const) {
+        const response = await send(method, org.id, path, actor.cookie, change)
+        assert.equal(response.status, 403)
+      }
+
+      const both = pdfChange(target.updatedAt, '%PDF-')
+      both.set('contentText', 'Text')
+      for (const body of [
+        { name: 'No token' },
+        { expectedUpdatedAt: target.updatedAt },
+        { ...change, name: ' ' },
+        { ...change, deletedAt: null },
+        both,
+        pdfChange(target.updatedAt, 'not a PDF'),
+      ]) {
+        const response = await send('PATCH', org.id, path, owner.cookie, body)
+        assert.equal(response.status, 400)
+      }
+      assert.equal(
+        (await send('GET', org.id, '/not-a-uuid', owner.cookie)).status,
+        400,
+      )
+      const view = await send('GET', org.id, path, owner.cookie)
+      const detail = templateDetailResponseSchema.parse(await view.json())
+      assert.deepEqual(detail.template, target)
+    },
+  )
+
+  await t.test(
+    'deletion hides a template and retains its versions and files',
+    async () => {
+      const org = await workspace('delete', { userId: owner.id, role: 'owner' })
+      const target = await created(org.id, pdfForm())
+      const path = `/${target.id}`
+      assert(target.latestVersion)
+      assert.equal(
+        (await send('DELETE', org.id, path, owner.cookie)).status,
+        204,
+      )
+      for (const [method, url, body] of [
+        ['GET', path, undefined],
+        ['GET', `${path}/download`, undefined],
+        ['PATCH', path, { expectedUpdatedAt: target.updatedAt, name: 'Back' }],
+        ['DELETE', path, undefined],
+      ] as const) {
+        const response = await send(method, org.id, url, owner.cookie, body)
+        assert.equal(response.status, 404)
+      }
+      assert.deepEqual(await names(org.id, owner.cookie), [])
+      const saved = await db.template.findUniqueOrThrow({
+        where: { id: target.id },
+        include: { versions: true },
+      })
+      assert(saved.deletedAt)
+      assert.equal(saved.versions.length, 1)
+      assert(await stored(org.id, target.latestVersion.id))
     },
   )
 })

@@ -1,16 +1,28 @@
 import { randomUUID } from 'node:crypto'
+import { Readable } from 'node:stream'
 import {
   templateResponseSchema,
   type CreateTemplateRequest,
+  type TemplateDetail,
   type TemplateSummary,
+  type UpdateTemplateRequest,
 } from '@pactly/contracts'
 import type { Database, Prisma } from '@pactly/database'
-import { withOrganizationRole } from '../organizations/transactions.js'
+import { HttpError } from '../http-error.js'
+import {
+  withOrganizationOwner,
+  withOrganizationRole,
+} from '../organizations/transactions.js'
 import type { createStorage } from '../storage/storage-service.js'
 
 type Storage = Pick<
   ReturnType<typeof createStorage>,
-  'putObject' | 'deleteObject'
+  'putObject' | 'getObject' | 'deleteObject'
+>
+type PdfUpload = { buffer: Uint8Array; originalname: string }
+type NewVersion = Omit<
+  Prisma.TemplateVersionUncheckedCreateWithoutTemplateInput,
+  'versionNumber'
 >
 
 // Storage keys, document content and processing errors stay out of this projection.
@@ -52,6 +64,17 @@ function templateResponse({
   }
 }
 
+function accessibleTemplates(tenantId: string, actorId: string) {
+  return {
+    tenantId,
+    deletedAt: null,
+    organization: {
+      deletedAt: null,
+      memberships: { some: { userId: actorId } },
+    },
+  } satisfies Prisma.TemplateWhereInput
+}
+
 export function createTemplateService(db: Database, storage: Storage) {
   // A lost connection can hide a successful commit, so delete the object only
   // after confirming that no version refers to it. Otherwise keep an orphan.
@@ -72,83 +95,217 @@ export function createTemplateService(db: Database, storage: Storage) {
     }
   }
 
+  async function saveVersion<T>(
+    tenantId: string,
+    actorId: string,
+    contentText: string | undefined,
+    pdf: PdfUpload | undefined,
+    save: (tx: Prisma.TransactionClient, version: NewVersion) => Promise<T>,
+  ): Promise<T> {
+    // The version ID also identifies its stored object.
+    const id = randomUUID()
+    try {
+      // Upload before the transaction so a saved version always has its PDF
+      // and the organization lock is not held during the transfer.
+      const storageKey =
+        pdf &&
+        (await storage.putObject(tenantId, id, pdf.buffer, 'application/pdf'))
+      return await withOrganizationRole(
+        db,
+        tenantId,
+        actorId,
+        { roles: ['owner', 'editor'], lock: 'update' },
+        (tx) =>
+          save(tx, {
+            id,
+            sourceType: pdf ? 'pdf' : 'text',
+            storageKey,
+            originalFilename: pdf?.originalname,
+            contentText,
+            // Pasted text needs no extraction. PDFs wait for it.
+            processingStatus: pdf ? 'pending' : 'completed',
+            createdById: actorId,
+          }),
+      )
+    } catch (error) {
+      if (pdf) await discardUpload(tenantId, id)
+      throw error
+    }
+  }
+
+  async function findLatest(
+    tenantId: string,
+    actorId: string,
+    templateId: string,
+  ) {
+    const template = await db.template.findFirst({
+      where: { id: templateId, ...accessibleTemplates(tenantId, actorId) },
+      select: {
+        ...templateSelect,
+        versions: {
+          ...templateSelect.versions,
+          select: { ...templateSelect.versions.select, contentText: true },
+        },
+      },
+    })
+    if (!template) throw new HttpError(404, 'Template not found')
+    return template
+  }
+
   return {
     async list(tenantId: string, actorId: string): Promise<TemplateSummary[]> {
       const templates = await db.template.findMany({
-        where: {
-          tenantId,
-          deletedAt: null,
-          organization: {
-            deletedAt: null,
-            memberships: { some: { userId: actorId } },
-          },
-        },
+        where: accessibleTemplates(tenantId, actorId),
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
         select: templateSelect,
       })
       return templates.map(templateResponse)
     },
 
-    async create(
+    async get(
+      tenantId: string,
+      actorId: string,
+      templateId: string,
+    ): Promise<TemplateDetail> {
+      const template = await findLatest(tenantId, actorId, templateId)
+      return {
+        template: templateResponse(template),
+        contentText: template.versions[0]?.contentText ?? null,
+      }
+    },
+
+    async download(tenantId: string, actorId: string, templateId: string) {
+      const {
+        name,
+        versions: [latest],
+      } = await findLatest(tenantId, actorId, templateId)
+      if (!latest) throw new HttpError(404, 'Template has no document')
+      if (latest.sourceType !== 'pdf') {
+        const text = Buffer.from(latest.contentText ?? '')
+        return {
+          filename: `${name}.txt`,
+          contentType: 'text/plain; charset=utf-8',
+          contentLength: text.length,
+          body: Readable.from([text]),
+        }
+      }
+      const object = await storage.getObject(tenantId, latest.id)
+      if (!object) throw new Error('Stored template PDF is missing')
+      return {
+        filename: latest.originalFilename ?? `${name}.pdf`,
+        contentType: 'application/pdf',
+        contentLength: object.contentLength,
+        body: object.body,
+      }
+    },
+
+    create(
       tenantId: string,
       actorId: string,
       input: CreateTemplateRequest,
-      pdf?: { buffer: Uint8Array; originalname: string },
+      pdf?: PdfUpload,
     ): Promise<{ template: TemplateSummary }> {
-      // The version ID also identifies its stored object.
-      const versionId = randomUUID()
-      try {
-        // Upload before the transaction so a saved version always has its PDF
-        // and the organization lock is not held during the transfer.
-        const storageKey =
-          pdf &&
-          (await storage.putObject(
-            tenantId,
-            versionId,
-            pdf.buffer,
-            'application/pdf',
-          ))
-        return await withOrganizationRole(
-          db,
-          tenantId,
-          actorId,
-          { roles: ['owner', 'editor'], lock: 'update' },
-          async (tx) => {
-            const template = await tx.template.create({
-              data: {
-                tenantId,
-                name: input.name,
-                description: input.description,
-                createdById: actorId,
-                versions: {
-                  create: {
-                    id: versionId,
-                    versionNumber: 1,
-                    sourceType: input.sourceType,
-                    storageKey,
-                    originalFilename: pdf?.originalname,
-                    contentText:
-                      input.sourceType === 'text'
-                        ? input.contentText
-                        : undefined,
-                    // Pasted text needs no extraction. PDFs wait for it.
-                    processingStatus:
-                      input.sourceType === 'text' ? 'completed' : 'pending',
-                    createdById: actorId,
-                  },
-                },
+      const contentText =
+        input.sourceType === 'text' ? input.contentText : undefined
+      return saveVersion(
+        tenantId,
+        actorId,
+        contentText,
+        pdf,
+        async (tx, version) => {
+          const template = await tx.template.create({
+            data: {
+              tenantId,
+              name: input.name,
+              description: input.description,
+              createdById: actorId,
+              versions: { create: { ...version, versionNumber: 1 } },
+            },
+            select: templateSelect,
+          })
+          return templateResponseSchema.parse({
+            template: templateResponse(template),
+          })
+        },
+      )
+    },
+
+    update(
+      tenantId: string,
+      actorId: string,
+      templateId: string,
+      input: UpdateTemplateRequest,
+      pdf?: PdfUpload,
+    ): Promise<{ template: TemplateSummary }> {
+      const { name, description, contentText, expectedUpdatedAt } = input
+      return saveVersion(
+        tenantId,
+        actorId,
+        contentText,
+        pdf,
+        async (tx, version) => {
+          // The organization lock serializes this check with other writes.
+          const current = await tx.template.findFirst({
+            where: { id: templateId, tenantId, deletedAt: null },
+            select: {
+              updatedAt: true,
+              versions: {
+                orderBy: { versionNumber: 'desc' },
+                take: 1,
+                select: { versionNumber: true, contentText: true },
               },
-              select: templateSelect,
-            })
-            return templateResponseSchema.parse({
-              template: templateResponse(template),
-            })
-          },
-        )
-      } catch (error) {
-        if (pdf) await discardUpload(tenantId, versionId)
-        throw error
-      }
+            },
+          })
+          if (!current) throw new HttpError(404, 'Template not found')
+          const previous = current.updatedAt.getTime()
+          if (previous !== Date.parse(expectedUpdatedAt))
+            throw new HttpError(
+              409,
+              'This template has changed. Reload it before saving.',
+            )
+
+          const [latest] = current.versions
+          const contentChanged =
+            pdf ||
+            (contentText !== undefined && contentText !== latest?.contentText)
+          const template = await tx.template.update({
+            where: { tenantId_id: { tenantId, id: templateId } },
+            data: {
+              name,
+              description,
+              // Always advance, even within one millisecond or after clock skew.
+              updatedAt: new Date(Math.max(Date.now(), previous + 1)),
+              versions: contentChanged
+                ? {
+                    create: {
+                      ...version,
+                      versionNumber: (latest?.versionNumber ?? 0) + 1,
+                    },
+                  }
+                : undefined,
+            },
+            select: templateSelect,
+          })
+          return templateResponseSchema.parse({
+            template: templateResponse(template),
+          })
+        },
+      )
+    },
+
+    // Versions and their stored files are retained.
+    remove(
+      tenantId: string,
+      actorId: string,
+      templateId: string,
+    ): Promise<void> {
+      return withOrganizationOwner(db, tenantId, actorId, async (tx) => {
+        const { count } = await tx.template.updateMany({
+          where: { id: templateId, tenantId, deletedAt: null },
+          data: { deletedAt: new Date() },
+        })
+        if (!count) throw new HttpError(404, 'Template not found')
+      })
     },
   }
 }
