@@ -32,6 +32,8 @@ Before sending logout, the browser records a unique operation ID, its account re
 
 Account changes invalidate stale revisions before account writes and remount the shell. Organization changes reset the workspace content and keep focus in the switcher. Account mode requires a secure context or localhost and a browser with Web Locks and local storage enabled.
 
+Contract reads hold the session lock through identity validation and the request. A queued logout records its operation and starts revocation only after acquiring that lock. Each fetch has a 15-second active-time timeout, but the queue has no overall deadline. Superseded library loads still validate the session and then skip list and tag requests. A read already in progress can delay logout. A follow-up should explore cancelling queued reads or shortening their lock duration while preserving cookie and account revision binding across tabs.
+
 Registration and sign-in use the same trimmed, lowercase email format. PostgreSQL requires canonical email storage and the existing unique index prevents duplicates. The migration locks writes to `users`, checks for collisions, and normalizes rows in one transaction. If it halts, review the affected accounts with their owners and resolve the conflicting addresses explicitly. Set `DATABASE_URL` in the command environment to the affected database, then run `pnpm --filter @pactly/database exec prisma migrate resolve --rolled-back 20261221090000_normalize_user_emails` from the repository root. With the same `DATABASE_URL`, run `pnpm db:deploy`. The migration preserves account IDs, memberships, and sessions.
 
 Rate limits use the direct peer address. Before exposing the API behind an HTTPS proxy, configure client identification and throttling for that deployment, ensure the proxy replaces untrusted forwarding headers, and verify independent limits through the actual edge. Proxy topology, distributed counters, and automated session expiry cleanup are deployment follow-ups.
@@ -112,7 +114,7 @@ Contracts that are missing, deleted, or in another organization return the same 
 
 Saving an active contract whose expiry date has passed (in UTC) stores it as expired. History records creation and each status change, with no user for system expiry. There is no scheduled expiry job, so an unedited contract stays active after its date. Deletion sets `deleted_at` and keeps the record and its history. Tag names ignore case within an organization and keep their first spelling.
 
-History is ordered by the contract version recorded in the same transaction as the status change. Older events receive sequential positions in their previous display order with creation first. The original revisions of older events cannot be recovered from timestamps alone.
+Detail reads use a repeatable-read snapshot for the contract, tags and history. History is ordered by the contract version recorded in the same transaction as the status change. Older events receive sequential positions in their previous display order with creation first. The original revisions of older events cannot be recovered from timestamps alone.
 
 ### Contract history rollout
 
