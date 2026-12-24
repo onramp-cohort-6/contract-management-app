@@ -4,22 +4,35 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { DatePicker } from '@/components/date-picker'
 import { PactlySelect } from '@/components/pactly-select'
-import { contractStatusSchema, type Contract } from '@/lib/demo-models'
+import { contractStatusSchema, type ContractMetadata } from '@/lib/demo-models'
+
+const currencies = ['USD', 'EUR', 'GBP', 'CAD', 'LBP']
 
 export function ContractMetadataFields({
   contract,
   disabled,
   onFieldChange,
   onCurrencyChange,
+  errors,
+  account = false,
 }: {
-  contract: Contract
+  contract: ContractMetadata
   disabled: boolean
-  onFieldChange: <Key extends keyof Contract>(
-    key: Key,
-    value: Contract[Key],
+  onFieldChange: (
+    ...field: {
+      [Key in keyof ContractMetadata]: [Key, ContractMetadata[Key]]
+    }[keyof ContractMetadata]
   ) => void
   onCurrencyChange: (currency: string) => void
+  errors?: Partial<Record<keyof ContractMetadata, { message?: string }>>
+  account?: boolean
 }) {
+  const issue = (name: keyof ContractMetadata) =>
+    errors?.[name]?.message && (
+      <p role="alert" className="text-xs text-destructive">
+        {errors[name].message}
+      </p>
+    )
   return (
     <fieldset
       disabled={disabled}
@@ -34,6 +47,7 @@ export function ContractMetadataFields({
           placeholder="e.g. Services Agreement"
           required
         />
+        {issue('title')}
       </div>
       <div className={`${fieldClass}`}>
         <Label htmlFor="counterparty">Counterparty *</Label>
@@ -44,6 +58,7 @@ export function ContractMetadataFields({
           placeholder="Company or person"
           required
         />
+        {issue('counterparty')}
       </div>
       <div className={`${fieldClass}`}>
         <Label htmlFor="contract-status">Status</Label>
@@ -54,6 +69,7 @@ export function ContractMetadataFields({
           items={contractStatusSchema.options}
           onValueChange={(status) => onFieldChange('status', status)}
         />
+        {issue('status')}
       </div>
       <div className={`${fieldClass}`}>
         <Label htmlFor="tags">Tags</Label>
@@ -68,6 +84,7 @@ export function ContractMetadataFields({
           }
           placeholder="Services, Technology"
         />
+        {issue('tags')}
       </div>
       <div className={`${fieldClass}`}>
         <Label htmlFor="effective">Effective date</Label>
@@ -77,6 +94,7 @@ export function ContractMetadataFields({
           value={contract.effective}
           onChange={(value) => onFieldChange('effective', value)}
         />
+        {issue('effective')}
       </div>
       <div className={`${fieldClass}`}>
         <Label htmlFor="expiry">Expiry date</Label>
@@ -86,6 +104,7 @@ export function ContractMetadataFields({
           value={contract.expiry}
           onChange={(value) => onFieldChange('expiry', value)}
         />
+        {issue('expiry')}
       </div>
       <div className={`${fieldClass}`}>
         <Label htmlFor="value">Contract value</Label>
@@ -95,6 +114,7 @@ export function ContractMetadataFields({
           onChange={(e) => onFieldChange('value', e.target.value)}
           placeholder="Optional"
         />
+        {issue('value')}
       </div>
       <div className={`${fieldClass}`}>
         <Label htmlFor="currency">Currency</Label>
@@ -102,9 +122,16 @@ export function ContractMetadataFields({
           id="currency"
           disabled={disabled}
           value={contract.currency}
-          items={['USD', 'EUR', 'GBP', 'CAD', 'LBP']}
+          items={
+            account &&
+            contract.currency &&
+            !currencies.includes(contract.currency)
+              ? [...currencies, contract.currency]
+              : currencies
+          }
           onValueChange={onCurrencyChange}
         />
+        {issue('currency')}
       </div>
       <div className={`${fieldClass}`}>
         <Label htmlFor="payment">Payment terms</Label>
@@ -115,6 +142,7 @@ export function ContractMetadataFields({
           onChange={(e) => onFieldChange('payment', e.target.value)}
           placeholder="e.g. Net 30 days"
         />
+        {issue('payment')}
       </div>
       <div className={`${fieldClass}`}>
         <Label htmlFor="renewal">Renewal clause</Label>
@@ -125,6 +153,7 @@ export function ContractMetadataFields({
           onChange={(e) => onFieldChange('renewal', e.target.value)}
           placeholder="Optional"
         />
+        {issue('renewal')}
       </div>
       <div className={`${fieldClass} col-span-full`}>
         <Label htmlFor="notes">Internal notes</Label>
@@ -134,6 +163,7 @@ export function ContractMetadataFields({
           onChange={(e) => onFieldChange('notes', e.target.value)}
           placeholder="Add a note for your team..."
         />
+        {issue('notes')}
       </div>
     </fieldset>
   )

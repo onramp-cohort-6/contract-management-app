@@ -10,7 +10,11 @@ import type { Contract } from '@/lib/demo-models'
 import { RefreshCw } from 'lucide-react'
 import { formatDate } from '@/lib/demo-data'
 
-export function ContractHistory({ contract: c }: { contract: Contract }) {
+export function ContractHistory({
+  contract: c,
+}: {
+  contract: Pick<Contract, 'history'>
+}) {
   return (
     <Card>
       <CardHeader>

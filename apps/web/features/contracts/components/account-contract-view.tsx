@@ -1,10 +1,13 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { FileText } from 'lucide-react'
-import { contractParamsSchema, type ContractRecord } from '@pactly/contracts'
+import { contractParamsSchema } from '@pactly/contracts'
+import { detailOptions, type ContractScope } from '../account-queries'
+import type { ContractActions } from './account-contract-manager'
 import type { AccountRequest } from '@/features/auth/session-client'
 import { WorkspaceEmptyState } from '@/features/workspace/components/workspace-empty-state'
 import { buttonVariants } from '@/components/ui/button'
@@ -17,17 +20,20 @@ import { ContractDetailSkeleton } from './contract-detail-skeleton'
 import { LoadFailure } from './load-failure'
 
 export function AccountContractView({
-  organizationId,
+  scope,
+  actions,
   contractId,
   request,
   reconcile,
 }: {
-  organizationId: string
+  scope: ContractScope
+  actions: ContractActions
   contractId: string
   request: AccountRequest
   reconcile: () => Promise<void>
 }) {
   // Return to the same filters and page of the list.
+  const { organizationId } = scope
   const backHref = contractHref({
     organizationId,
     query: readContractQuery(useSearchParams()),
@@ -36,47 +42,22 @@ export function AccountContractView({
     organizationId,
     contractId,
   }).success
-  const [contract, setContract] = useState<ContractRecord>()
-  const [missing, setMissing] = useState(!valid)
-  const [error, setError] = useState('')
-  const generation = useRef(0)
+  const detail = useQuery({
+    ...detailOptions(scope, request, contractId),
+    enabled: valid,
+  })
+  const status =
+    detail.error instanceof ApiError ? detail.error.status : undefined
+  const missing = !valid || status === 404
+  const contract = detail.error || detail.isFetching ? undefined : detail.data
   const reconciled = useRef(false)
-
-  const refresh = useCallback(async () => {
-    if (!valid) return
-    const version = ++generation.current
-    try {
-      const result = await request((api) =>
-        api.contract(organizationId, contractId),
-      )
-      if (generation.current !== version) return
-      setContract(result.contract)
-      setMissing(false)
-      setError('')
-      reconciled.current = false
-    } catch (cause) {
-      if (generation.current !== version) return
-      const status = cause instanceof ApiError ? cause.status : undefined
-      if (status === 401 || status === 404) setContract(undefined)
-      if (status === 404) {
-        setMissing(true)
-        setError('')
-      } else setError(errorMessage(cause))
-      // A 404 can mean lost membership. Reconciling changes `request` and runs
-      // this again, so check only once per failure.
-      if ((status === 401 || status === 404) && !reconciled.current) {
-        reconciled.current = true
-        await reconcile()
-      }
-    }
-  }, [organizationId, contractId, valid, request, reconcile])
-
   useEffect(() => {
-    void refresh()
-    return () => {
-      generation.current++
+    if (!detail.error) reconciled.current = false
+    if ((status === 401 || status === 404) && !reconciled.current) {
+      reconciled.current = true
+      void reconcile()
     }
-  }, [refresh])
+  }, [detail.error, status, reconcile])
 
   if (missing)
     return (
@@ -94,13 +75,10 @@ export function AccountContractView({
         />
       </Card>
     )
-  const failure = error && (
+  const failure = detail.error && (
     <LoadFailure
-      message={error}
-      onRetry={() => {
-        setError('')
-        void refresh()
-      }}
+      message={errorMessage(detail.error)}
+      onRetry={() => void detail.refetch()}
     />
   )
   if (!contract)
@@ -115,7 +93,11 @@ export function AccountContractView({
   return (
     <>
       {failure}
-      <AccountContractDetail contract={contract} backHref={backHref} />
+      <AccountContractDetail
+        contract={contract}
+        backHref={backHref}
+        actions={actions}
+      />
     </>
   )
 }
