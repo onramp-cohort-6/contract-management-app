@@ -1,9 +1,9 @@
-import type {
-  ContractRecord,
-  ContractStatus,
-  ContractSummary,
+import {
+  contractListQuerySchema,
+  type ContractRecord,
+  type ContractStatus,
+  type ContractSummary,
 } from '@pactly/contracts'
-import { dateFromNow } from '@/lib/demo-data'
 import type { ContractMetadata, Status } from '@/lib/demo-models'
 import { PAGE_SIZE, type ContractQuery } from './contract-query'
 
@@ -21,32 +21,71 @@ export const accountStatuses = {
   Terminated: 'terminated',
 } as const satisfies Record<Status, ContractStatus>
 
-// Translates the library's URL filters into the API's list query.
-export function contractListRequest(
-  query: ContractQuery,
-  today = dateFromNow(0),
-  soon = dateFromNow(30),
+function utcDate(now: Date, offset = 0) {
+  const date = new Date(now)
+  date.setUTCDate(date.getUTCDate() + offset)
+  return date.toISOString().slice(0, 10)
+}
+
+export function accountDaysRemaining(expiry: string | null, now = new Date()) {
+  return expiry
+    ? (Date.parse(expiry) - Date.parse(utcDate(now))) / 86_400_000
+    : null
+}
+
+// Prefer the stored spelling for saved links and keep unknown tags removable.
+export function accountTagSelection(
+  selected: string[],
+  available: string[] = [],
 ) {
+  const names = new Map(available.map((tag) => [tag.toLowerCase(), tag]))
+  const unique = new Map<string, string>()
+  for (const tag of selected) {
+    const key = tag.toLowerCase()
+    if (!unique.has(key)) unique.set(key, names.get(key) ?? tag)
+  }
+  return [...unique.values()]
+}
+
+// Translates the library's URL filters into the API's list query.
+export function contractListRequest(query: ContractQuery, now = new Date()) {
+  const today = utcDate(now)
+  const soon = utcDate(now, 30)
   const expiring = query.status === 'Expiring soon'
   const { from, to } = query
   return {
-    search: query.search.trim().slice(0, 250),
+    search: query.search.trim(),
     status:
       query.status === 'All'
         ? undefined
         : query.status === 'Expiring soon'
           ? accountStatuses.Active
           : accountStatuses[query.status],
-    tag: query.tags
-      .filter((tag) => tag.trim() && tag.trim().length <= 80)
-      .slice(0, 20),
+    tag: accountTagSelection(query.tags),
     expiryFrom: (expiring && from < today ? today : from) || undefined,
     expiryTo: (expiring && (!to || to > soon) ? soon : to) || undefined,
     sort: query.sort,
     direction: query.direction,
-    page: Math.min(query.page, 1_000_000),
+    page: query.page,
     pageSize: PAGE_SIZE,
   }
+}
+
+export function accountListFilters(query: ContractQuery, now = new Date()) {
+  const request = contractListRequest(query, now)
+  // Validate the user's range before intersecting it with the UTC window.
+  const validation = contractListQuerySchema.safeParse({
+    ...request,
+    expiryFrom: query.from || undefined,
+    expiryTo: query.to || undefined,
+  })
+  if (!validation.success) return { error: validation.error.issues[0].message }
+  const empty = Boolean(
+    request.expiryFrom &&
+    request.expiryTo &&
+    request.expiryFrom > request.expiryTo,
+  )
+  return { request, empty }
 }
 
 export function hasContractFilters(query: ContractQuery) {

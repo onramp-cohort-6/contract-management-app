@@ -1,5 +1,5 @@
 import type { ContractRecord } from '@pactly/contracts'
-import { contractDetails } from '../account-contracts'
+import { accountDaysRemaining, contractDetails } from '../account-contracts'
 import { ContractDetailsCard } from './contract-details-card'
 
 export function AccountContractOverview({
@@ -7,5 +7,10 @@ export function AccountContractOverview({
 }: {
   contract: ContractRecord
 }) {
-  return <ContractDetailsCard contract={contractDetails(contract)} />
+  return (
+    <ContractDetailsCard
+      contract={contractDetails(contract)}
+      days={accountDaysRemaining(contract.expiryDate)}
+    />
+  )
 }

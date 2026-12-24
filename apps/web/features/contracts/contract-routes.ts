@@ -8,8 +8,15 @@ export function contractHref({
   id,
   query,
   template,
-}: { id?: string; query?: ContractQuery; template?: string } = {}) {
+  organizationId,
+}: {
+  id?: string
+  query?: ContractQuery
+  template?: string
+  organizationId?: string
+} = {}) {
   const params = query ? queryParams(query) : new URLSearchParams()
+  if (organizationId) params.set('organizationId', organizationId)
   if (id && template) params.set('template', template)
   const path = id ? `/contracts/${encodeURIComponent(id)}` : '/contracts'
   return params.size ? `${path}?${params}` : path
@@ -23,8 +30,10 @@ export function currentContractQuery() {
 export function changeContractQuery(
   patch: Partial<ContractQuery>,
   replace = false,
+  organizationId?: string,
 ) {
   const url = contractHref({
+    organizationId,
     query: { ...currentContractQuery(), ...patch, page: patch.page ?? 1 },
   })
   if (url === window.location.pathname + window.location.search) return

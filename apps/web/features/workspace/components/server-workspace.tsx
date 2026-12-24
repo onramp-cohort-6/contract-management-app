@@ -9,7 +9,12 @@ import {
   useRef,
   useState,
 } from 'react'
-import { useParams, usePathname, useRouter } from 'next/navigation'
+import {
+  useParams,
+  usePathname,
+  useRouter,
+  useSearchParams,
+} from 'next/navigation'
 import {
   createOrganizationIntentSchema,
   type CreateOrganizationIntent,
@@ -71,7 +76,9 @@ export function ServerWorkspace() {
 
   if (failure) return <WorkspaceError message={failure} />
   return connection ? (
-    <ConnectedWorkspace {...connection} />
+    <Suspense fallback={<WorkspacePending />}>
+      <ConnectedWorkspace {...connection} />
+    </Suspense>
   ) : (
     <WorkspacePending />
   )
@@ -352,6 +359,9 @@ function AccountWorkspace({
   const router = useRouter()
   const section = workspacePage(usePathname())
   const { id: contractId } = useParams<{ id?: string }>()
+  const params = useSearchParams()
+  const linkedOrganization =
+    section === 'Contracts' ? params.get('organizationId') : null
   const [selected, setSelected] = useState('')
   const [dialog, setDialog] = useState<'create' | 'accept' | null>(null)
   const [pending, setPending] = useState(() => {
@@ -372,7 +382,16 @@ function AccountWorkspace({
     },
     [],
   )
+  const linked = account.organizations.find(
+    ({ id }) => id === linkedOrganization,
+  )
+  const unavailable = linkedOrganization !== null && !linked
+  // Keep the linked workspace selected when navigating away from contracts.
+  useEffect(() => {
+    if (linked) setSelected(linked.id)
+  }, [linked])
   const current =
+    linked ??
     account.organizations.find(({ id }) => id === selected) ??
     account.organizations[0]
   // Key the scope to the tenant selection, even if the user switches away and back.
@@ -508,6 +527,7 @@ function AccountWorkspace({
   return (
     <>
       <WorkspaceShell
+        accountMode
         page={section}
         org={current}
         workspaces={account.organizations}
@@ -560,6 +580,20 @@ function AccountWorkspace({
               reconcile={reconcile}
             />
           </Suspense>
+        ) : unavailable ? (
+          <Card>
+            <WorkspaceEmptyState
+              icon={<Building2 aria-hidden="true" />}
+              title="Workspace unavailable"
+              description="This link requires access to a workspace you cannot open."
+              action={
+                <Button onClick={() => router.push('/dashboard')}>
+                  Back to dashboard
+                </Button>
+              }
+              className="py-12"
+            />
+          </Card>
         ) : section === 'Contracts' && contractId ? (
           <Suspense fallback={<ContractDetailSkeleton />}>
             <AccountContractView

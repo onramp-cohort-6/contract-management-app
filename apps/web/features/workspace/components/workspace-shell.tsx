@@ -28,6 +28,7 @@ import { Label } from '@/components/ui/label'
 import { PactlySelect } from '@/components/pactly-select'
 import type { Role } from '@/lib/demo-models'
 import type { WorkspacePage } from './workspace-frame'
+import { contractHref } from '@/features/contracts/contract-routes'
 
 const navigation: {
   name: WorkspacePage
@@ -53,6 +54,7 @@ export function WorkspaceShell({
   workspaces,
   page,
   contract,
+  accountMode = false,
   profileName,
   profileEmail,
   role,
@@ -71,6 +73,7 @@ export function WorkspaceShell({
   workspaces: WorkspaceLink[]
   page: WorkspacePage
   contract?: { id: string; title: string }
+  accountMode?: boolean
   profileName: string
   profileEmail: string
   role: Role
@@ -295,7 +298,11 @@ export function WorkspaceShell({
             )
             return href ? (
               <Link
-                href={href}
+                href={
+                  accountMode && name === 'Contracts'
+                    ? contractHref({ organizationId: org.id })
+                    : href
+                }
                 className={cn(
                   navItemClass,
                   'transition-colors hover:bg-muted hover:text-foreground',

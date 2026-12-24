@@ -28,7 +28,10 @@ export function AccountContractView({
   reconcile: () => Promise<void>
 }) {
   // Return to the same filters and page of the list.
-  const backHref = contractHref({ query: readContractQuery(useSearchParams()) })
+  const backHref = contractHref({
+    organizationId,
+    query: readContractQuery(useSearchParams()),
+  })
   const valid = contractParamsSchema.safeParse({
     organizationId,
     contractId,
@@ -54,8 +57,8 @@ export function AccountContractView({
     } catch (cause) {
       if (generation.current !== version) return
       const status = cause instanceof ApiError ? cause.status : undefined
+      if (status === 401 || status === 404) setContract(undefined)
       if (status === 404) {
-        setContract(undefined)
         setMissing(true)
         setError('')
       } else setError(errorMessage(cause))
