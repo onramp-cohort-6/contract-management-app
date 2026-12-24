@@ -21,7 +21,7 @@ import type { createOrganizationService } from './service.js'
 import type { createInvitationService } from './invitation-service.js'
 
 type Organizations = ReturnType<typeof createOrganizationService>
-type TenantLocals = AuthLocals & { organization: OrganizationSummary }
+export type TenantLocals = AuthLocals & { organization: OrganizationSummary }
 type TenantHandler = RequestHandler<
   Record<string, string>,
   unknown,
@@ -61,11 +61,13 @@ export function createOrganizationRouter(
   organizations: Organizations,
   sessions: ReturnType<typeof createSessionService>,
   invitations?: ReturnType<typeof createInvitationService>,
+  contracts?: Router,
 ): Router {
   const router = Router()
   const memberOnly = requireOrganization(organizations)
   const ownerOnly = [memberOnly, requireOrganizationRole('owner')]
   router.use(requireAuth(sessions))
+  if (contracts) router.use(contracts)
   if (invitations) {
     router.get<Record<string, string>, unknown, unknown, unknown, TenantLocals>(
       '/:organizationId/invitations',
