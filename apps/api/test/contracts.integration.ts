@@ -243,13 +243,19 @@ test('contracts with PostgreSQL', async (t) => {
       assert.deepEqual(retagged.tags, [])
       assert.deepEqual(await tagNames(org), [])
 
-      assert.equal(await status(org, path, owner, 'DELETE'), 204)
+      assert.equal(
+        await status(org, path, owner, 'DELETE', { version: 3 }),
+        204,
+      )
       assert.equal(await status(org, path, owner), 404)
       assert.equal(
         await status(org, path, owner, 'PATCH', { version: 4, title: 'Back' }),
         404,
       )
-      assert.equal(await status(org, path, owner, 'DELETE'), 404)
+      assert.equal(
+        await status(org, path, owner, 'DELETE', { version: 3 }),
+        404,
+      )
       assert.equal((await list(org)).total, 0)
       // Deletion is soft, so the record and its history remain.
       const kept = await db.contract.findUniqueOrThrow({
@@ -289,6 +295,15 @@ test('contracts with PostgreSQL', async (t) => {
       ])
         assert.equal(await status(org, path, owner, 'PATCH', body), 400)
       assert.equal(await status(org, '/contracts/not-a-uuid', owner), 400)
+      assert.equal(await status(org, path, owner, 'DELETE'), 400)
+      assert.equal(
+        await status(org, path, owner, 'DELETE', { version: 0 }),
+        400,
+      )
+      assert.equal(
+        await status(org, path, owner, 'DELETE', { version: 1 }, false),
+        403,
+      )
       assert.equal(await status(org, `/contracts/${randomUUID()}`, owner), 404)
       assert.equal(
         await status(org, '/contracts', owner, 'POST', minimal, false),
@@ -317,7 +332,7 @@ test('contracts with PostgreSQL', async (t) => {
         { version: 1, title: 'New' },
         [404, 404, 403, 404, 401],
       ],
-      ['DELETE', missing, undefined, [404, 403, 403, 404, 401]],
+      ['DELETE', missing, { version: 1 }, [404, 403, 403, 404, 401]],
     ]
     for (const [method, path, body, expected] of cases) {
       const actual = []
@@ -328,7 +343,7 @@ test('contracts with PostgreSQL', async (t) => {
     const path = `/contracts/${id}`
     const change = { version: 1, title: 'New' }
     assert.equal(await status(org, path, viewer, 'PATCH', change), 403)
-    assert.equal(await status(org, path, editor, 'DELETE'), 403)
+    assert.equal(await status(org, path, editor, 'DELETE', { version: 1 }), 403)
     assert.equal(await status(org, path, editor, 'PATCH', change), 200)
   })
 
@@ -357,7 +372,7 @@ test('contracts with PostgreSQL', async (t) => {
       for (const [method, body] of [
         ['GET', undefined],
         ['PATCH', change],
-        ['DELETE', undefined],
+        ['DELETE', { version: 1 }],
       ] as const) {
         // Through the caller's own tenant, and as a non-member of the other.
         assert.equal(await status(first, path, owner, method, body), 404)
@@ -423,6 +438,29 @@ test('contracts with PostgreSQL', async (t) => {
     },
   )
 
+  await t.test(
+    'only tags linked to live contracts appear in filter options',
+    async () => {
+      const org = await workspace('deleted-tags')
+      const archived = await create(org, { tags: ['Archived', 'Shared'] })
+      await create(org, { tags: ['Shared'] })
+      assert.deepEqual(await tagNames(org, viewer), ['Archived', 'Shared'])
+      assert.equal(
+        await status(org, `/contracts/${archived.id}`, owner, 'DELETE', {
+          version: archived.version,
+        }),
+        204,
+      )
+      assert.equal(
+        await db.contractTag.count({
+          where: { tenantId: org, contractId: archived.id },
+        }),
+        2,
+      )
+      assert.deepEqual(await tagNames(org, viewer), ['Shared'])
+    },
+  )
+
   await t.test('concurrent contracts share new tags', async () => {
     const org = await workspace('shared-tags')
     const names = ['Alpha', 'Beta', 'Gamma', 'Delta']
@@ -472,13 +510,39 @@ test('contracts with PostgreSQL', async (t) => {
     )
     assert.equal(edit.status, 403)
     const removal = await whileBlocked(downgrade(owner.id, 'editor'), () =>
-      request(org, path, owner, 'DELETE'),
+      request(org, path, owner, 'DELETE', { version: 1 }),
     )
     assert.equal(removal.status, 403)
     const { contracts } = await list(org)
     assert.equal(contracts[0].title, 'Agreement')
     assert.equal(contracts[0].version, 1)
   })
+
+  await t.test(
+    'a stale delete cannot hide a newer edit, including after waiting for its lock',
+    async () => {
+      const org = await workspace('stale-delete')
+      const { id } = await create(org)
+      const path = `/contracts/${id}`
+      const remove = () => request(org, path, owner, 'DELETE', { version: 1 })
+      const blocked = await whileBlocked(
+        (tx) =>
+          tx.contract.update({
+            where: { id },
+            data: { title: 'New revision', version: 2 },
+          }),
+        remove,
+      )
+      assert.equal(blocked.status, 409)
+      assert.equal((await blocked.json()).code, 'contract_version_conflict')
+      assert.equal((await remove()).status, 409)
+      assert.equal((await list(org)).contracts[0].title, 'New revision')
+      assert.equal(
+        await status(org, path, owner, 'DELETE', { version: 2 }),
+        204,
+      )
+    },
+  )
 
   await t.test(
     'an edit waiting on a deletion finds nothing to change',
@@ -540,6 +604,25 @@ test('contracts with PostgreSQL', async (t) => {
       ['draft', 'active', owner.id],
       ['active', 'expired', null],
     ])
+
+    // Simulate overlapping transactions whose start times disagree with write order.
+    const events = await db.contractStatusHistory.findMany({
+      where: { tenantId: org, contractId: created.id },
+      orderBy: { contractVersion: 'asc' },
+    })
+    assert.deepEqual(
+      events.map((event) => event.contractVersion),
+      [1, 2, 4],
+    )
+    await db.contractStatusHistory.update({
+      where: { id: events[2].id },
+      data: { changedAt: new Date('2000-01-01T00:00:00Z') },
+    })
+    const reread = await contractFrom(
+      await request(org, `/contracts/${created.id}`, viewer),
+      200,
+    )
+    assert.deepEqual(changes(reread), changes(reactivated))
 
     const pastDue = await create(org, {
       status: 'active',
@@ -609,6 +692,9 @@ test('contracts with PostgreSQL', async (t) => {
       '?sort=notes',
       '?status=pending',
       '?expiryFrom=tomorrow',
+      '?expiryFrom=2027-01-02&expiryTo=2027-01-01',
+      '?search=' + 'a'.repeat(251),
+      '?' + Array.from({ length: 21 }, (_, i) => `tag=tag-${i}`).join('&'),
       '?tenantId=1',
     ])
       assert.equal(await status(org, `/contracts${query}`, owner), 400, query)
