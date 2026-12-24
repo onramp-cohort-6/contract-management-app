@@ -31,6 +31,8 @@ export const logoutRequestSchema = z.strictObject({
 export const logoutResponseSchema = z.object({ success: z.literal(true) })
 const apiErrorCodeSchema = z.enum([
   'contract_version_conflict',
+  'contract_creation_conflict',
+  'contract_creation_unavailable',
   'logout_session_mismatch',
   'organization_creation_conflict',
   'organization_creation_unavailable',
@@ -281,6 +283,11 @@ export const deleteContractRequestSchema = z.strictObject({
   version: z.int().positive(),
 })
 
+export const createContractIntentSchema =
+  createContractRequestSchema.safeExtend({
+    requestId: z.uuid(),
+  })
+
 // A partial update can omit one side of a pair. The API must also validate the
 // merged record before saving it.
 export const updateContractRequestSchema = z
@@ -378,6 +385,7 @@ export type ContractSummary = z.infer<typeof contractSummarySchema>
 export type ContractStatusChange = z.infer<typeof contractStatusChangeSchema>
 export type ContractRecord = z.infer<typeof contractSchema>
 export type CreateContractRequest = z.infer<typeof createContractRequestSchema>
+export type CreateContractIntent = z.infer<typeof createContractIntentSchema>
 export type UpdateContractRequest = z.infer<typeof updateContractRequestSchema>
 export type DeleteContractRequest = z.infer<typeof deleteContractRequestSchema>
 export type ContractListQuery = z.infer<typeof contractListQuerySchema>

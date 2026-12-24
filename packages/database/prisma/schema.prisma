@@ -163,6 +163,8 @@ model Contract {
   // Incremented by every update so stale edits can be rejected.
   version       Int                     @default(1)
   createdById   String                  @map("created_by") @db.Uuid
+  creationRequestId String?             @map("creation_request_id") @db.Uuid
+  creationDigest String?                @map("creation_digest") @db.Char(64)
   createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt     DateTime?               @map("deleted_at") @db.Timestamptz(6)
@@ -172,6 +174,7 @@ model Contract {
   statusHistory ContractStatusHistory[]
 
   @@unique([tenantId, id])
+  @@unique([tenantId, createdById, creationRequestId], map: "contracts_creation_intent_key")
   @@index([tenantId, status, expiryDate])
   @@index([tenantId, updatedAt])
   @@index([createdById])

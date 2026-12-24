@@ -2,6 +2,7 @@ import { Router, type Request } from 'express'
 import {
   contractListQuerySchema,
   contractParamsSchema,
+  createContractIntentSchema,
   createContractRequestSchema,
   deleteContractRequestSchema,
   tagListResponseSchema,
@@ -54,15 +55,17 @@ export function createContractRouter(
     '/:organizationId/contracts',
     ...writersOnly,
     async (req, res) => {
-      const body = createContractRequestSchema.safeParse(req.body)
+      const body = createContractIntentSchema
+        .or(createContractRequestSchema)
+        .safeParse(req.body)
       if (!body.success) throw new HttpError(400, 'Invalid contract details')
       const { organization, user } = res.locals
-      const contract = await contracts.create(
+      const { contract, created } = await contracts.create(
         organization.id,
         user.id,
         body.data,
       )
-      res.status(201).json({ contract })
+      res.status(created ? 201 : 200).json({ contract })
     },
   )
   router.get<Params, unknown, unknown, unknown, TenantLocals>(

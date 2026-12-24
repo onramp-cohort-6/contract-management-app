@@ -1,4 +1,5 @@
-import type { Database, Prisma } from '@pactly/database'
+import { createHash } from 'node:crypto'
+import { type Database, Prisma } from '@pactly/database'
 import {
   contractDatesInOrder,
   contractListResponseSchema,
@@ -267,45 +268,103 @@ export function createContractService(db: Database) {
       return detailResponse(row)
     },
 
-    create(
+    async create(
       tenantId: string,
       actorId: string,
-      { tags, ...input }: CreateContractRequest,
-    ): Promise<ContractRecord> {
-      return withOrganizationRole(
-        db,
-        tenantId,
-        actorId,
-        { roles: contractWriters, lock: 'share' },
-        async (tx) => {
-          const { status, expiredBySystem } = resolveContractStatus(
-            input.status,
-            input.expiryDate ?? null,
-            utcToday(),
-          )
-          const { id, version } = await tx.contract.create({
-            data: {
-              ...input,
+      {
+        requestId,
+        tags,
+        ...input
+      }: CreateContractRequest & { requestId?: string },
+    ) {
+      const creationDigest = requestId
+        ? createHash('sha256')
+            .update(JSON.stringify({ ...input, tags }))
+            .digest('hex')
+        : undefined
+      const access = { roles: contractWriters, lock: 'share' as const }
+      try {
+        const contract = await withOrganizationRole(
+          db,
+          tenantId,
+          actorId,
+          access,
+          async (tx) => {
+            const { status, expiredBySystem } = resolveContractStatus(
+              input.status,
+              input.expiryDate ?? null,
+              utcToday(),
+            )
+            const { id, version } = await tx.contract.create({
+              data: {
+                ...input,
+                tenantId,
+                createdById: actorId,
+                creationRequestId: requestId,
+                creationDigest,
+                status,
+                effectiveDate: toDate(input.effectiveDate),
+                expiryDate: toDate(input.expiryDate),
+              },
+              select: { id: true, version: true },
+            })
+            await replaceTags(tx, tenantId, id, tags)
+            await recordStatus(tx, {
               tenantId,
-              createdById: actorId,
-              status,
-              effectiveDate: toDate(input.effectiveDate),
-              expiryDate: toDate(input.expiryDate),
-            },
-            select: { id: true, version: true },
-          })
-          await replaceTags(tx, tenantId, id, tags)
-          await recordStatus(tx, {
-            tenantId,
-            contractId: id,
-            contractVersion: version,
-            previousStatus: null,
-            newStatus: status,
-            changedById: expiredBySystem ? null : actorId,
-          })
-          return detailResponse(await readContract(tx, tenantId, id))
-        },
-      )
+              contractId: id,
+              contractVersion: version,
+              previousStatus: null,
+              newStatus: status,
+              changedById: expiredBySystem ? null : actorId,
+            })
+            return detailResponse(await readContract(tx, tenantId, id))
+          },
+        )
+        return { contract, created: true }
+      } catch (error) {
+        if (
+          !requestId ||
+          !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+          error.code !== 'P2002'
+        )
+          throw error
+        // The losing insert rolls back. Recheck authority before reading the winner.
+        return withOrganizationRole(
+          db,
+          tenantId,
+          actorId,
+          access,
+          async (tx) => {
+            const existing = await tx.contract.findUnique({
+              where: {
+                tenantId_createdById_creationRequestId: {
+                  tenantId,
+                  createdById: actorId,
+                  creationRequestId: requestId,
+                },
+              },
+              select: { id: true, creationDigest: true, deletedAt: true },
+            })
+            if (!existing) throw error
+            if (existing.creationDigest !== creationDigest)
+              throw new HttpError(
+                409,
+                'This creation request already has different details',
+                'contract_creation_conflict',
+              )
+            if (existing.deletedAt)
+              throw new HttpError(
+                404,
+                'The contract was deleted',
+                'contract_creation_unavailable',
+              )
+            const contract = detailResponse(
+              await readContract(tx, tenantId, existing.id),
+            )
+            return { contract, created: false }
+          },
+        )
+      }
     },
 
     update(
