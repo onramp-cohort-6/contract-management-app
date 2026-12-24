@@ -335,16 +335,18 @@ export function createContractService(db: Database) {
           actorId,
           access,
           async (tx) => {
-            const existing = await tx.contract.findUnique({
-              where: {
-                tenantId_createdById_creationRequestId: {
-                  tenantId,
-                  createdById: actorId,
-                  creationRequestId: requestId,
-                },
-              },
-              select: { id: true, creationDigest: true, deletedAt: true },
-            })
+            // Keep edits and deletion out of the gap between Prisma's row and
+            // relation reads. Concurrent replays can share this lock.
+            const [existing] = await tx.$queryRaw<
+              { id: string; creationDigest: string; deletedAt: Date | null }[]
+            >`
+              SELECT id, creation_digest AS "creationDigest", deleted_at AS "deletedAt"
+              FROM contracts
+              WHERE tenant_id = ${tenantId}::uuid
+                AND created_by = ${actorId}::uuid
+                AND creation_request_id = ${requestId}::uuid
+              FOR SHARE
+            `
             if (!existing) throw error
             if (existing.creationDigest !== creationDigest)
               throw new HttpError(
