@@ -2,16 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { FileText } from 'lucide-react'
 import { contractParamsSchema, type ContractRecord } from '@pactly/contracts'
 import type { AccountRequest } from '@/features/auth/session-client'
 import { WorkspaceEmptyState } from '@/features/workspace/components/workspace-empty-state'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { ApiError, errorMessage } from '@/lib/api-client'
+import { readContractQuery } from '../contract-query'
 import { contractHref } from '../contract-routes'
 import { AccountContractDetail } from './account-contract-detail'
 import { ContractDetailSkeleton } from './contract-detail-skeleton'
+import { LoadFailure } from './load-failure'
 
 export function AccountContractView({
   organizationId,
@@ -24,6 +27,8 @@ export function AccountContractView({
   request: AccountRequest
   reconcile: () => Promise<void>
 }) {
+  // Return to the same filters and page of the list.
+  const backHref = contractHref({ query: readContractQuery(useSearchParams()) })
   const valid = contractParamsSchema.safeParse({
     organizationId,
     contractId,
@@ -78,7 +83,7 @@ export function AccountContractView({
           title="Contract not found in this workspace"
           description="It may have been deleted, or it may belong to another workspace."
           action={
-            <Link className={buttonVariants()} href={contractHref()}>
+            <Link className={buttonVariants()} href={backHref}>
               Back to contracts
             </Link>
           }
@@ -87,19 +92,13 @@ export function AccountContractView({
       </Card>
     )
   const failure = error && (
-    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
-      <p role="alert">{error}</p>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          setError('')
-          void refresh()
-        }}
-      >
-        Retry
-      </Button>
-    </div>
+    <LoadFailure
+      message={error}
+      onRetry={() => {
+        setError('')
+        void refresh()
+      }}
+    />
   )
   if (!contract)
     return failure ? (
@@ -113,7 +112,7 @@ export function AccountContractView({
   return (
     <>
       {failure}
-      <AccountContractDetail contract={contract} />
+      <AccountContractDetail contract={contract} backHref={backHref} />
     </>
   )
 }
