@@ -35,8 +35,8 @@ import {
   type AccountSnapshot,
   type AccountRequest,
 } from '@/features/auth/session-client'
-import { AccountContractView } from '@/features/contracts/components/account-contract-view'
-import { AccountContracts } from '@/features/contracts/components/account-contracts'
+import { AccountContractManager } from '@/features/contracts/components/account-contract-manager'
+import { AccountQueryProvider } from '@/components/account-query-provider'
 import { ContractDetailSkeleton } from '@/features/contracts/components/contract-detail-skeleton'
 import { ContractLibrarySkeleton } from '@/features/contracts/components/contract-library-skeleton'
 import { AccountMembers } from '@/features/members/components/account-members'
@@ -594,24 +594,33 @@ function AccountWorkspace({
               className="py-12"
             />
           </Card>
-        ) : section === 'Contracts' && contractId ? (
-          <Suspense fallback={<ContractDetailSkeleton />}>
-            <AccountContractView
-              key={`${current.id}:${contractId}`}
-              organizationId={current.id}
-              contractId={contractId}
-              request={request}
-              reconcile={reconcile}
-            />
-          </Suspense>
         ) : section === 'Contracts' ? (
-          <Suspense fallback={<ContractLibrarySkeleton />}>
-            <AccountContracts
-              key={current.id}
-              organizationId={current.id}
-              request={request}
-              reconcile={reconcile}
-            />
+          <Suspense
+            fallback={
+              contractId ? (
+                <ContractDetailSkeleton />
+              ) : (
+                <ContractLibrarySkeleton />
+              )
+            }
+          >
+            <AccountQueryProvider
+              key={`${account.revision}:${current.id}:${current.role}`}
+            >
+              <AccountContractManager
+                key={contractId ?? 'library'}
+                scope={{
+                  userId: account.user.id,
+                  revision: account.revision,
+                  organizationId: current.id,
+                }}
+                role={current.role}
+                intentKey={`pactly:contract-creation:${apiOrigin}:${account.user.id}:${current.id}`}
+                contractId={contractId}
+                request={request}
+                reconcile={reconcile}
+              />
+            </AccountQueryProvider>
           </Suspense>
         ) : (
           deferredSection && (

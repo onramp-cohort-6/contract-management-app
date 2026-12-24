@@ -1,12 +1,11 @@
 'use client'
-import Link from 'next/link'
-import { emptyClass, pageHeadingClass } from '@/components/layout-classes'
+import { ContractHeading } from './contract-heading'
+import { emptyClass } from '@/components/layout-classes'
 import { useState } from 'react'
-import { ArrowLeft, Download, RefreshCw } from 'lucide-react'
-import { Button, buttonVariants } from '@/components/ui/button'
-import { Badge } from '@/components/badge'
+import { Download, RefreshCw } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { formatDate, type Contract, type Template } from '@/lib/demo-data'
+import { type Contract, type Template } from '@/lib/demo-data'
 import { analyze, type Source } from '../mock-analysis'
 import type { ContractDetailPatch } from '../contract-save'
 import { ContractComparison } from './contract-comparison'
@@ -98,65 +97,22 @@ export function ContractDetail({
   )
   return (
     <>
-      <Link className={buttonVariants({ variant: 'link' })} href={backHref}>
-        <ArrowLeft size={14} /> Back to contracts
-      </Link>
-      <div className={`${pageHeadingClass} mt-5 mb-5!`}>
-        <div>
-          <div className="flex min-w-0 flex-wrap items-center gap-2 [&>h1]:basis-full">
-            <h1>{c.title}</h1>
-            <Badge value={c.status} />
-            <Badge value={c.processing} />
-          </div>
-          <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
-            {c.counterparty} <span className="mx-2">·</span> Last updated{' '}
-            {formatDate(c.updated)}
-          </p>
-        </div>
-        <div className="button-row flex max-w-full min-w-0 flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="default"
-            type="button"
-            disabled={!c.documentKey && !c.text.trim()}
-            onClick={onDownload}
-          >
-            <Download size={14} /> Download
-          </Button>
-          {canEdit && (
-            <>
-              <Button
-                variant="outline"
-                size="default"
-                type="button"
-                onClick={onEdit}
-              >
-                Edit contract
-              </Button>
-              {c.status === 'Draft' && (
-                <Button
-                  variant="default"
-                  size="default"
-                  type="button"
-                  onClick={() => onStatus('Active')}
-                >
-                  Activate
-                </Button>
-              )}
-              {c.status === 'Active' && (
-                <Button
-                  variant="destructive"
-                  size="default"
-                  type="button"
-                  onClick={() => onStatus('Terminated')}
-                >
-                  Terminate
-                </Button>
-              )}
-            </>
-          )}
-        </div>
-      </div>
+      <ContractHeading
+        contract={c}
+        backHref={backHref}
+        onEdit={canEdit ? onEdit : undefined}
+        onStatus={canEdit ? onStatus : undefined}
+      >
+        <Button
+          variant="outline"
+          size="default"
+          type="button"
+          disabled={!c.documentKey && !c.text.trim()}
+          onClick={onDownload}
+        >
+          <Download size={14} /> Download
+        </Button>
+      </ContractHeading>
       <Tabs
         value={tab}
         onValueChange={(next) => {

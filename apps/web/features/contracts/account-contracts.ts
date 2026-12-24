@@ -121,6 +121,7 @@ export function hasContractFilters(query: ContractQuery) {
 
 export function contractRow(contract: ContractSummary) {
   return {
+    version: contract.version,
     id: contract.id,
     title: contract.title,
     counterparty: contract.counterparty,

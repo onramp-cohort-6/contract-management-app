@@ -13,6 +13,7 @@ export function ConfirmationDialog({
   destructive,
   onClose,
   onConfirm,
+  busy = false,
 }: {
   title: string
   description: string
@@ -21,9 +22,16 @@ export function ConfirmationDialog({
   destructive?: boolean
   onClose: () => void
   onConfirm: () => void
+  busy?: boolean
 }) {
   return (
-    <Modal title={title} description={description} onClose={onClose}>
+    <Modal
+      title={title}
+      description={description}
+      onClose={() => {
+        if (!busy) onClose()
+      }}
+    >
       {children && (
         <div className={`${modalBodyClass}`}>
           <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
@@ -32,12 +40,13 @@ export function ConfirmationDialog({
         </div>
       )}
       <div className={`${modalFooterClass}`}>
-        <Button variant="outline" onClick={onClose}>
+        <Button variant="outline" onClick={onClose} disabled={busy}>
           Cancel
         </Button>
         <Button
           variant={destructive ? 'destructive' : 'default'}
           onClick={onConfirm}
+          disabled={busy}
         >
           {confirmLabel}
         </Button>
