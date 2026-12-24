@@ -84,6 +84,20 @@ export type Status = z.infer<typeof contractStatusSchema>
 export type Processing = z.infer<typeof processingSchema>
 export type Role = z.infer<typeof roleSchema>
 export type Contract = z.infer<typeof contractSchema>
+export type ContractMetadata = Pick<
+  Contract,
+  | 'title'
+  | 'counterparty'
+  | 'status'
+  | 'effective'
+  | 'expiry'
+  | 'value'
+  | 'currency'
+  | 'payment'
+  | 'renewal'
+  | 'tags'
+  | 'notes'
+>
 export type Template = z.infer<typeof templateSchema>
 export type Member = z.infer<typeof memberSchema>
 export type Organization = z.infer<typeof organizationSchema>
