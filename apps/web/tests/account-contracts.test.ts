@@ -207,6 +207,17 @@ test('pending results hide old rows, empty messages and pagination', () => {
     )
     assert.match(markup, /Search contracts/)
   }
+  const cleared = list({
+    loading: true,
+    search: '',
+    organizationId: randomUUID(),
+  })
+  assert.match(cleared, /Search contracts/)
+  assert.match(cleared, /Loading contracts/)
+  assert.doesNotMatch(
+    cleared,
+    /Acme Technologies|Showing |No matching contracts/,
+  )
 })
 
 test('account tags use stored spelling and count case variants once, while demo tags stay distinct', () => {

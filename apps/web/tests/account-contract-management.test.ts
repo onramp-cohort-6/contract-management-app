@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
+import type { CreateContractIntent } from '@pactly/contracts'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { createAccountQueryClient } from '../components/account-query-provider'
 import {
@@ -14,6 +15,7 @@ import {
 import {
   contractKeys,
   listOptions,
+  loadContractForEdit,
   refreshContracts,
   tagOptions,
 } from '../features/contracts/account-queries'
@@ -75,7 +77,7 @@ test('the form resolver maps API validation to the existing controls and preserv
   assert.deepEqual(accountFormSchema.parse(contractDefaults(record)), values)
 })
 
-test('a lost creation response survives reopening and retries the original intent', async (t) => {
+function storage(t: TestContext) {
   const entries = new Map<string, string>()
   Object.defineProperty(globalThis, 'sessionStorage', {
     configurable: true,
@@ -86,6 +88,11 @@ test('a lost creation response survives reopening and retries the original inten
     },
   })
   t.after(() => Reflect.deleteProperty(globalThis, 'sessionStorage'))
+  return entries
+}
+
+test('a lost creation response survives reopening and retries the original intent', async (t) => {
+  storage(t)
   const sent: string[] = []
   const api = createApiClient('http://localhost:4001', async (url, init) => {
     assert.equal(
@@ -101,25 +108,150 @@ test('a lost creation response survives reopening and retries the original inten
     return Response.json({ contract: record })
   })
   const request: AccountRequest = (run) => run(api)
-  const create = () =>
+  const create = (pending?: CreateContractIntent) =>
     saveContract(request, scope.organizationId, 'intent', {
       type: 'create',
       values,
+      pending,
     })
   await assert.rejects(create(), ApiError)
-  assert.ok(pendingCreation('intent')?.requestId)
+  const pending = pendingCreation('intent')
+  assert.ok(pending)
   await assert.rejects(
     saveContract(request, scope.organizationId, 'intent', {
       type: 'create',
+      pending,
       values: { ...values, title: 'Different intent' },
     }),
     /original creation request/,
   )
   assert.equal(pendingCreation('another-account'), undefined)
-  assert.equal((await create()).id, record.id)
+  assert.equal((await create(pending)).id, record.id)
   assert.equal(sent.length, 2)
   assert.equal(sent[0], sent[1])
   assert.equal(pendingCreation('intent'), undefined)
+})
+
+test('a retry form keeps its displayed ID after storage clears and cannot replace another intent', async (t) => {
+  const entries = storage(t)
+  const pending = { ...values, requestId: randomUUID() }
+  const sent: string[] = []
+  const api = createApiClient('http://localhost:4001', async (_, init) => {
+    sent.push(JSON.parse(String(init?.body)).requestId)
+    return Response.json({ contract: record })
+  })
+  const retry = () =>
+    saveContract((run) => run(api), scope.organizationId, 'intent', {
+      type: 'create',
+      pending,
+      values,
+    })
+  await retry()
+  assert.deepEqual(sent, [pending.requestId])
+  const newer = { ...pending, requestId: randomUUID() }
+  entries.set('intent', JSON.stringify(newer))
+  await assert.rejects(retry(), /original creation request/)
+  assert.deepEqual(pendingCreation('intent'), newer)
+  assert.deepEqual(sent, [pending.requestId])
+  entries.set('intent', '{')
+  await assert.rejects(retry(), /could not be read/)
+  assert.equal(entries.get('intent'), '{')
+  assert.deepEqual(sent, [pending.requestId])
+})
+
+test('overlapping responses only clear their own readable creation intent', async (t) => {
+  const entries = storage(t)
+  for (const outcome of [
+    'success',
+    'contract_creation_conflict',
+    'contract_creation_unavailable',
+    'unreadable',
+  ] as const) {
+    const gate = Promise.withResolvers<Response>()
+    const first = Promise.withResolvers<Response>()
+    const sent: string[] = []
+    const api = createApiClient('http://localhost:4001', async (_, init) => {
+      sent.push(JSON.parse(String(init?.body)).requestId)
+      return sent.length === 1 ? first.promise : gate.promise
+    })
+    const request: AccountRequest = (run) => run(api)
+    const originalSave = saveContract(request, scope.organizationId, 'intent', {
+      type: 'create',
+      values,
+    })
+    const original = pendingCreation('intent')
+    assert.ok(original)
+    const retry = saveContract(request, scope.organizationId, 'intent', {
+      type: 'create',
+      values,
+      pending: original,
+    })
+    assert.deepEqual(sent, [original.requestId, original.requestId])
+    assert.deepEqual(pendingCreation('intent'), original)
+    first.resolve(Response.json({ contract: record }))
+    await originalSave
+    assert.equal(pendingCreation('intent'), undefined)
+    const newer =
+      outcome === 'unreadable'
+        ? '{'
+        : JSON.stringify({ ...original, requestId: randomUUID() })
+    entries.set('intent', newer)
+    if (outcome === 'success' || outcome === 'unreadable') {
+      gate.resolve(Response.json({ contract: record }))
+      assert.equal((await retry).id, record.id)
+    } else {
+      gate.resolve(
+        Response.json(
+          { error: 'Terminal', code: outcome },
+          {
+            status: outcome === 'contract_creation_conflict' ? 409 : 404,
+          },
+        ),
+      )
+      await assert.rejects(retry, /Terminal/)
+    }
+    assert.equal(entries.get('intent'), newer)
+    entries.clear()
+  }
+})
+
+test('terminal replay errors release a matching intent for the next creation', async (t) => {
+  storage(t)
+  for (const code of [
+    'contract_creation_unavailable',
+    'contract_creation_conflict',
+  ]) {
+    const api = createApiClient('http://localhost:4001', async () =>
+      Response.json(
+        { error: 'Terminal', code },
+        { status: code === 'contract_creation_unavailable' ? 404 : 409 },
+      ),
+    )
+    await assert.rejects(
+      saveContract((run) => run(api), scope.organizationId, 'intent', {
+        type: 'create',
+        values,
+      }),
+      /Terminal/,
+    )
+    assert.equal(pendingCreation('intent'), undefined)
+  }
+})
+
+test('a delayed edit lookup cannot replace a newer creation draft or surface its error', async () => {
+  for (const fail of [false, true]) {
+    const pending = Promise.withResolvers<typeof record>()
+    let current = true
+    const edit = loadContractForEdit(pending.promise, () => current)
+    current = false
+    if (fail) pending.reject(new ApiError('Contract not found', 404))
+    else pending.resolve(record)
+    assert.equal(await edit, undefined)
+  }
+  assert.equal(
+    await loadContractForEdit(Promise.resolve(record), () => true),
+    record,
+  )
 })
 
 test('stale edits and deletes preserve the observed version without retry', async () => {
