@@ -7,7 +7,7 @@ import type { contractListResponseSchema } from '@pactly/contracts'
 import type { AccountRequest } from '@/features/auth/session-client'
 import { ApiError, errorMessage } from '@/lib/api-client'
 import {
-  contractListRequest,
+  accountListFilters,
   contractRow,
   hasContractFilters,
 } from '../account-contracts'
@@ -16,7 +16,6 @@ import {
   changeContractQuery,
   clearedFilters,
   contractHref,
-  currentContractQuery,
 } from '../contract-routes'
 import { ContractLibrarySkeleton } from './contract-library-skeleton'
 import { ContractLibraryView } from './contract-library-view'
@@ -41,15 +40,19 @@ export function AccountContracts({
     z.infer<typeof contractListResponseSchema> & { filters: string }
   >()
   const [tags, setTags] = useState<string[]>([])
-  const [error, setError] = useState('')
+  const [error, setError] = useState<{ filters: string; message: string }>()
   const [attempt, setAttempt] = useState(0)
   const loadedSearch = useRef(query.search)
   const taggedBy = useRef<AccountRequest>(undefined)
   const reconciled = useRef(false)
+  const validation = accountListFilters(query)
 
   useEffect(() => {
     let current = true
     const wanted = readContractQuery(new URLSearchParams(filters))
+    const parsed = accountListFilters(wanted)
+    if (!parsed.request) return
+    const { request: listQuery, empty } = parsed
     async function load() {
       loadedSearch.current = wanted.search
       try {
@@ -57,7 +60,14 @@ export function AccountContracts({
         const withTags = taggedBy.current !== request
         const [list, tagList] = await request((api) =>
           Promise.all([
-            api.contracts(organizationId, contractListRequest(wanted)),
+            empty
+              ? {
+                  contracts: [],
+                  total: 0,
+                  page: listQuery.page,
+                  pageSize: PAGE_SIZE,
+                }
+              : api.contracts(organizationId, listQuery),
             withTags ? api.tags(organizationId) : null,
           ]),
         )
@@ -67,16 +77,18 @@ export function AccountContracts({
           taggedBy.current = request
           setTags(tagList.tags)
         }
-        setError('')
+        setError(undefined)
         const lastPage = Math.max(1, Math.ceil(list.total / PAGE_SIZE))
-        if (list.page > lastPage) changeContractQuery({ page: lastPage }, true)
+        if (list.page > lastPage)
+          changeContractQuery({ page: lastPage }, true, organizationId)
         else setResult({ ...list, filters })
       } catch (cause) {
         if (!current) return
-        setError(errorMessage(cause))
+        setError({ filters, message: errorMessage(cause) })
         // A 404 can mean lost membership. Reconciling changes `request` and
         // loads again, so check only once per failure.
         const status = cause instanceof ApiError ? cause.status : undefined
+        if (status === 401 || status === 404) setResult(undefined)
         if ((status === 401 || status === 404) && !reconciled.current) {
           reconciled.current = true
           await reconcile()
@@ -93,43 +105,41 @@ export function AccountContracts({
     }
   }, [organizationId, filters, request, reconcile, attempt])
 
-  const failure = error && (
-    <LoadFailure
-      message={error}
-      onRetry={() => {
-        setError('')
-        setAttempt((value) => value + 1)
-      }}
-    />
-  )
-  if (!result)
-    return failure ? (
-      <>
-        <h1 className="mb-4">Contracts</h1>
-        {failure}
-      </>
-    ) : (
-      <ContractLibrarySkeleton />
+  const failure = validation.error ? (
+    <p role="alert" className="mb-4 text-sm text-destructive">
+      {validation.error}
+    </p>
+  ) : (
+    error?.filters === filters && (
+      <LoadFailure
+        message={error.message}
+        onRetry={() => {
+          setError(undefined)
+          setAttempt((value) => value + 1)
+        }}
+      />
     )
+  )
+  if (!result && !failure && !hasContractFilters(query) && query.page === 1)
+    return <ContractLibrarySkeleton />
 
-  const outdated = result.filters !== filters
-  // Rows from other filters must not look like the answer to these ones.
-  const unavailable = outdated && Boolean(error)
+  const current = result?.filters === filters ? result : undefined
   return (
     <ContractLibraryView
-      rows={unavailable ? [] : result.contracts.map(contractRow)}
-      total={unavailable ? 0 : result.total}
-      libraryEmpty={!result.total && !hasContractFilters(query)}
+      organizationId={organizationId}
+      rows={current?.contracts.map(contractRow) ?? []}
+      total={current?.total ?? 0}
+      libraryEmpty={!current?.total && !hasContractFilters(query)}
       tags={tags}
       query={query}
       message={failure}
-      unavailable={unavailable}
-      loading={outdated && !error}
-      onChange={changeContractQuery}
-      onClear={() => changeContractQuery(clearedFilters)}
-      onOpen={(id) =>
-        router.push(contractHref({ id, query: currentContractQuery() }))
+      unavailable={Boolean(failure)}
+      loading={!current && !failure}
+      onChange={(patch, replace) =>
+        changeContractQuery(patch, replace, organizationId)
       }
+      onClear={() => changeContractQuery(clearedFilters, false, organizationId)}
+      onOpen={(id) => router.push(contractHref({ id, query, organizationId }))}
     />
   )
 }

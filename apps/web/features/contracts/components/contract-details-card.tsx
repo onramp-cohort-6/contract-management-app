@@ -11,10 +11,11 @@ import type { ContractMetadata } from '@/lib/demo-models'
 
 export function ContractDetailsCard({
   contract: c,
+  days = daysUntil(c.expiry),
 }: {
   contract: ContractMetadata
+  days?: number | null
 }) {
-  const days = daysUntil(c.expiry)
   return (
     <Card className="details-panel">
       <CardHeader>

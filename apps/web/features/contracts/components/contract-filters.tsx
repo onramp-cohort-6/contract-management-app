@@ -16,6 +16,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { formatDate } from '@/lib/demo-data'
+import { CONTRACT_SEARCH_LIMIT, CONTRACT_TAG_LIMIT } from '@pactly/contracts'
 import {
   STATUSES,
   type ContractQuery,
@@ -23,12 +24,14 @@ import {
 } from '@/features/contracts/contract-query'
 export function ContractFilters({
   query,
+  account = false,
   tags,
   onChange,
   onClear,
   onSort,
 }: {
   query: ContractQuery
+  account?: boolean
   tags: string[]
   onChange: (patch: Partial<ContractQuery>, replace?: boolean) => void
   onClear: () => void
@@ -54,6 +57,9 @@ export function ContractFilters({
           <Search size={16} />
           <Input
             aria-label="Search contracts"
+            aria-description={
+              account ? `Up to ${CONTRACT_SEARCH_LIMIT} characters` : undefined
+            }
             placeholder="Search contracts or counterparties..."
             value={query.search}
             onChange={(e) => onChange({ search: e.target.value }, true)}
@@ -103,6 +109,7 @@ export function ContractFilters({
             </div>
             <p className="text-xs text-muted-foreground">
               Matches any selected tag.
+              {account && ` Select up to ${CONTRACT_TAG_LIMIT} tags.`}
             </p>
             <div className="max-h-56 space-y-1 overflow-y-auto overscroll-contain">
               {options
@@ -116,6 +123,11 @@ export function ContractFilters({
                   >
                     <Checkbox
                       checked={query.tags.includes(tag)}
+                      disabled={
+                        account &&
+                        query.tags.length >= CONTRACT_TAG_LIMIT &&
+                        !query.tags.includes(tag)
+                      }
                       onCheckedChange={(checked) =>
                         onChange({
                           tags: checked

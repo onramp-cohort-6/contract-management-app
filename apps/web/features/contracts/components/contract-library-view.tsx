@@ -44,6 +44,7 @@ import {
 } from '@/features/contracts/contract-query'
 import { ContractFilters } from '@/features/contracts/components/contract-filters'
 import { contractHref } from '../contract-routes'
+import { accountTagSelection } from '../account-contracts'
 export type ContractRow = Pick<
   Contract,
   'id' | 'title' | 'counterparty' | 'status' | 'expiry' | 'tags' | 'updated'
@@ -57,6 +58,7 @@ export function ContractLibraryView<Row extends ContractRow>({
   libraryCount,
   tags,
   query,
+  organizationId,
   message,
   unavailable = false,
   loading = false,
@@ -74,6 +76,7 @@ export function ContractLibraryView<Row extends ContractRow>({
   libraryCount?: number
   tags: string[]
   query: ContractQuery
+  organizationId?: string
   message?: ReactNode
   // The rows could not be loaded, which differs from having none.
   unavailable?: boolean
@@ -165,14 +168,19 @@ export function ContractLibraryView<Row extends ContractRow>({
           </div>
         </CardHeader>
         <ContractFilters
-          query={query}
+          query={
+            organizationId
+              ? { ...query, tags: accountTagSelection(query.tags, tags) }
+              : query
+          }
+          account={Boolean(organizationId)}
           tags={tags}
           onChange={onChange}
           onClear={onClear}
           onSort={sort}
         />
         <div
-          className={`${tableWrapClass} ${onDownload ? contractsTableClass : accountContractsTableClass} ${loading ? 'opacity-60' : ''}`}
+          className={`${tableWrapClass} ${onDownload ? contractsTableClass : accountContractsTableClass}`}
           aria-busy={loading}
         >
           <Table role="table" aria-label="Contracts">
@@ -201,82 +209,96 @@ export function ContractLibraryView<Row extends ContractRow>({
               </TableRow>
             </TableHeader>
             <TableBody role="rowgroup">
-              {rows.map((c) => (
-                <TableRow key={c.id} role="row">
-                  <TableCell role="cell">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent text-primary">
-                        <FileText size={15} />
-                      </span>
-                      <Link
-                        href={contractHref({ id: c.id, query })}
-                        className="table-link min-w-0 text-left text-[13px] leading-snug font-semibold text-foreground underline-offset-3 [overflow-wrap:anywhere] hover:text-primary hover:underline"
-                      >
-                        {c.title}
-                      </Link>
-                    </div>
-                  </TableCell>
-                  <TableCell role="cell">{c.counterparty}</TableCell>
-                  <TableCell role="cell">
-                    <Badge value={c.status} />
-                  </TableCell>
-                  <TableCell role="cell">
-                    {c.expiry ? formatDate(c.expiry) : '—'}
-                  </TableCell>
-                  <TableCell role="cell">
-                    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 [&_.badge]:min-w-0 [&_.tag-count]:flex-none">
-                      {[...new Set(c.tags)].map((tag) => (
-                        <UIBadge key={tag}>{tag}</UIBadge>
-                      ))}
-                      {!c.tags.length && (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </div>
-                  </TableCell>
-                  {onDownload && (
+              {!loading &&
+                !unavailable &&
+                rows.map((c) => (
+                  <TableRow key={c.id} role="row">
                     <TableCell role="cell">
-                      {c.processing && <Badge value={c.processing} />}
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent text-primary">
+                          <FileText size={15} />
+                        </span>
+                        <Link
+                          href={contractHref({
+                            id: c.id,
+                            query,
+                            organizationId,
+                          })}
+                          className="table-link min-w-0 text-left text-[13px] leading-snug font-semibold text-foreground underline-offset-3 [overflow-wrap:anywhere] hover:text-primary hover:underline"
+                        >
+                          {c.title}
+                        </Link>
+                      </div>
                     </TableCell>
-                  )}
-                  <TableCell role="cell">{formatDate(c.updated)}</TableCell>
-                  <TableCell role="cell">
-                    <RowActions
-                      label={`Actions for ${c.title}`}
-                      actions={[
-                        { label: 'View contract', onClick: () => onOpen(c.id) },
-                        ...(onEdit
-                          ? [
-                              {
-                                label: 'Edit contract',
-                                onClick: () => onEdit(c),
-                              },
-                            ]
-                          : []),
-                        ...(onDownload
-                          ? [
-                              {
-                                label: 'Download',
-                                onClick: () => onDownload(c),
-                              },
-                            ]
-                          : []),
-                        ...(onDelete
-                          ? [
-                              {
-                                label: 'Delete contract',
-                                destructive: true,
-                                onClick: () => onDelete(c),
-                              },
-                            ]
-                          : []),
-                      ]}
-                    />
-                  </TableCell>
-                </TableRow>
-              ))}
+                    <TableCell role="cell">{c.counterparty}</TableCell>
+                    <TableCell role="cell">
+                      <Badge value={c.status} />
+                    </TableCell>
+                    <TableCell role="cell">
+                      {c.expiry ? formatDate(c.expiry) : '—'}
+                    </TableCell>
+                    <TableCell role="cell">
+                      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 [&_.badge]:min-w-0 [&_.tag-count]:flex-none">
+                        {[...new Set(c.tags)].map((tag) => (
+                          <UIBadge key={tag}>{tag}</UIBadge>
+                        ))}
+                        {!c.tags.length && (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </div>
+                    </TableCell>
+                    {onDownload && (
+                      <TableCell role="cell">
+                        {c.processing && <Badge value={c.processing} />}
+                      </TableCell>
+                    )}
+                    <TableCell role="cell">{formatDate(c.updated)}</TableCell>
+                    <TableCell role="cell">
+                      <RowActions
+                        label={`Actions for ${c.title}`}
+                        actions={[
+                          {
+                            label: 'View contract',
+                            onClick: () => onOpen(c.id),
+                          },
+                          ...(onEdit
+                            ? [
+                                {
+                                  label: 'Edit contract',
+                                  onClick: () => onEdit(c),
+                                },
+                              ]
+                            : []),
+                          ...(onDownload
+                            ? [
+                                {
+                                  label: 'Download',
+                                  onClick: () => onDownload(c),
+                                },
+                              ]
+                            : []),
+                          ...(onDelete
+                            ? [
+                                {
+                                  label: 'Delete contract',
+                                  destructive: true,
+                                  onClick: () => onDelete(c),
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
+                    </TableCell>
+                  </TableRow>
+                ))}
             </TableBody>
           </Table>
-          {!rows.length && !unavailable && (
+          {loading && (
+            <p role="status" className={emptyClass}>
+              Loading contracts…
+            </p>
+          )}
+          {!loading && !rows.length && !unavailable && (
             <div className={`${emptyClass}`}>
               <FileText size={24} />
               <strong>
@@ -304,7 +326,7 @@ export function ContractLibraryView<Row extends ContractRow>({
             </div>
           )}
         </div>
-        {!unavailable && (
+        {!loading && !unavailable && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3.5 text-xs text-muted-foreground">
             <span>
               Showing {total ? (page - 1) * PAGE_SIZE + 1 : 0}–
