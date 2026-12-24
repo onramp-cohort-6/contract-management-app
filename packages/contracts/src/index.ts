@@ -30,6 +30,7 @@ export const logoutRequestSchema = z.strictObject({
 })
 export const logoutResponseSchema = z.object({ success: z.literal(true) })
 const apiErrorCodeSchema = z.enum([
+  'contract_version_conflict',
   'logout_session_mismatch',
   'organization_creation_conflict',
   'organization_creation_unavailable',
@@ -184,3 +185,169 @@ export type OrganizationMember = z.infer<typeof organizationMemberSchema>
 export type UpdateOrganizationRequest = z.infer<
   typeof updateOrganizationRequestSchema
 >
+
+export const contractStatusSchema = z.enum([
+  'draft',
+  'active',
+  'expired',
+  'terminated',
+])
+export const contractParamsSchema = organizationParamsSchema.extend({
+  contractId: z.uuid(),
+})
+
+// ISO dates compare correctly as strings.
+const contractDateSchema = z.iso
+  .date()
+  .refine((value) => value >= '1900-01-01', {
+    message: 'Dates must be in 1900 or later',
+  })
+// A decimal string that fits numeric(19,4) without floating-point rounding.
+const contractValueSchema = z.string().regex(/^\d{1,15}(\.\d{1,4})?$/, {
+  message: 'Enter a positive amount with up to four decimal places',
+})
+const currencySchema = z.string().regex(/^[A-Z]{3}$/, {
+  message: 'Use a three-letter currency code',
+})
+const contractTagSchema = persistedText
+  .transform((value) => value.trim().replace(/\s+/g, ' '))
+  .pipe(z.string().min(1).max(80))
+// The first spelling wins when tags differ only by case.
+const contractTagsSchema = z
+  .array(contractTagSchema)
+  .max(20)
+  .transform((tags) => {
+    const seen = new Set<string>()
+    return tags.filter((tag) => {
+      const key = tag.toLowerCase()
+      return !seen.has(key) && Boolean(seen.add(key))
+    })
+  })
+const optionalContractText = (max: number) =>
+  persistedText
+    .trim()
+    .max(max)
+    .transform((value) => value || null)
+    .nullable()
+    .optional()
+
+const contractFields = {
+  title: persistedText.trim().min(1).max(250),
+  counterparty: persistedText.trim().min(1).max(250),
+  effectiveDate: contractDateSchema.nullable().optional(),
+  expiryDate: contractDateSchema.nullable().optional(),
+  value: contractValueSchema.nullable().optional(),
+  currency: currencySchema.nullable().optional(),
+  paymentTerms: optionalContractText(5000),
+  renewalTerms: optionalContractText(5000),
+  notes: optionalContractText(10_000),
+}
+
+export function contractDatesInOrder({
+  effectiveDate,
+  expiryDate,
+}: {
+  effectiveDate?: string | null
+  expiryDate?: string | null
+}) {
+  return !effectiveDate || !expiryDate || expiryDate >= effectiveDate
+}
+const dateOrderIssue = {
+  path: ['expiryDate'],
+  message: 'Expiry date must not be earlier than the effective date',
+}
+const currencyIssue = {
+  path: ['currency'],
+  message: 'Choose a currency for the contract value',
+}
+
+export const createContractRequestSchema = z
+  .strictObject({
+    ...contractFields,
+    status: contractStatusSchema.default('draft'),
+    tags: contractTagsSchema.default([]),
+  })
+  .refine(contractDatesInOrder, dateOrderIssue)
+  .refine(({ value, currency }) => !value || Boolean(currency), currencyIssue)
+
+// A partial update can omit one side of a pair. The API must also validate the
+// merged record before saving it.
+export const updateContractRequestSchema = z
+  .strictObject({
+    ...contractFields,
+    title: contractFields.title.optional(),
+    counterparty: contractFields.counterparty.optional(),
+    status: contractStatusSchema.optional(),
+    tags: contractTagsSchema.optional(),
+    version: z.int().positive(),
+  })
+  .refine(
+    ({ version, ...changes }) =>
+      Boolean(version) &&
+      Object.values(changes).some((value) => value !== undefined),
+    { message: 'Change at least one field' },
+  )
+  .refine(contractDatesInOrder, dateOrderIssue)
+  .refine(({ value, currency }) => !value || currency !== null, currencyIssue)
+
+export const contractSortSchema = z.enum(['title', 'expiryDate', 'updated'])
+// Express returns one repeated parameter as a string and several as an array.
+export const contractListQuerySchema = z.strictObject({
+  search: persistedText.trim().max(250).default(''),
+  status: contractStatusSchema.optional(),
+  tag: z
+    .union([contractTagSchema.transform((tag) => [tag]), contractTagsSchema])
+    .default([]),
+  expiryFrom: contractDateSchema.optional(),
+  expiryTo: contractDateSchema.optional(),
+  sort: contractSortSchema.default('updated'),
+  direction: z.enum(['asc', 'desc']).default('desc'),
+  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(8),
+})
+
+export const contractSummarySchema = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  counterparty: z.string(),
+  status: contractStatusSchema,
+  effectiveDate: z.iso.date().nullable(),
+  expiryDate: z.iso.date().nullable(),
+  value: z.string().nullable(),
+  currency: z.string().nullable(),
+  tags: z.array(z.string()),
+  version: z.int().positive(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+})
+export const contractStatusChangeSchema = z.object({
+  id: z.uuid(),
+  // Null for the event that records creation.
+  previousStatus: contractStatusSchema.nullable(),
+  newStatus: contractStatusSchema,
+  // Null when the system expired the contract.
+  changedBy: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+  changedAt: z.iso.datetime(),
+})
+export const contractSchema = contractSummarySchema.extend({
+  paymentTerms: z.string().nullable(),
+  renewalTerms: z.string().nullable(),
+  notes: z.string().nullable(),
+  history: z.array(contractStatusChangeSchema),
+})
+export const contractResponseSchema = z.object({ contract: contractSchema })
+export const contractListResponseSchema = z.object({
+  contracts: z.array(contractSummarySchema),
+  total: z.int().nonnegative(),
+  page: z.int().positive(),
+  pageSize: z.int().positive(),
+})
+export const tagListResponseSchema = z.object({ tags: z.array(z.string()) })
+
+export type ContractStatus = z.infer<typeof contractStatusSchema>
+export type ContractSummary = z.infer<typeof contractSummarySchema>
+export type ContractStatusChange = z.infer<typeof contractStatusChangeSchema>
+export type ContractRecord = z.infer<typeof contractSchema>
+export type CreateContractRequest = z.infer<typeof createContractRequestSchema>
+export type UpdateContractRequest = z.infer<typeof updateContractRequestSchema>
+export type ContractListQuery = z.infer<typeof contractListQuerySchema>
