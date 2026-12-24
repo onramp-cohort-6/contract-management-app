@@ -94,8 +94,8 @@ Table invitations {
 Table contracts {
   id uuid [pk]
   tenant_id uuid [not null]
-  title varchar(250) [note: 'Nullable during initial document processing; required upon user confirmation']
-  counterparty varchar(250) [note: 'Nullable during initial document processing; required upon user confirmation']
+  title varchar(250) [not null]
+  counterparty varchar(250) [not null]
   status contract_status [not null, default: 'draft']
   effective_date date
   expiry_date date
@@ -104,6 +104,7 @@ Table contracts {
   payment_terms text
   renewal_terms text
   notes text
+  version integer [not null, default: 1, note: 'Incremented by every update to reject stale edits']
   created_by uuid [not null]
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
@@ -112,8 +113,9 @@ Table contracts {
     (tenant_id, id) [unique]
     (tenant_id, status, expiry_date)
     (tenant_id, updated_at)
+    created_by
   }
-  Note: 'Confirmed searchable metadata. Currency ISO 4217 incl. LBP. No PDF bytes here. Nullable dates are allowed; validate value/currency pairing and date order.'
+  Note: 'Confirmed searchable metadata. Currency ISO 4217 incl. LBP. No PDF bytes here. Nullable dates are allowed. Database checks enforce value/currency pairing and date order. Revisit the required title and counterparty when document processing creates contracts.'
 }
 
 Table tags {
@@ -123,9 +125,9 @@ Table tags {
   created_at timestamptz [not null, default: `now()`]
   indexes {
     (tenant_id, id) [unique]
-    (tenant_id, name) [unique]
+    (tenant_id, `lower(name)`) [unique]
   }
-  Note: 'Normalize tag names; tags are reusable within a tenant.'
+  Note: 'Names are unique regardless of case and keep their first spelling. Tags are reusable within a tenant.'
 }
 
 Table contract_tags {
@@ -149,6 +151,7 @@ Table contract_status_history {
   indexes {
     (tenant_id, id) [unique]
     (tenant_id, contract_id, changed_at)
+    changed_by
   }
   Note: 'Append-only. Null previous_status for creation; null changed_by for system expiry. Update status and append event in one transaction.'
 }

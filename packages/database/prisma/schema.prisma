@@ -19,18 +19,29 @@ enum MembershipRole {
   @@map("membership_role")
 }
 
+enum ContractStatus {
+  draft
+  active
+  expired
+  terminated
+
+  @@map("contract_status")
+}
+
 model User {
-  id                    String                 @id @default(uuid()) @db.Uuid
-  email                 String                 @unique @db.VarChar(320)
-  name                  String                 @db.VarChar(200)
-  passwordHash          String                 @map("password_hash")
-  emailVerifiedAt       DateTime?              @map("email_verified_at") @db.Timestamptz(6)
-  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                    String                  @id @default(uuid()) @db.Uuid
+  email                 String                  @unique @db.VarChar(320)
+  name                  String                  @db.VarChar(200)
+  passwordHash          String                  @map("password_hash")
+  emailVerifiedAt       DateTime?               @map("email_verified_at") @db.Timestamptz(6)
+  createdAt             DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
   memberships           Membership[]
   sessions              Session[]
   invitationsSent       Invitation[]
   organizationCreations OrganizationCreation[]
+  contractsCreated      Contract[]
+  contractStatusChanges ContractStatusHistory[]
 
   @@map("users")
 }
@@ -70,15 +81,19 @@ model RefreshToken {
 }
 
 model Organization {
-  id          String                @id @default(uuid()) @db.Uuid
-  name        String                @db.VarChar(200)
-  description String?
-  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt   DateTime?             @map("deleted_at") @db.Timestamptz(6)
-  memberships Membership[]
-  invitations Invitation[]
-  creation    OrganizationCreation?
+  id                    String                  @id @default(uuid()) @db.Uuid
+  name                  String                  @db.VarChar(200)
+  description           String?
+  createdAt             DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt             DateTime?               @map("deleted_at") @db.Timestamptz(6)
+  memberships           Membership[]
+  invitations           Invitation[]
+  creation              OrganizationCreation?
+  contracts             Contract[]
+  tags                  Tag[]
+  contractTags          ContractTag[]
+  contractStatusHistory ContractStatusHistory[]
 
   @@map("organizations")
 }
@@ -129,4 +144,82 @@ model Membership {
   @@unique([tenantId, userId])
   @@index([userId])
   @@map("memberships")
+}
+
+// Date order, value and currency checks are defined in the migration SQL.
+model Contract {
+  id            String                  @id @default(uuid()) @db.Uuid
+  tenantId      String                  @map("tenant_id") @db.Uuid
+  title         String                  @db.VarChar(250)
+  counterparty  String                  @db.VarChar(250)
+  status        ContractStatus          @default(draft)
+  effectiveDate DateTime?               @map("effective_date") @db.Date
+  expiryDate    DateTime?               @map("expiry_date") @db.Date
+  value         Decimal?                @map("contract_value") @db.Decimal(19, 4)
+  currency      String?                 @db.Char(3)
+  paymentTerms  String?                 @map("payment_terms")
+  renewalTerms  String?                 @map("renewal_terms")
+  notes         String?
+  // Incremented by every update so stale edits can be rejected.
+  version       Int                     @default(1)
+  createdById   String                  @map("created_by") @db.Uuid
+  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt     DateTime?               @map("deleted_at") @db.Timestamptz(6)
+  organization  Organization            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  createdBy     User                    @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  tags          ContractTag[]
+  statusHistory ContractStatusHistory[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, expiryDate])
+  @@index([tenantId, updatedAt])
+  @@index([createdById])
+  @@map("contracts")
+}
+
+// The migration adds a unique index on (tenant_id, lower(name)).
+model Tag {
+  id           String        @id @default(uuid()) @db.Uuid
+  tenantId     String        @map("tenant_id") @db.Uuid
+  name         String        @db.VarChar(80)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization Organization  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  contracts    ContractTag[]
+
+  @@unique([tenantId, id])
+  @@map("tags")
+}
+
+// Composite foreign keys keep both sides of the link in the same tenant.
+model ContractTag {
+  tenantId     String       @map("tenant_id") @db.Uuid
+  contractId   String       @map("contract_id") @db.Uuid
+  tagId        String       @map("tag_id") @db.Uuid
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  contract     Contract     @relation(fields: [tenantId, contractId], references: [tenantId, id], onDelete: Restrict)
+  tag          Tag          @relation(fields: [tenantId, tagId], references: [tenantId, id], onDelete: Restrict)
+
+  @@id([tenantId, contractId, tagId])
+  @@index([tenantId, tagId, contractId])
+  @@map("contract_tags")
+}
+
+// Append-only. A null previousStatus records creation and a null changedById records system expiry.
+model ContractStatusHistory {
+  id             String          @id @default(uuid()) @db.Uuid
+  tenantId       String          @map("tenant_id") @db.Uuid
+  contractId     String          @map("contract_id") @db.Uuid
+  previousStatus ContractStatus? @map("previous_status")
+  newStatus      ContractStatus  @map("new_status")
+  changedById    String?         @map("changed_by") @db.Uuid
+  changedAt      DateTime        @default(now()) @map("changed_at") @db.Timestamptz(6)
+  organization   Organization    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  contract       Contract        @relation(fields: [tenantId, contractId], references: [tenantId, id], onDelete: Restrict)
+  changedBy      User?           @relation(fields: [changedById], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, contractId, changedAt])
+  @@index([changedById])
+  @@map("contract_status_history")
 }
