@@ -8,7 +8,10 @@ export * from './contracts.js'
 
 import { z } from 'zod'
 import { persistedText } from './common.js'
-import { createOrganizationRequestSchema } from './organizations.js'
+import {
+  createOrganizationRequestSchema,
+  organizationParamsSchema,
+} from './organizations.js'
 
 export const documentSourceSchema = z.enum(['pdf', 'text', 'rich_text'])
 export const processingStatusSchema = z.enum([
@@ -41,6 +44,12 @@ export const templateListResponseSchema = z.object({
 export const templateResponseSchema = z.object({
   template: templateSummarySchema,
 })
+export const templateDetailResponseSchema = templateResponseSchema.extend({
+  contentText: z.string().nullable(),
+})
+export const templateParamsSchema = organizationParamsSchema.extend({
+  templateId: z.uuid(),
+})
 const templateDetailsSchema = z.strictObject({
   name: persistedText.trim().min(1).max(250),
   description: createOrganizationRequestSchema.shape.description,
@@ -53,6 +62,16 @@ export const createTemplateRequestSchema = z.discriminatedUnion('sourceType', [
     contentText: persistedText.trim().min(1).max(200_000),
   }),
 ])
+// New text or a multipart PDF file becomes the next version.
+export const updateTemplateRequestSchema = templateDetailsSchema
+  .partial()
+  .extend({
+    description: templateDetailsSchema.shape.description.nullable(),
+    contentText: persistedText.trim().min(1).max(200_000).optional(),
+    expectedUpdatedAt: z.iso.datetime(),
+  })
 export const pdfFilenameSchema = persistedText.min(1).max(255)
 export type CreateTemplateRequest = z.infer<typeof createTemplateRequestSchema>
+export type UpdateTemplateRequest = z.infer<typeof updateTemplateRequestSchema>
+export type TemplateDetail = z.infer<typeof templateDetailResponseSchema>
 export type TemplateSummary = z.infer<typeof templateSummarySchema>
