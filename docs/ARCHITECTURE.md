@@ -2,7 +2,7 @@
 
 ## Implemented foundation
 
-Pactly adapts the [bootcamp starter](https://github.com/chrisshaddad/bootcamp-starter) to Express. The [logical ERD](Pactly_ERD.dbml) describes the proposed product model. The Prisma migrations cover identity, sessions, registration, organizations, memberships, invitations, organization creation requests, contracts, tags, and contract status history. Contract tables have no API routes yet.
+Pactly adapts the [bootcamp starter](https://github.com/chrisshaddad/bootcamp-starter) to Express. The [logical ERD](Pactly_ERD.dbml) describes the proposed product model. The Prisma migrations cover identity, sessions, registration, organizations, memberships, invitations, organization creation requests, contracts, tags, and contract status history. The contracts API is available, and account mode has no contract screens yet.
 
 | Area                 | Responsibility                                                                                                                      |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -40,7 +40,7 @@ Trusted CORS preflights for the auth and organization APIs are validated before 
 
 Unexpected API failures return a generic error with a server-generated `X-Request-ID` when headers can still be sent. Server diagnostics record that ID, the registered route template, the method, and the error status. They exclude request contents and exception details. Persisted profile and organization text rejects NUL characters at the API boundary with a validation error.
 
-For integration tests, use disposable PostgreSQL and Mailpit instances. Set `TEST_DATABASE_URL`, `TEST_SMTP_PORT` (the loopback SMTP port), and `TEST_MAILPIT_URL` (the HTTP inbox origin). Run `pnpm db:deploy` with `DATABASE_URL` set to the same test database, then run `pnpm --filter @pactly/api test:auth`. The command builds the API's workspace dependencies and runs the authentication, onboarding, organization management, and invitation suites. CI provisions both services.
+For integration tests, use disposable PostgreSQL and Mailpit instances. Set `TEST_DATABASE_URL`, `TEST_SMTP_PORT` (the loopback SMTP port), and `TEST_MAILPIT_URL` (the HTTP inbox origin). Run `pnpm db:deploy` with `DATABASE_URL` set to the same test database, then run `pnpm --filter @pactly/api test:auth`. The command builds the API's workspace dependencies and runs the authentication, onboarding, organization management, invitation, and contract suites. CI provisions both services.
 
 ## API organization onboarding
 
@@ -92,6 +92,23 @@ Use the code from the Mailpit inbox for local requests. Creation and both redemp
 The account workspace checks the session revision under its existing cross-tab lock before administrative requests and scopes each request to the selected organization. Switching workspaces unmounts the old administration screen. The app reloads memberships after a self-role change or self-removal and after accepting an invitation. Invitation codes are entered into forms and kept out of URLs and browser storage. After an uncertain invitation create, the original tab keeps the recipient, role, and previously seen invitation IDs scoped to the account and organization. Checking the current list can identify a new record without repeating the write. A missing record cannot confirm that an in-flight request failed. Clearing the checked attempt is an explicit action, and the API still prevents duplicate pending invitations.
 
 Demoting or removing an Owner revokes every pending invitation they issued in that organization within the same locked transaction. Other issuers and organizations keep their invitations. Accepted, expired, and previously revoked records retain their history, and restoring the Owner role leaves prior revocations in effect. If redemption commits before offboarding takes the lock, the resulting membership remains in place and can be managed separately. If offboarding commits first, the former Owner loses issuance authority and affected tokens can no longer be redeemed. A mail delivery already in progress may still arrive with a revoked token.
+
+## API contracts
+
+| Endpoint                                                      | Access and behavior                                                                                             |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `GET /organizations/:organizationId/contracts`                | Any member lists contracts. Returns `{ contracts, total, page, pageSize }`.                                     |
+| `POST /organizations/:organizationId/contracts`               | Owners and Editors create a contract. Returns `201` with the contract.                                          |
+| `GET /organizations/:organizationId/contracts/:contractId`    | Any member reads a contract with its status history.                                                            |
+| `PATCH /organizations/:organizationId/contracts/:contractId`  | Owners and Editors change any fields. Requires the `version` last read. Send `null` to clear an optional field. |
+| `DELETE /organizations/:organizationId/contracts/:contractId` | Owners delete a contract. Returns `204`.                                                                        |
+| `GET /organizations/:organizationId/tags`                     | Any member lists the tags used by current contracts.                                                            |
+
+The list accepts `search` (title or counterparty), `status`, repeated `tag` values (any match), an inclusive `expiryFrom` and `expiryTo` range, `sort` (`title`, `expiryDate`, or `updated`), `direction`, `page`, and `pageSize` (default 8, maximum 100). Contracts without an expiry date sort last. Dates use `YYYY-MM-DD` and amounts are decimal strings.
+
+Contracts that are missing, deleted, or in another organization return the same `404`. Contract writes hold a shared lock on the organization row while they recheck the actor's role. They can run alongside each other, and wait for membership and organization changes. An edit locks the contract and returns `409` with code `contract_version_conflict` when its `version` is stale. Date order and value/currency rules are checked against the merged record.
+
+Saving an active contract whose expiry date has passed (in UTC) stores it as expired. History records creation and each status change, with no user for system expiry. There is no scheduled expiry job, so an unedited contract stays active after its date. Deletion sets `deleted_at` and keeps the record and its history. Tag names ignore case within an organization and keep their first spelling.
 
 ## Prototype data boundaries
 
