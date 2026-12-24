@@ -25,6 +25,8 @@ import {
   registerFromInvitationResponseSchema,
   updateMembershipRoleRequestSchema,
   updateOrganizationRequestSchema,
+  contractParamsSchema,
+  contractResponseSchema,
 } from '@pactly/contracts'
 import { z, type ZodType } from 'zod'
 
@@ -239,6 +241,13 @@ export function createApiClient(url: string, send: typeof fetch = fetch) {
         input(updateOrganizationRequestSchema, body),
         'PATCH',
       ),
+    contract: (organizationId: string, contractId: string) => {
+      const ids = input(contractParamsSchema, { organizationId, contractId })
+      return request(
+        organizationPath(ids.organizationId) + '/contracts/' + ids.contractId,
+        contractResponseSchema,
+      )
+    },
     acceptInvitation: (body: unknown) =>
       request(
         '/auth/invitations/accept',
