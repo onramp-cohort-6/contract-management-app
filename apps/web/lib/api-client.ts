@@ -29,6 +29,7 @@ import {
   contractListResponseSchema,
   contractParamsSchema,
   contractResponseSchema,
+  deleteContractRequestSchema,
   tagListResponseSchema,
 } from '@pactly/contracts'
 import { z, type ZodType } from 'zod'
@@ -261,6 +262,19 @@ export function createApiClient(url: string, send: typeof fetch = fetch) {
         organizationPath(organizationId) + '/tags',
         tagListResponseSchema,
       ),
+    deleteContract: (
+      organizationId: string,
+      contractId: string,
+      version: number,
+    ) => {
+      const ids = input(contractParamsSchema, { organizationId, contractId })
+      return request(
+        organizationPath(ids.organizationId) + '/contracts/' + ids.contractId,
+        noContent,
+        input(deleteContractRequestSchema, { version }),
+        'DELETE',
+      )
+    },
     contract: (organizationId: string, contractId: string) => {
       const ids = input(contractParamsSchema, { organizationId, contractId })
       return request(

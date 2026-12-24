@@ -3,6 +3,7 @@ import {
   contractListQuerySchema,
   contractParamsSchema,
   createContractRequestSchema,
+  deleteContractRequestSchema,
   tagListResponseSchema,
   updateContractRequestSchema,
 } from '@pactly/contracts'
@@ -97,7 +98,10 @@ export function createContractRouter(
     ...removersOnly,
     async (req, res) => {
       const { organization, user } = res.locals
-      await contracts.remove(organization.id, user.id, contractId(req.params))
+      const id = contractId(req.params)
+      const body = deleteContractRequestSchema.safeParse(req.body)
+      if (!body.success) throw new HttpError(400, 'Invalid contract version')
+      await contracts.remove(organization.id, user.id, id, body.data.version)
       res.status(204).end()
     },
   )

@@ -207,18 +207,20 @@ model ContractTag {
 
 // Append-only. A null previousStatus records creation and a null changedById records system expiry.
 model ContractStatusHistory {
-  id             String          @id @default(uuid()) @db.Uuid
-  tenantId       String          @map("tenant_id") @db.Uuid
-  contractId     String          @map("contract_id") @db.Uuid
-  previousStatus ContractStatus? @map("previous_status")
-  newStatus      ContractStatus  @map("new_status")
-  changedById    String?         @map("changed_by") @db.Uuid
-  changedAt      DateTime        @default(now()) @map("changed_at") @db.Timestamptz(6)
-  organization   Organization    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  contract       Contract        @relation(fields: [tenantId, contractId], references: [tenantId, id], onDelete: Restrict)
-  changedBy      User?           @relation(fields: [changedById], references: [id], onDelete: Restrict)
+  id              String          @id @default(uuid()) @db.Uuid
+  tenantId        String          @map("tenant_id") @db.Uuid
+  contractId      String          @map("contract_id") @db.Uuid
+  contractVersion Int             @map("contract_version")
+  previousStatus  ContractStatus? @map("previous_status")
+  newStatus       ContractStatus  @map("new_status")
+  changedById     String?         @map("changed_by") @db.Uuid
+  changedAt       DateTime        @default(now()) @map("changed_at") @db.Timestamptz(6)
+  organization    Organization    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  contract        Contract        @relation(fields: [tenantId, contractId], references: [tenantId, id], onDelete: Restrict)
+  changedBy       User?           @relation(fields: [changedById], references: [id], onDelete: Restrict)
 
   @@unique([tenantId, id])
+  @@unique([tenantId, contractId, contractVersion], map: "contract_history_tenant_contract_version_key")
   @@index([tenantId, contractId, changedAt])
   @@index([changedById])
   @@map("contract_status_history")
