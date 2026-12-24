@@ -35,24 +35,33 @@ test('organization invitations with PostgreSQL and Mailpit', async (t) => {
   const email = (suffix: string) => `${prefix}-${suffix}@example.com`
   const sessions = createSessionService(db, randomBytes(32))
   const invitations = createInvitationService(db, createMailer(mailSmtp))
-  const auth = createAuthRoutes(
-    sessions,
-    { origin, secure: true },
-    createRegistrationService(db, async () => {}),
-    invitations,
-  )
-  const organizations = createOrganizationRouter(
-    createOrganizationService(db),
-    sessions,
-    invitations,
-  )
-  const server = createApp(async () => true, auth, organizations).listen(
-    0,
-    '127.0.0.1',
-  )
+  async function startServer(context: typeof t) {
+    const auth = createAuthRoutes(
+      sessions,
+      { origin, secure: true },
+      createRegistrationService(db, async () => {}),
+      invitations,
+    )
+    const organizations = createOrganizationRouter(
+      createOrganizationService(db),
+      sessions,
+      invitations,
+    )
+    const server = createApp(async () => true, auth, organizations).listen(
+      0,
+      '127.0.0.1',
+    )
+    context.after(async () => {
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    })
+    await once(server, 'listening')
+    const address = server.address()
+    assert(address && typeof address !== 'string')
+    return `http://127.0.0.1:${address.port}`
+  }
+  const base = await startServer(t)
   t.after(async () => {
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
     try {
       const filter = { name: { startsWith: prefix } }
       await db.$transaction([
@@ -65,10 +74,6 @@ test('organization invitations with PostgreSQL and Mailpit', async (t) => {
       await db.$disconnect()
     }
   })
-  await once(server, 'listening')
-  const address = server.address()
-  assert(address && typeof address !== 'string')
-  const base = `http://127.0.0.1:${address.port}`
   const passwordHash = await hashPassword(password)
 
   async function account(name: string, verified = true) {
@@ -128,8 +133,9 @@ test('organization invitations with PostgreSQL and Mailpit', async (t) => {
     cookie?: string,
     body?: object,
     csrf = true,
+    originUrl = base,
   ) {
-    return fetch(base + pathname, {
+    return fetch(originUrl + pathname, {
       method,
       headers: {
         Origin: origin,
@@ -392,6 +398,64 @@ test('organization invitations with PostgreSQL and Mailpit', async (t) => {
           undefined,
           undefined,
         ),
+      )
+    },
+  )
+
+  await t.test(
+    'deleted organizations reject both redemption paths without consuming invitations',
+    async (context) => {
+      // Keep these requests outside the main suite's rate-limit assertion.
+      const isolated = await startServer(context)
+      const post = (path: string, cookie: string | undefined, body: object) =>
+        request(path, 'POST', cookie, body, true, isolated)
+      const tenant = await db.organization.create({
+        data: {
+          name: `${prefix}-deleted`,
+          memberships: { create: { userId: owner.user.id, role: 'owner' } },
+        },
+      })
+      const existing = await account('deleted-recipient')
+      const newcomer = email('deleted-newcomer')
+      const issued = await Promise.all(
+        [existing.user.email, newcomer].map(async (address) => {
+          const response = await post(
+            `/organizations/${tenant.id}/invitations`,
+            owner.cookie,
+            { email: address, role: 'viewer' },
+          )
+          assert.equal(response.status, 201)
+          return readMailCode(address, 'Invitation')
+        }),
+      )
+      await db.organization.update({
+        where: { id: tenant.id },
+        data: { deletedAt: new Date() },
+      })
+      for (const response of [
+        await post(acceptPath, existing.cookie, {
+          token: issued[0],
+        }),
+        await post(registerPath, undefined, {
+          token: issued[1],
+          ...profile,
+        }),
+      ]) {
+        assert.equal(response.status, 400)
+        assert.deepEqual(await response.json(), {
+          error: 'Invalid or unavailable invitation',
+        })
+      }
+      assert.equal(
+        await db.invitation.count({
+          where: { tenantId: tenant.id, acceptedAt: null },
+        }),
+        2,
+      )
+      assert.equal(await member(tenant.id, existing.user.id), null)
+      assert.equal(
+        await db.user.findUnique({ where: { email: newcomer } }),
+        null,
       )
     },
   )

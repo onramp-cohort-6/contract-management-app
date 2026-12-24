@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   contractListQuerySchema,
   createContractRequestSchema,
+  deleteContractRequestSchema,
   updateContractRequestSchema,
 } from '@pactly/contracts'
 
@@ -86,6 +87,42 @@ test('contract tags are normalized and keep the first spelling', () => {
     creates({ tags: Array.from({ length: 21 }, (_, index) => `t${index}`) }),
     false,
   )
+})
+
+test('delete requires exactly the positive revision last read', () => {
+  assert.deepEqual(deleteContractRequestSchema.parse({ version: 2 }), {
+    version: 2,
+  })
+  for (const body of [
+    {},
+    { version: 0 },
+    { version: 1.5 },
+    { version: '1' },
+    { version: 1, tenantId: 'other' },
+  ])
+    assert.equal(deleteContractRequestSchema.safeParse(body).success, false)
+})
+
+test('list filters enforce inclusive dates and limits without dropping input', () => {
+  const date = '2027-01-01'
+  const tag = Array.from({ length: 20 }, (_, i) => `tag-${i}`)
+  assert.deepEqual(
+    contractListQuerySchema.parse({
+      search: 'a'.repeat(250),
+      tag,
+      expiryFrom: date,
+      expiryTo: date,
+    }).tag,
+    tag,
+  )
+  assert.ok(contractListQuerySchema.safeParse({ expiryFrom: date }).success)
+  assert.ok(contractListQuerySchema.safeParse({ expiryTo: date }).success)
+  for (const filters of [
+    { search: 'a'.repeat(251) },
+    { tag: [...tag, 'extra'] },
+    { expiryFrom: date, expiryTo: '2026-12-31' },
+  ])
+    assert.equal(contractListQuerySchema.safeParse(filters).success, false)
 })
 
 test('contract updates require a version and at least one change', () => {

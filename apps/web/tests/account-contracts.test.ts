@@ -7,12 +7,16 @@ import type { ContractRecord } from '@pactly/contracts'
 import { AccountContractDetail } from '../features/contracts/components/account-contract-detail'
 import { ContractLibraryView } from '../features/contracts/components/contract-library-view'
 import {
+  accountDaysRemaining,
+  accountListFilters,
+  accountTagSelection,
   contractDetails,
   contractListRequest,
   contractRow,
 } from '../features/contracts/account-contracts'
 import { readContractQuery } from '../features/contracts/contract-query'
-import { createApiClient } from '../lib/api-client'
+import { contractHref } from '../features/contracts/contract-routes'
+import { ApiError, createApiClient } from '../lib/api-client'
 
 const record: ContractRecord = {
   id: randomUUID(),
@@ -104,7 +108,13 @@ test('a contract is read from its own organization path', async () => {
 
 const query = (text = '') => readContractQuery(new URLSearchParams(text))
 const list = (
-  options: { empty?: boolean; search?: string; unavailable?: boolean } = {},
+  options: {
+    empty?: boolean
+    search?: string
+    unavailable?: boolean
+    loading?: boolean
+    organizationId?: string
+  } = {},
 ) =>
   renderToStaticMarkup(
     createElement(ContractLibraryView, {
@@ -112,6 +122,8 @@ const list = (
       total: options.empty ? 0 : 1,
       libraryEmpty: Boolean(options.empty && !options.search),
       unavailable: options.unavailable,
+      loading: options.loading,
+      organizationId: options.organizationId,
       tags: record.tags,
       query: query(options.search),
       onChange: () => {},
@@ -143,7 +155,7 @@ test('the account list links to contracts and offers no unavailable actions', ()
 
 test('list filters become an API query', () => {
   const request = (text: string) =>
-    contractListRequest(query(text), '2027-03-10', '2027-04-09')
+    contractListRequest(query(text), new Date('2027-03-10T23:50:00Z'))
   assert.deepEqual(request(''), {
     search: '',
     status: undefined,
@@ -167,6 +179,128 @@ test('list filters become an API query', () => {
     )
     assert.deepEqual([status, expiryFrom, expiryTo], ['active', from, to])
   }
+})
+
+test('account links preserve the workspace, filters and page on return', () => {
+  const organizationId = randomUUID()
+  const search = 'search=services&page=2'
+  const markup = list({ organizationId, search })
+  assert.ok(
+    markup.includes(
+      `href="/contracts/${record.id}?search=services&amp;page=2&amp;organizationId=${organizationId}"`,
+    ),
+  )
+  assert.equal(
+    contractHref({ organizationId, query: query(search) }),
+    `/contracts?${search}&organizationId=${organizationId}`,
+  )
+  assert.equal(contractHref({ id: 'c1' }), '/contracts/c1')
+})
+
+test('pending results hide old rows, empty messages and pagination', () => {
+  for (const empty of [true, false]) {
+    const markup = list({ empty, loading: true, search: 'page=2&search=new' })
+    assert.match(markup, /Loading contracts/)
+    assert.doesNotMatch(
+      markup,
+      /Acme Technologies|View contract|No matching contracts|library is empty|Showing |Next page|Previous page/,
+    )
+    assert.match(markup, /Search contracts/)
+  }
+})
+
+test('account tags use stored spelling and count case variants once, while demo tags stay distinct', () => {
+  const search = 'tag=legal&tag=LEGAL&tag=Unknown&tag=unknown'
+  assert.deepEqual(accountTagSelection(query(search).tags, record.tags), [
+    'Legal',
+    'Unknown',
+  ])
+  const account = list({ search, organizationId: randomUUID() })
+  assert.match(account, /2 selected/)
+  assert.match(account, /Remove tag Legal"/)
+  assert.doesNotMatch(account, /Remove tag (legal|LEGAL|unknown)"/)
+  assert.match(list({ search }), /4 selected/)
+  const tags = [
+    'Legal',
+    'legal',
+    ...Array.from({ length: 19 }, (_, i) => `tag-${i}`),
+  ]
+  assert.equal(accountListFilters({ ...query(), tags }).request?.tag.length, 20)
+})
+
+test('pasted filters retain all values and show limits instead of truncating', () => {
+  const tags = Array.from({ length: 20 }, (_, i) => `tag-${i}`)
+  const valid = { ...query(), tags, search: 'a'.repeat(250) }
+  assert.deepEqual(accountListFilters(valid).request?.tag, tags)
+  assert.equal(accountListFilters(valid).request?.search, valid.search)
+  assert.match(
+    accountListFilters({ ...valid, tags: [...tags, 'last'] }).error ?? '',
+    /20 tags/,
+  )
+  assert.match(
+    accountListFilters({ ...valid, search: 'a'.repeat(251) }).error ?? '',
+    /250 characters/,
+  )
+  assert.match(
+    accountListFilters(query('expiryFrom=2027-02-01&expiryTo=2027-01-01'))
+      .error ?? '',
+    /End date/,
+  )
+  assert.equal(
+    accountListFilters(
+      query('status=expiring-soon&expiryTo=2026-12-31'),
+      new Date('2027-01-01T00:00:00Z'),
+    ).empty,
+    true,
+  )
+})
+
+test('account expiry windows and remaining days use the same UTC date', () => {
+  for (const time of [
+    '2027-01-01T01:30:00+03:00',
+    '2026-12-30T23:30:00-02:00',
+  ]) {
+    const now = new Date(time)
+    const filters = contractListRequest(query('status=expiring-soon'), now)
+    assert.equal(filters.expiryFrom, '2026-12-31')
+    assert.equal(filters.expiryTo, '2027-01-30')
+    assert.equal(accountDaysRemaining('2027-01-01', now), 1)
+    assert.equal(accountDaysRemaining('2026-12-31', now), 0)
+    assert.equal(accountDaysRemaining(null, now), null)
+  }
+})
+
+test('account deletion sends the observed version and surfaces a stale conflict', async () => {
+  const organizationId = randomUUID()
+  let calls = 0
+  const api = createApiClient('http://localhost:4001', async (url, request) => {
+    assert.equal(
+      new URL(String(url)).pathname,
+      `/organizations/${organizationId}/contracts/${record.id}`,
+    )
+    assert.equal(request?.method, 'DELETE')
+    assert.equal(new Headers(request?.headers).get('X-Pactly-CSRF'), '1')
+    assert.deepEqual(JSON.parse(String(request?.body)), {
+      version: record.version,
+    })
+    calls++
+    return calls === 1
+      ? Response.json(
+          { error: 'Changed', code: 'contract_version_conflict' },
+          { status: 409 },
+        )
+      : new Response(null, { status: 204 })
+  })
+  assert.throws(() => api.deleteContract(organizationId, record.id, 0))
+  await assert.rejects(
+    api.deleteContract(organizationId, record.id, record.version),
+    (error) =>
+      error instanceof ApiError &&
+      error.status === 409 &&
+      error.code === 'contract_version_conflict',
+  )
+  await api.deleteContract(organizationId, record.id, record.version)
+  assert.equal(calls, 2)
 })
 
 test('the contract list and tags are read from their organization', async () => {
