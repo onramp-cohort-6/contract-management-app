@@ -1,5 +1,6 @@
 import {
   createContractIntentSchema,
+  type CreateContractIntent,
   type CreateContractRequest,
   type ContractRecord,
   type ContractSummary,
@@ -9,14 +10,33 @@ import type { AccountRequest } from '@/features/auth/session-client'
 import { ApiError } from '@/lib/api-client'
 
 export type ContractChange =
-  | { type: 'create'; values: CreateContractRequest }
+  | {
+      type: 'create'
+      values: CreateContractRequest
+      pending?: CreateContractIntent
+    }
   | { type: 'edit'; original: ContractRecord; values: CreateContractRequest }
   | { type: 'status'; original: ContractSummary; status: ContractStatus }
   | { type: 'delete'; original: Pick<ContractSummary, 'id' | 'version'> }
 
 export function pendingCreation(key: string) {
-  const value = sessionStorage.getItem(key)
-  return value ? createContractIntentSchema.parse(JSON.parse(value)) : undefined
+  try {
+    const value = sessionStorage.getItem(key)
+    return value === null
+      ? undefined
+      : createContractIntentSchema.parse(JSON.parse(value))
+  } catch {
+    throw new ApiError('The stored creation request could not be read.')
+  }
+}
+
+function clearOwnedCreation(key: string, requestId: string) {
+  try {
+    if (pendingCreation(key)?.requestId === requestId)
+      sessionStorage.removeItem(key)
+  } catch {
+    // Leave unreadable entries intact and preserve the original API outcome.
+  }
 }
 
 export async function saveContract(
@@ -29,9 +49,13 @@ export async function saveContract(
     const previous = pendingCreation(key)
     const intent = createContractIntentSchema.parse({
       ...change.values,
-      requestId: previous?.requestId ?? crypto.randomUUID(),
+      requestId: change.pending?.requestId ?? crypto.randomUUID(),
     })
-    if (previous && JSON.stringify(previous) !== JSON.stringify(intent))
+    if (
+      (change.pending &&
+        JSON.stringify(change.pending) !== JSON.stringify(intent)) ||
+      (previous && JSON.stringify(previous) !== JSON.stringify(intent))
+    )
       throw new ApiError(
         'Reopen the original creation request before retrying.',
       )
@@ -41,7 +65,7 @@ export async function saveContract(
       const { contract } = await request((api) =>
         api.createContract(organizationId, intent),
       )
-      sessionStorage.removeItem(key)
+      clearOwnedCreation(key, intent.requestId)
       return { id: contract.id, contract }
     } catch (error) {
       if (
@@ -51,7 +75,7 @@ export async function saveContract(
           (error.status === 404 &&
             error.code === 'contract_creation_unavailable'))
       )
-        sessionStorage.removeItem(key)
+        clearOwnedCreation(key, intent.requestId)
       throw error
     }
   }
