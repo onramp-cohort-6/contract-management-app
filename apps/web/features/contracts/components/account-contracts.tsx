@@ -10,6 +10,7 @@ import {
   accountListFilters,
   contractRow,
   hasContractFilters,
+  loadAccountContracts,
 } from '../account-contracts'
 import { PAGE_SIZE, queryParams, readContractQuery } from '../contract-query'
 import {
@@ -58,20 +59,15 @@ export function AccountContracts({
       try {
         // Filtering does not change the tag list, so load it once per refresh.
         const withTags = taggedBy.current !== request
-        const [list, tagList] = await request((api) =>
-          Promise.all([
-            empty
-              ? {
-                  contracts: [],
-                  total: 0,
-                  page: listQuery.page,
-                  pageSize: PAGE_SIZE,
-                }
-              : api.contracts(organizationId, listQuery),
-            withTags ? api.tags(organizationId) : null,
-          ]),
+        const result = await loadAccountContracts(
+          request,
+          organizationId,
+          { request: listQuery, empty },
+          withTags,
+          () => current,
         )
-        if (!current) return
+        if (!current || !result) return
+        const [list, tagList] = result
         reconciled.current = false
         if (tagList) {
           taggedBy.current = request
