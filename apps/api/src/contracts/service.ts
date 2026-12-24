@@ -259,7 +259,12 @@ export function createContractService(db: Database) {
     },
 
     async get(tenantId: string, contractId: string) {
-      return detailResponse(await readContract(db, tenantId, contractId))
+      // Prisma can fetch tags and history separately from the contract row.
+      const row = await db.$transaction(
+        (tx) => readContract(tx, tenantId, contractId),
+        { isolationLevel: 'RepeatableRead' },
+      )
+      return detailResponse(row)
     },
 
     create(

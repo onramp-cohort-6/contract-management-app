@@ -493,6 +493,42 @@ test('contracts with PostgreSQL', async (t) => {
     return pending
   }
 
+  await t.test(
+    'detail and history share a snapshot across a concurrent status change',
+    async () => {
+      const org = await workspace('detail-snapshot')
+      const original = await create(org)
+      const path = `/contracts/${original.id}`
+      const read = () => request(org, path, viewer)
+      const pending = await whileBlocked(async (tx) => {
+        // Pause the relation read after Prisma has selected the contract row.
+        await tx.$executeRaw`LOCK TABLE contract_status_history IN ACCESS EXCLUSIVE MODE`
+        await tx.contract.update({
+          where: { id: original.id },
+          data: { status: 'active', version: 2 },
+        })
+        await tx.contractStatusHistory.create({
+          data: {
+            tenantId: org,
+            contractId: original.id,
+            contractVersion: 2,
+            previousStatus: 'draft',
+            newStatus: 'active',
+            changedById: owner.id,
+          },
+        })
+      }, read)
+      assert.deepEqual(await contractFrom(pending, 200), original)
+      const latest = await contractFrom(await read(), 200)
+      assert.equal(latest.version, 2)
+      assert.equal(latest.status, 'active')
+      assert.deepEqual(
+        latest.history.map((event) => event.newStatus),
+        ['draft', 'active'],
+      )
+    },
+  )
+
   await t.test('a role lost during a write stops that write', async () => {
     const org = await workspace('downgrade')
     const { id } = await create(org)
