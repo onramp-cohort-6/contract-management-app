@@ -115,7 +115,7 @@ Table contracts {
     (tenant_id, updated_at)
     created_by
   }
-  Note: 'Confirmed searchable metadata. Currency ISO 4217 incl. LBP. No PDF bytes here. Nullable dates are allowed. Database checks enforce value/currency pairing and date order. Revisit the required title and counterparty when document processing creates contracts.'
+  Note: 'Confirmed searchable metadata. Currency ISO 4217 incl. LBP. Nullable dates are allowed. Database checks enforce value/currency pairing and date order. Future uploads are staged separately until the user confirms the required title and counterparty.'
 }
 
 Table tags {
@@ -144,6 +144,7 @@ Table contract_status_history {
   id uuid [pk]
   tenant_id uuid [not null]
   contract_id uuid [not null]
+  contract_version integer [not null]
   previous_status contract_status
   new_status contract_status [not null]
   changed_by uuid
@@ -151,9 +152,10 @@ Table contract_status_history {
   indexes {
     (tenant_id, id) [unique]
     (tenant_id, contract_id, changed_at)
+    (tenant_id, contract_id, contract_version) [unique]
     changed_by
   }
-  Note: 'Append-only. Null previous_status for creation; null changed_by for system expiry. Update status and append event in one transaction.'
+  Note: 'Append-only. Null previous_status for creation. Null changed_by for system expiry. Order events by contract_version. Update status and append event in one transaction.'
 }
 
 Table templates {

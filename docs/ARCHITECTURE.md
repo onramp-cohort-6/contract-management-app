@@ -101,14 +101,28 @@ Demoting or removing an Owner revokes every pending invitation they issued in th
 | `POST /organizations/:organizationId/contracts`               | Owners and Editors create a contract. Returns `201` with the contract.                                          |
 | `GET /organizations/:organizationId/contracts/:contractId`    | Any member reads a contract with its status history.                                                            |
 | `PATCH /organizations/:organizationId/contracts/:contractId`  | Owners and Editors change any fields. Requires the `version` last read. Send `null` to clear an optional field. |
-| `DELETE /organizations/:organizationId/contracts/:contractId` | Owners delete a contract. Returns `204`.                                                                        |
+| `DELETE /organizations/:organizationId/contracts/:contractId` | Owners delete a contract. Send `{ version }` from the last read. Returns `204`.                                 |
 | `GET /organizations/:organizationId/tags`                     | Any member lists the tags used by current contracts.                                                            |
 
 The list accepts `search` (title or counterparty), `status`, repeated `tag` values (any match), an inclusive `expiryFrom` and `expiryTo` range, `sort` (`title`, `expiryDate`, or `updated`), `direction`, `page`, and `pageSize` (default 8, maximum 100). Contracts without an expiry date sort last. Dates use `YYYY-MM-DD` and amounts are decimal strings.
 
-Contracts that are missing, deleted, or in another organization return the same `404`. Contract writes hold a shared lock on the organization row while they recheck the actor's role. They can run alongside each other, and wait for membership and organization changes. An edit locks the contract and returns `409` with code `contract_version_conflict` when its `version` is stale. Date order and value/currency rules are checked against the merged record.
+Search accepts up to 250 trimmed characters. Select at most 20 tags of up to 80 normalized characters each. Reversed expiry ranges and invalid filters return `400`. Account links carry `organizationId` on both the library and detail pages. The workspace resolves it against current memberships and shows an unavailable workspace when access is missing. The API independently checks membership. The library keeps controls available during a request and displays rows and pagination only for the matching filters. The account expiry window and remaining days use UTC calendar dates.
+
+Contracts that are missing, deleted, or in another organization return the same `404`. Contract writes hold a shared lock on the organization row while they recheck the actor's role. They can run alongside each other, and wait for membership and organization changes. Edits and deletions lock the contract and return `409` with code `contract_version_conflict` when its `version` is stale. Date order and value/currency rules are checked against the merged record.
 
 Saving an active contract whose expiry date has passed (in UTC) stores it as expired. History records creation and each status change, with no user for system expiry. There is no scheduled expiry job, so an unedited contract stays active after its date. Deletion sets `deleted_at` and keeps the record and its history. Tag names ignore case within an organization and keep their first spelling.
+
+History is ordered by the contract version recorded in the same transaction as the status change. Older events receive sequential positions in their previous display order with creation first. The original revisions of older events cannot be recovered from timestamps alone.
+
+### Contract history rollout
+
+Deploy `20261224100000_contracts` before `20261224110000_contract_integrity`. The second migration backfills history and makes `contract_version` mandatory. Older API instances omit that column, so contract creation and status changes would fail after migration. The corrected API also requires the new column for detail reads.
+
+For an upgrade, stop traffic to the old contract API and drain in-flight writes. Run `pnpm db:deploy` against the target database, verify both migrations, then start the corrected API and check creation, status changes and history reads before restoring traffic. Do not roll back to the old contract API against the upgraded schema.
+
+### Future document ingestion
+
+PDF uploads will be staged and processed separately within the organization. AI will suggest metadata for user review. A contract will be created only after the user confirms the required title and counterparty. Both fields remain required in PostgreSQL. The confirmed document can then be linked as a contract document version.
 
 ## Prototype data boundaries
 
