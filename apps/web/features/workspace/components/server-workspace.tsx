@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
+import { useParams, usePathname, useRouter } from 'next/navigation'
 import {
   createOrganizationIntentSchema,
   type CreateOrganizationIntent,
@@ -30,6 +30,7 @@ import {
   type AccountSnapshot,
   type AccountRequest,
 } from '@/features/auth/session-client'
+import { AccountContractView } from '@/features/contracts/components/account-contract-view'
 import { AccountMembers } from '@/features/members/components/account-members'
 import { AccountSettings } from '@/features/settings/components/account-settings'
 import { SettingsSkeleton } from '@/features/settings/components/settings-skeleton'
@@ -311,7 +312,7 @@ const deferred = {
   Contracts: {
     title: 'Contract library is unavailable',
     description:
-      'Contract records and documents are not connected to account workspaces yet.',
+      'Browsing, adding, and editing contracts are not connected to account workspaces yet.',
     Icon: FileText,
   },
   Templates: {
@@ -353,6 +354,7 @@ function AccountWorkspace({
 }) {
   const router = useRouter()
   const section = workspacePage(usePathname())
+  const { id: contractId } = useParams<{ id?: string }>()
   const [selected, setSelected] = useState('')
   const [dialog, setDialog] = useState<'create' | 'accept' | null>(null)
   const [pending, setPending] = useState(() => {
@@ -564,6 +566,14 @@ function AccountWorkspace({
               reconcile={reconcile}
             />
           </Suspense>
+        ) : section === 'Contracts' && contractId ? (
+          <AccountContractView
+            key={`${current.id}:${contractId}`}
+            organizationId={current.id}
+            contractId={contractId}
+            request={request}
+            reconcile={reconcile}
+          />
         ) : (
           deferredSection && (
             <section className="mx-auto w-full max-w-[1100px] space-y-5">
