@@ -119,9 +119,11 @@ Every write runs in one transaction:
 - [ ] Add `AccountContracts` for the list, modeled on `AccountMembers`, with loading, empty, and error states
 - [ ] Delay search requests while typing. The API allows 120 requests per minute
 - [ ] Add an account contract form that reuses `ContractMetadataFields`, without the document step
-- [ ] Add an account detail view with overview, tags, notes, and history only
+- [x] Add an account detail view with the overview, tags, and notes, opened at `/contracts/<id>`
+- [ ] Add the remaining detail tabs, starting with history
 - [ ] On `409`, keep the user's entries and offer to load the latest version
-- [ ] Replace the `Contracts` placeholder in `server-workspace.tsx` and handle `/contracts/<id>` there, since account mode does not render the route's page
+- [x] Handle `/contracts/<id>` in `server-workspace.tsx`, since account mode does not render the route's page
+- [ ] Replace the `Contracts` list placeholder in `server-workspace.tsx`
 - [ ] Reset the screen when the workspace changes, and hide actions the role cannot use
 - [ ] Add web tests for the mapper, API client, and query translation
 - [ ] Update `docs/PRODUCT_WORKFLOWS.md` and the smoke checks in `docs/UI_COMPONENTS.md`
