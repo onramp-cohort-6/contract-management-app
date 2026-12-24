@@ -2,6 +2,11 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import {
+  contractListRequest,
+  loadAccountContracts,
+} from '../features/contracts/account-contracts'
+import { readContractQuery } from '../features/contracts/contract-query'
+import {
   AccountSessionChangedError,
   createSessionClient,
 } from '../features/auth/session-client'
@@ -115,6 +120,7 @@ function fixture() {
     },
   }
   return {
+    api,
     first: createSessionClient(api, boundary),
     second: createSessionClient(api, boundary),
     failRefresh: () => {
@@ -138,6 +144,50 @@ function fixture() {
     boundary,
   }
 }
+
+test('superseded contract reads skip list and tags after validation while logout waits for the active read', async (t) => {
+  const { api, first, second, logoutRequests } = fixture()
+  const account = await first.restore()
+  assert(account)
+  const started = Promise.withResolvers<void>()
+  const pending =
+    Promise.withResolvers<Awaited<ReturnType<typeof api.contracts>>>()
+  const me = t.mock.method(api, 'me')
+  const list = t.mock.method(api, 'contracts', () => {
+    started.resolve()
+    return pending.promise
+  })
+  const tags = t.mock.method(api, 'tags', async () => ({ tags: [] }))
+  const filters = {
+    request: contractListRequest(readContractQuery(new URLSearchParams())),
+    empty: false,
+  }
+  let current = true
+  const load = () =>
+    loadAccountContracts(
+      (run) => first.withAccount(account, run),
+      randomUUID(),
+      filters,
+      true,
+      () => current,
+    )
+  const active = load()
+  await started.promise
+  const queued = load()
+  const logout = second.logout(account)
+  current = false
+  assert.equal(second.state()?.kind, 'active')
+  assert.deepEqual(logoutRequests, [])
+  pending.resolve({ contracts: [], total: 0, page: 1, pageSize: 8 })
+  await active
+  assert.equal(await queued, undefined)
+  await logout
+  assert.equal(me.mock.callCount(), 2)
+  assert.equal(list.mock.callCount(), 1)
+  assert.equal(tags.mock.callCount(), 1)
+  assert.deepEqual(logoutRequests, [account.sessionId])
+  assert.equal(first.state()?.kind, 'signed-out')
+})
 
 test('waiting tabs recheck the access cookie and rotate only once', async () => {
   const { first, second, refreshes } = fixture()
