@@ -46,7 +46,7 @@ Trusted CORS preflights for the auth and organization APIs are validated before 
 
 Unexpected API failures return a generic error with a server-generated `X-Request-ID` when headers can still be sent. Server diagnostics record that ID, the registered route template, the method, and the error status. They exclude request contents and exception details. Persisted profile and organization text rejects NUL characters at the API boundary with a validation error.
 
-For integration tests, use disposable PostgreSQL and Mailpit instances. Set `TEST_DATABASE_URL`, `TEST_SMTP_PORT` (the loopback SMTP port), and `TEST_MAILPIT_URL` (the HTTP inbox origin). Run `pnpm db:deploy` with `DATABASE_URL` set to the same test database, then run `pnpm --filter @pactly/api test:auth`. The command builds the API's workspace dependencies and runs the authentication, onboarding, organization management, invitation, contract, and template suites. CI provisions both services.
+For integration tests, use disposable PostgreSQL, Mailpit, and RustFS instances. Set `TEST_DATABASE_URL`, `TEST_SMTP_PORT` (the loopback SMTP port), `TEST_MAILPIT_URL` (the HTTP inbox origin), `TEST_S3_ENDPOINT`, `TEST_S3_ACCESS_KEY_ID`, and `TEST_S3_SECRET_ACCESS_KEY`. Run `pnpm db:deploy` with `DATABASE_URL` set to the same test database, then run `pnpm --filter @pactly/api test:auth`. The command builds the API's workspace dependencies and runs the authentication, onboarding, organization management, invitation, contract, and template suites. CI provisions all three services.
 
 ## API organization onboarding
 
@@ -143,6 +143,10 @@ PDF uploads will be staged and processed separately within the organization. AI 
 ## API templates
 
 `GET /organizations/:organizationId/templates` lists the organization's non-deleted templates by name for any current member. Each template includes metadata for its highest version number, or `latestVersion: null` when it has no versions. Storage keys, document content, and processing errors are omitted. Missing, deleted, and inaccessible organizations return the same `404`.
+
+`POST /organizations/:organizationId/templates` lets Owners and Editors create a template with its first version. Returns `201` with `{ template }` in the list format. Send `multipart/form-data` with `sourceType`, `name`, and an optional `description`. A `text` template adds `contentText` of up to 200,000 characters. A `pdf` template adds one `file` of up to 20 MB, and a larger file returns `413`. Text templates may also use JSON within the API's 100 KB body limit. PDF versions stay `pending` until text extraction exists.
+
+The API uploads the PDF under its version ID, then rechecks the actor's role and saves both records in one transaction. If the upload or transaction fails, it deletes the object after confirming that no version refers to it. An interrupted process or failed cleanup can leave an unreferenced object. A failed cleanup is logged with its object ID. The API requires the `S3_*` settings at startup and an existing bucket for uploads.
 
 ## Prototype data boundaries
 

@@ -3,6 +3,7 @@ import { rateLimit } from 'express-rate-limit'
 import {
   createInvitationRequestSchema,
   createOrganizationIntentSchema,
+  createTemplateRequestSchema,
   invitationParamsSchema,
   membershipParamsSchema,
   organizationListResponseSchema,
@@ -17,6 +18,7 @@ import type { createSessionService } from '../auth/session-service.js'
 import { HttpError } from '../http-error.js'
 import type { createInvitationService } from './invitation-service.js'
 import type { createTemplateService } from '../templates/service.js'
+import { readPdfUpload } from '../templates/upload.js'
 
 import {
   requireOrganization,
@@ -100,6 +102,37 @@ export function createOrganizationRouter(
         const { organization, user } = res.locals
         const accessible = await templates.list(organization.id, user.id)
         res.json(templateListResponseSchema.parse({ templates: accessible }))
+      },
+    )
+    router.post<
+      Record<string, string>,
+      unknown,
+      unknown,
+      Request['query'],
+      TenantLocals
+    >(
+      '/:organizationId/templates',
+      memberOnly,
+      requireOrganizationRole('owner', 'editor'),
+      readPdfUpload,
+      async (req, res) => {
+        const body = createTemplateRequestSchema.safeParse(req.body)
+        if (
+          !body.success ||
+          (body.data.sourceType === 'pdf') !== Boolean(req.file)
+        )
+          throw new HttpError(400, 'Invalid template input')
+        const { organization, user } = res.locals
+        res
+          .status(201)
+          .json(
+            await templates.create(
+              organization.id,
+              user.id,
+              body.data,
+              req.file,
+            ),
+          )
       },
     )
   }

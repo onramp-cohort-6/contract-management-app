@@ -18,6 +18,7 @@
         "AUTH_WEB_ORIGIN",
         "AUTH_JWT_SECRET",
         "SMTP_*",
+        "S3_*",
         "NEXT_PUBLIC_API_URL"
       ]
     },

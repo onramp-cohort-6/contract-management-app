@@ -26,6 +26,19 @@ jobs:
         ports:
           - 1025/tcp
           - 8025/tcp
+      rustfs:
+        image: rustfs/rustfs:1.0.7
+        env:
+          RUSTFS_ACCESS_KEY: pactly_test
+          RUSTFS_SECRET_KEY: pactly_test_secret
+          RUSTFS_REGION: us-east-1
+          RUSTFS_VOLUMES: /data
+          RUSTFS_CONSOLE_ENABLE: 'false'
+        ports:
+          - 9000/tcp
+        options: >-
+          --health-cmd "curl --fail --silent http://127.0.0.1:9000/health/ready"
+          --health-interval 3s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,6 +57,9 @@ jobs:
           TEST_DATABASE_URL: postgresql://pactly_test:pactly_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/pactly_auth_test
           TEST_SMTP_PORT: ${{ job.services.mailpit.ports['1025'] }}
           TEST_MAILPIT_URL: http://127.0.0.1:${{ job.services.mailpit.ports['8025'] }}
+          TEST_S3_ENDPOINT: http://127.0.0.1:${{ job.services.rustfs.ports['9000'] }}
+          TEST_S3_ACCESS_KEY_ID: pactly_test
+          TEST_S3_SECRET_ACCESS_KEY: pactly_test_secret
         run: |
           DATABASE_URL="$TEST_DATABASE_URL" pnpm db:deploy
           pnpm --filter @pactly/api test:auth
