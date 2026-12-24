@@ -5,7 +5,13 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ContractRecord } from '@pactly/contracts'
 import { AccountContractDetail } from '../features/contracts/components/account-contract-detail'
-import { contractDetails } from '../features/contracts/account-contracts'
+import { ContractLibraryView } from '../features/contracts/components/contract-library-view'
+import {
+  contractDetails,
+  contractListRequest,
+  contractRow,
+} from '../features/contracts/account-contracts'
+import { readContractQuery } from '../features/contracts/contract-query'
 import { createApiClient } from '../lib/api-client'
 
 const record: ContractRecord = {
@@ -94,4 +100,96 @@ test('a contract is read from its own organization path', async () => {
   assert.deepEqual(paths, [
     `/organizations/${organizationId}/contracts/${record.id}`,
   ])
+})
+
+const query = (text = '') => readContractQuery(new URLSearchParams(text))
+const list = (
+  options: { empty?: boolean; search?: string; unavailable?: boolean } = {},
+) =>
+  renderToStaticMarkup(
+    createElement(ContractLibraryView, {
+      rows: options.empty ? [] : [contractRow(record)],
+      total: options.empty ? 0 : 1,
+      libraryEmpty: Boolean(options.empty && !options.search),
+      unavailable: options.unavailable,
+      tags: record.tags,
+      query: query(options.search),
+      onChange: () => {},
+      onClear: () => {},
+      onOpen: () => {},
+    }),
+  )
+
+test('the account list links to contracts and offers no unavailable actions', () => {
+  const markup = list({ search: 'search=services&page=1' })
+  assert.match(
+    markup,
+    new RegExp(`href="/contracts/${record.id}\\?search=services"`),
+  )
+  for (const text of ['Acme Technologies', 'Active', 'Dec 31, 2099', 'Legal'])
+    assert.ok(markup.includes(text), text)
+  assert.doesNotMatch(markup, /Processing<|Add contract/)
+  assert.match(list({ empty: true }), /Your contract library is empty/)
+  // A failed load must not look like an empty library.
+  assert.doesNotMatch(
+    list({ empty: true, unavailable: true }),
+    /library is empty|Showing 0/,
+  )
+  assert.match(
+    list({ empty: true, search: 'search=x' }),
+    /No matching contracts/,
+  )
+})
+
+test('list filters become an API query', () => {
+  const request = (text: string) =>
+    contractListRequest(query(text), '2027-03-10', '2027-04-09')
+  assert.deepEqual(request(''), {
+    search: '',
+    status: undefined,
+    tag: [],
+    expiryFrom: undefined,
+    expiryTo: undefined,
+    sort: 'updated',
+    direction: 'desc',
+    page: 1,
+    pageSize: 8,
+  })
+  assert.equal(request('status=terminated').status, 'terminated')
+  // Expiring soon means active and ending within 30 days, inside any range.
+  for (const [range, from, to] of [
+    ['', '2027-03-10', '2027-04-09'],
+    ['&expiryFrom=2027-01-01&expiryTo=2027-12-31', '2027-03-10', '2027-04-09'],
+    ['&expiryFrom=2027-03-20&expiryTo=2027-03-25', '2027-03-20', '2027-03-25'],
+  ]) {
+    const { status, expiryFrom, expiryTo } = request(
+      'status=expiring-soon' + range,
+    )
+    assert.deepEqual([status, expiryFrom, expiryTo], ['active', from, to])
+  }
+})
+
+test('the contract list and tags are read from their organization', async () => {
+  const organizationId = randomUUID()
+  const urls: URL[] = []
+  const api = createApiClient('http://localhost:4001', async (url) => {
+    urls.push(new URL(String(url)))
+    return Response.json(
+      urls.length === 1
+        ? { contracts: [record], total: 1, page: 2, pageSize: 8 }
+        : { tags: ['Legal'] },
+    )
+  })
+  const page = await api.contracts(
+    organizationId,
+    contractListRequest(query('search=a%26b&tag=Legal&tag=R%26D&page=2')),
+  )
+  assert.equal(page.contracts[0].title, record.title)
+  assert.deepEqual(await api.tags(organizationId), { tags: ['Legal'] })
+  assert.equal(urls[0].pathname, `/organizations/${organizationId}/contracts`)
+  assert.equal(urls[0].searchParams.get('search'), 'a&b')
+  assert.deepEqual(urls[0].searchParams.getAll('tag'), ['Legal', 'R&D'])
+  assert.equal(urls[0].searchParams.get('page'), '2')
+  assert.equal(urls[0].searchParams.has('status'), false)
+  assert.equal(urls[1].pathname, `/organizations/${organizationId}/tags`)
 })

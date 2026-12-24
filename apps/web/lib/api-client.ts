@@ -25,8 +25,11 @@ import {
   registerFromInvitationResponseSchema,
   updateMembershipRoleRequestSchema,
   updateOrganizationRequestSchema,
+  contractListQuerySchema,
+  contractListResponseSchema,
   contractParamsSchema,
   contractResponseSchema,
+  tagListResponseSchema,
 } from '@pactly/contracts'
 import { z, type ZodType } from 'zod'
 
@@ -240,6 +243,23 @@ export function createApiClient(url: string, send: typeof fetch = fetch) {
         organizationResponseSchema,
         input(updateOrganizationRequestSchema, body),
         'PATCH',
+      ),
+    contracts: (organizationId: string, query: unknown) => {
+      const params = new URLSearchParams()
+      const filters = input(contractListQuerySchema, query)
+      for (const [name, value] of Object.entries(filters))
+        for (const item of [value].flat())
+          if (item !== undefined && item !== '')
+            params.append(name, String(item))
+      return request(
+        `${organizationPath(organizationId)}/contracts?${params}`,
+        contractListResponseSchema,
+      )
+    },
+    tags: (organizationId: string) =>
+      request(
+        organizationPath(organizationId) + '/tags',
+        tagListResponseSchema,
       ),
     contract: (organizationId: string, contractId: string) => {
       const ids = input(contractParamsSchema, { organizationId, contractId })

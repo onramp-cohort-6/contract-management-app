@@ -14,15 +14,14 @@ import { AccountContractOverview } from './account-contract-overview'
 
 export function AccountContractDetail({
   contract,
+  backHref = contractHref(),
 }: {
   contract: ContractRecord
+  backHref?: string
 }) {
   return (
     <>
-      <Link
-        className={buttonVariants({ variant: 'link' })}
-        href={contractHref()}
-      >
+      <Link className={buttonVariants({ variant: 'link' })} href={backHref}>
         <ArrowLeft size={14} aria-hidden="true" /> Back to contracts
       </Link>
       <div className={`${pageHeadingClass} mt-5 mb-5!`}>

@@ -31,12 +31,15 @@ import {
   type AccountRequest,
 } from '@/features/auth/session-client'
 import { AccountContractView } from '@/features/contracts/components/account-contract-view'
+import { AccountContracts } from '@/features/contracts/components/account-contracts'
+import { ContractDetailSkeleton } from '@/features/contracts/components/contract-detail-skeleton'
+import { ContractLibrarySkeleton } from '@/features/contracts/components/contract-library-skeleton'
 import { AccountMembers } from '@/features/members/components/account-members'
 import { AccountSettings } from '@/features/settings/components/account-settings'
 import { SettingsSkeleton } from '@/features/settings/components/settings-skeleton'
 import { roleLabels } from '../account-roles'
 import { Button } from '@/components/ui/button'
-import { BookOpen, Building2, FileText, Mail } from 'lucide-react'
+import { BookOpen, Building2, Mail } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { WorkspacePending, workspacePage } from './workspace-frame'
 import { WorkspaceShell } from './workspace-shell'
@@ -309,12 +312,6 @@ function ConnectedWorkspace({ api, session }: Connection) {
 }
 
 const deferred = {
-  Contracts: {
-    title: 'Contract library is unavailable',
-    description:
-      'Browsing, adding, and editing contracts are not connected to account workspaces yet.',
-    Icon: FileText,
-  },
   Templates: {
     title: 'Template library is unavailable',
     description:
@@ -507,10 +504,7 @@ function AccountWorkspace({
       </>
     )
 
-  const deferredSection =
-    section === 'Contracts' || section === 'Templates'
-      ? deferred[section]
-      : null
+  const deferredSection = section === 'Templates' ? deferred[section] : null
   return (
     <>
       <WorkspaceShell
@@ -567,13 +561,24 @@ function AccountWorkspace({
             />
           </Suspense>
         ) : section === 'Contracts' && contractId ? (
-          <AccountContractView
-            key={`${current.id}:${contractId}`}
-            organizationId={current.id}
-            contractId={contractId}
-            request={request}
-            reconcile={reconcile}
-          />
+          <Suspense fallback={<ContractDetailSkeleton />}>
+            <AccountContractView
+              key={`${current.id}:${contractId}`}
+              organizationId={current.id}
+              contractId={contractId}
+              request={request}
+              reconcile={reconcile}
+            />
+          </Suspense>
+        ) : section === 'Contracts' ? (
+          <Suspense fallback={<ContractLibrarySkeleton />}>
+            <AccountContracts
+              key={current.id}
+              organizationId={current.id}
+              request={request}
+              reconcile={reconcile}
+            />
+          </Suspense>
         ) : (
           deferredSection && (
             <section className="mx-auto w-full max-w-[1100px] space-y-5">
