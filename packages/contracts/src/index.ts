@@ -209,13 +209,20 @@ const contractValueSchema = z.string().regex(/^\d{1,15}(\.\d{1,4})?$/, {
 const currencySchema = z.string().regex(/^[A-Z]{3}$/, {
   message: 'Use a three-letter currency code',
 })
+export const CONTRACT_SEARCH_LIMIT = 250
+export const CONTRACT_TAG_LIMIT = 20
 const contractTagSchema = persistedText
   .transform((value) => value.trim().replace(/\s+/g, ' '))
-  .pipe(z.string().min(1).max(80))
+  .pipe(
+    z
+      .string()
+      .min(1, 'Enter a tag')
+      .max(80, 'Tags must be at most 80 characters'),
+  )
 // The first spelling wins when tags differ only by case.
 const contractTagsSchema = z
   .array(contractTagSchema)
-  .max(20)
+  .max(CONTRACT_TAG_LIMIT, `Select at most ${CONTRACT_TAG_LIMIT} tags`)
   .transform((tags) => {
     const seen = new Set<string>()
     return tags.filter((tag) => {
@@ -270,6 +277,10 @@ export const createContractRequestSchema = z
   .refine(contractDatesInOrder, dateOrderIssue)
   .refine(({ value, currency }) => !value || Boolean(currency), currencyIssue)
 
+export const deleteContractRequestSchema = z.strictObject({
+  version: z.int().positive(),
+})
+
 // A partial update can omit one side of a pair. The API must also validate the
 // merged record before saving it.
 export const updateContractRequestSchema = z
@@ -279,7 +290,7 @@ export const updateContractRequestSchema = z
     counterparty: contractFields.counterparty.optional(),
     status: contractStatusSchema.optional(),
     tags: contractTagsSchema.optional(),
-    version: z.int().positive(),
+    ...deleteContractRequestSchema.shape,
   })
   .refine(
     ({ version, ...changes }) =>
@@ -292,19 +303,37 @@ export const updateContractRequestSchema = z
 
 export const contractSortSchema = z.enum(['title', 'expiryDate', 'updated'])
 // Express returns one repeated parameter as a string and several as an array.
-export const contractListQuerySchema = z.strictObject({
-  search: persistedText.trim().max(250).default(''),
-  status: contractStatusSchema.optional(),
-  tag: z
-    .union([contractTagSchema.transform((tag) => [tag]), contractTagsSchema])
-    .default([]),
-  expiryFrom: contractDateSchema.optional(),
-  expiryTo: contractDateSchema.optional(),
-  sort: contractSortSchema.default('updated'),
-  direction: z.enum(['asc', 'desc']).default('desc'),
-  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(8),
-})
+export const contractListQuerySchema = z
+  .strictObject({
+    search: persistedText
+      .trim()
+      .max(
+        CONTRACT_SEARCH_LIMIT,
+        `Search must be at most ${CONTRACT_SEARCH_LIMIT} characters`,
+      )
+      .default(''),
+    status: contractStatusSchema.optional(),
+    tag: z
+      .preprocess(
+        (value) => (typeof value === 'string' ? [value] : value),
+        contractTagsSchema,
+      )
+      .default([]),
+    expiryFrom: contractDateSchema.optional(),
+    expiryTo: contractDateSchema.optional(),
+    sort: contractSortSchema.default('updated'),
+    direction: z.enum(['asc', 'desc']).default('desc'),
+    page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+    pageSize: z.coerce.number().int().min(1).max(100).default(8),
+  })
+  .refine(
+    ({ expiryFrom, expiryTo }) =>
+      !expiryFrom || !expiryTo || expiryFrom <= expiryTo,
+    {
+      path: ['expiryTo'],
+      message: 'End date cannot be before start date',
+    },
+  )
 
 export const contractSummarySchema = z.object({
   id: z.uuid(),
@@ -350,4 +379,5 @@ export type ContractStatusChange = z.infer<typeof contractStatusChangeSchema>
 export type ContractRecord = z.infer<typeof contractSchema>
 export type CreateContractRequest = z.infer<typeof createContractRequestSchema>
 export type UpdateContractRequest = z.infer<typeof updateContractRequestSchema>
+export type DeleteContractRequest = z.infer<typeof deleteContractRequestSchema>
 export type ContractListQuery = z.infer<typeof contractListQuerySchema>

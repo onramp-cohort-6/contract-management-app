@@ -48,7 +48,7 @@ const detailSelect = {
       changedAt: true,
       changedBy: { select: { id: true, name: true } },
     },
-    orderBy: [{ changedAt: 'asc' }, { id: 'asc' }],
+    orderBy: { contractVersion: 'asc' },
   },
 } satisfies Prisma.ContractSelect
 
@@ -115,6 +115,28 @@ async function readContract(
   return row
 }
 
+// A waiting writer must compare against the revision that won the row lock.
+async function lockContract(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  contractId: string,
+  version: number,
+) {
+  const [current] = await tx.$queryRaw<{ version: number }[]>`
+    SELECT version FROM contracts
+    WHERE tenant_id = ${tenantId}::uuid AND id = ${contractId}::uuid
+      AND deleted_at IS NULL
+    FOR UPDATE
+  `
+  if (!current) throw new HttpError(404, 'Contract not found')
+  if (current.version !== version)
+    throw new HttpError(
+      409,
+      'This contract was changed by someone else',
+      'contract_version_conflict',
+    )
+}
+
 // PostgreSQL folds case on both sides, matching the unique index on
 // (tenant_id, lower(name)).
 async function findTagIds(
@@ -158,13 +180,16 @@ async function recordStatus(
   change: {
     tenantId: string
     contractId: string
+    contractVersion: number
     previousStatus: ContractStatus | null
     newStatus: ContractStatus
     changedById: string | null
   },
 ) {
   if (change.previousStatus !== change.newStatus)
-    await tx.contractStatusHistory.create({ data: change })
+    await tx.contractStatusHistory.create({
+      data: { ...change, changedAt: new Date() },
+    })
 }
 
 // Prisma leaves LIKE wildcards in search text unescaped.
@@ -253,7 +278,7 @@ export function createContractService(db: Database) {
             input.expiryDate ?? null,
             utcToday(),
           )
-          const { id } = await tx.contract.create({
+          const { id, version } = await tx.contract.create({
             data: {
               ...input,
               tenantId,
@@ -262,12 +287,13 @@ export function createContractService(db: Database) {
               effectiveDate: toDate(input.effectiveDate),
               expiryDate: toDate(input.expiryDate),
             },
-            select: { id: true },
+            select: { id: true, version: true },
           })
           await replaceTags(tx, tenantId, id, tags)
           await recordStatus(tx, {
             tenantId,
             contractId: id,
+            contractVersion: version,
             previousStatus: null,
             newStatus: status,
             changedById: expiredBySystem ? null : actorId,
@@ -289,19 +315,8 @@ export function createContractService(db: Database) {
         actorId,
         { roles: contractWriters, lock: 'share' },
         async (tx) => {
-          // Lock before reading so a waiting edit sees the winner's version.
-          await tx.$queryRaw`
-            SELECT id FROM contracts
-            WHERE tenant_id = ${tenantId}::uuid AND id = ${contractId}::uuid
-            FOR UPDATE
-          `
+          await lockContract(tx, tenantId, contractId, version)
           const current = await readContract(tx, tenantId, contractId)
-          if (current.version !== version)
-            throw new HttpError(
-              409,
-              'This contract was changed by someone else',
-              'contract_version_conflict',
-            )
 
           // The request may hold only one side of a pair, so check the result.
           const merged = {
@@ -325,7 +340,7 @@ export function createContractService(db: Database) {
             merged.expiryDate,
             utcToday(),
           )
-          await tx.contract.update({
+          const updated = await tx.contract.update({
             where: { tenantId_id: { tenantId, id: contractId } },
             data: {
               ...changes,
@@ -334,12 +349,13 @@ export function createContractService(db: Database) {
               expiryDate: toDate(changes.expiryDate),
               version: { increment: 1 },
             },
-            select: { id: true },
+            select: { version: true },
           })
           if (tags) await replaceTags(tx, tenantId, contractId, tags)
           await recordStatus(tx, {
             tenantId,
             contractId,
+            contractVersion: updated.version,
             previousStatus: current.status,
             newStatus: status,
             changedById: expiredBySystem ? null : actorId,
@@ -353,6 +369,7 @@ export function createContractService(db: Database) {
       tenantId: string,
       actorId: string,
       contractId: string,
+      version: number,
     ): Promise<void> {
       return withOrganizationRole(
         db,
@@ -360,11 +377,12 @@ export function createContractService(db: Database) {
         actorId,
         { roles: contractRemovers, lock: 'share' },
         async (tx) => {
-          const { count } = await tx.contract.updateMany({
-            where: { ...visibleContracts(tenantId), id: contractId },
+          await lockContract(tx, tenantId, contractId, version)
+          await tx.contract.update({
+            where: { tenantId_id: { tenantId, id: contractId } },
             data: { deletedAt: new Date(), version: { increment: 1 } },
+            select: { id: true },
           })
-          if (!count) throw new HttpError(404, 'Contract not found')
         },
       )
     },
