@@ -1,6 +1,6 @@
 # Contracts CRUD: implementation plan
 
-Status: Schema, API, account overview and library implemented. Account write controls and history display are planned.
+Status: Account metadata CRUD and history are implemented. Documents, AI and templates remain separate work.
 
 ## Goal
 
@@ -63,8 +63,8 @@ All routes sit under `/organizations/:organizationId` and reuse `requireAuth` an
 | `GET /tags`                     | Any member    | `200 { tags }` for the filter menu         |
 
 - **List query:** `search`, `status`, `tag` (repeatable), `expiryFrom`, `expiryTo`, `sort`, `direction`, `page`, `pageSize` (default 8, maximum 100).
-- **Create body:** `title`, `counterparty`, `status`, `effectiveDate`, `expiryDate`, `value`, `currency`, `paymentTerms`, `renewalTerms`, `notes`, `tags`.
-- **Update body:** any of those fields plus the required `version`. `null` clears an optional field.
+- **Create body:** `title`, `counterparty`, `status`, `effectiveDate`, `expiryDate`, `value`, `currency`, `paymentTerms`, `renewalTerms`, `notes`, `tags`. Account clients also send a UUID `requestId` for safe replay. Older callers may omit it.
+- **Update body:** any metadata field plus the required `version`. `null` clears an optional field.
 - **Delete body:** `{ version }` from the last read.
 - **Formats:** dates are `YYYY-MM-DD`. Money is a decimal string, which avoids rounding in JavaScript.
 - **Errors:** `400` invalid input, `401` signed out, `403` wrong role, `404` missing, deleted, or in another tenant, `409` with code `contract_version_conflict` for a stale edit or deletion.
@@ -126,13 +126,12 @@ Every write runs in one transaction:
 - [x] Preserve tenant links, hide stale rows during loading, validate filters and use UTC expiry dates.
 - [x] Count account tag variants once and display the stored spelling.
 
-### Remaining account UI work
+### PR #27: account contract management
 
-- [ ] Add create and update client methods and reuse the metadata fields without the document step.
-- [ ] Expose create and edit to Owners and Editors, and confirmed deletion to Owners. Send the last observed version for edits and deletes.
-- [ ] Preserve drafts on a stale-version conflict and offer to reload the latest record.
-- [ ] Show the history returned by the detail API.
-- [ ] Before enabling creation, prevent duplicate submissions and handle lost responses. Preserve the draft and flag uncertainty. Refresh the list for review, but never infer success from a matching title or automatically retry. For safe retries, persist a unique creation intent and support tenant- and user-scoped server replay with payload conflict checks.
+- [x] Reuse metadata controls with React Hook Form and shared Zod validation. Omit the document step.
+- [x] Expose creation and editing to Owners and Editors, and confirmed deletion to Owners. Send the observed version and retain drafts on conflict until explicit reload.
+- [x] Display history and scope TanStack Query reads and invalidation to the active account and workspace.
+- [x] Retain uncertain creation requests for explicit retry. Enforce tenant- and user-scoped replay with payload conflict checks.
 
 ### Before each merge
 
@@ -143,4 +142,4 @@ Every write runs in one transaction:
 
 ## Integration order
 
-Review #22 through #25 in order and include the corrections with the full stack. Follow the history rollout in [Architecture](ARCHITECTURE.md#api-contracts).
+Deploy the creation-intent migration and API before the account forms. See [Architecture](ARCHITECTURE.md#account-contract-management).

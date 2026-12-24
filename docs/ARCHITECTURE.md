@@ -2,7 +2,7 @@
 
 ## Implemented foundation
 
-Pactly adapts the [bootcamp starter](https://github.com/chrisshaddad/bootcamp-starter) to Express. The [logical ERD](Pactly_ERD.dbml) describes the proposed product model. The Prisma migrations cover identity, sessions, registration, organizations, memberships, invitations, organization creation requests, contracts, tags, and contract status history. The contracts API is available. Account mode shows the contract list and a contract's overview, and has no contract forms yet.
+Pactly adapts the [bootcamp starter](https://github.com/chrisshaddad/bootcamp-starter) to Express. The [logical ERD](Pactly_ERD.dbml) describes the proposed product model. The Prisma migrations cover identity, sessions, registration, organizations, memberships, invitations, organization creation requests, contracts, tags, and contract status history. Account mode supports contract metadata management and status history.
 
 | Area                 | Responsibility                                                                                                                      |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -100,7 +100,7 @@ Demoting or removing an Owner revokes every pending invitation they issued in th
 | Endpoint                                                      | Access and behavior                                                                                             |
 | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `GET /organizations/:organizationId/contracts`                | Any member lists contracts. Returns `{ contracts, total, page, pageSize }`.                                     |
-| `POST /organizations/:organizationId/contracts`               | Owners and Editors create a contract. Returns `201` with the contract.                                          |
+| `POST /organizations/:organizationId/contracts`               | Owners and Editors create a contract. Returns `201` on creation or `200` on an authorized replay.               |
 | `GET /organizations/:organizationId/contracts/:contractId`    | Any member reads a contract with its status history.                                                            |
 | `PATCH /organizations/:organizationId/contracts/:contractId`  | Owners and Editors change any fields. Requires the `version` last read. Send `null` to clear an optional field. |
 | `DELETE /organizations/:organizationId/contracts/:contractId` | Owners delete a contract. Send `{ version }` from the last read. Returns `204`.                                 |
@@ -115,6 +115,16 @@ Contracts that are missing, deleted, or in another organization return the same 
 Saving an active contract whose expiry date has passed (in UTC) stores it as expired. History records creation and each status change, with no user for system expiry. There is no scheduled expiry job, so an unedited contract stays active after its date. Deletion sets `deleted_at` and keeps the record and its history. Tag names ignore case within an organization and keep their first spelling.
 
 Detail reads use a repeatable-read snapshot for the contract, tags and history. History is ordered by the contract version recorded in the same transaction as the status change. Older events receive sequential positions in their previous display order with creation first. The original revisions of older events cannot be recovered from timestamps alone.
+
+### Account contract management
+
+The account form uses React Hook Form and the shared Zod schema. It submits raw decimal strings and converts blank optional fields to null. The library and history share presentation with the demo. Account mode supports manual metadata entry only. Edit and delete dialogs retain the version the user reviewed. A conflict requires an explicit reload before another attempt.
+
+The account contract provider owns an in-memory TanStack Query client keyed by session revision, organization and role. Keys include the user, revision, organization and resource, plus filters or contract ID where applicable. Leaving the scope clears the client. Mutations update or remove the affected detail and invalidate the tenant's lists and tags. Superseded reads check cancellation after acquiring the session lock. Mutations have no automatic retries.
+
+Account creates include a UUID `requestId`. The additive `20261225100000_contract_creation_intents` migration stores this key and a digest of the validated payload on the contract. The unique index scopes the key to the creator and tenant. A competing insert rolls back, rechecks authority and returns the current record for the same payload. Reuse with different details returns `409 contract_creation_conflict`. A deleted result returns `404 contract_creation_unavailable`. Older clients can omit the key, without retry protection.
+
+Deploy the migration and updated API before enabling account forms. The initiating tab keeps an unresolved creation payload in sessionStorage under the API origin, user and organization. Reopening the form allows an explicit retry of the same request. A confirmed result or terminal replay error clears the stored payload. Closing the tab or clearing browser storage can lose the retry key.
 
 ### Contract history rollout
 

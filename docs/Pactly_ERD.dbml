@@ -105,6 +105,8 @@ Table contracts {
   renewal_terms text
   notes text
   version integer [not null, default: 1, note: 'Incremented by every update to reject stale edits']
+  creation_request_id uuid
+  creation_digest char(64)
   created_by uuid [not null]
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
@@ -112,6 +114,7 @@ Table contracts {
   indexes {
     (tenant_id, id) [unique]
     (tenant_id, status, expiry_date)
+    (tenant_id, created_by, creation_request_id) [unique]
     (tenant_id, updated_at)
     created_by
   }
