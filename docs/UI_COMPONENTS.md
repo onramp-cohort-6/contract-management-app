@@ -11,7 +11,8 @@ Use the [local setup](../README.md#local-setup). For backend workflows, use a di
 ### Account workspaces
 
 - Switch between workspaces with different roles. Verify that member and settings controls follow the current membership, and that the workspace updates after a self-demotion or self-removal.
-- Open `/contracts/<id>` for a contract created through the API. Check its overview at desktop and mobile widths, and check the not-found message for an unknown ID.
+- Search, filter, sort, and page through account contracts created through the API. Open one, go back, and check that the filters remain.
+- Check a contract's overview at desktop and mobile widths, and check the not-found message for an unknown ID.
 - Create and revoke invitations. Read the code in Mailpit and check both acceptance paths. Verify that a mismatched account cannot redeem the code.
 - If an invitation creation response is lost, reload the tab and check the invitation list before resubmitting. Confirm that the existing record can be recovered without sending a second invitation.
 

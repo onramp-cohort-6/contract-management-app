@@ -6,7 +6,7 @@ Pactly organizes agreements, reference templates, and renewal deadlines. Use sam
 
 Register with your email address, confirm the code, and choose your password and first organization's name. Sign in to create more organizations or switch between organizations where you have an active membership. The workspace displays your current membership role from the API.
 
-Use **Members** to view the roster and **Settings** to view organization and profile information. Owners can edit organization settings, change member roles, remove members, and create or revoke invitations. Personal profile editing is unavailable in account mode. A contract's address (`/contracts/<id>`) opens its **Overview**, with the saved details, tags, and notes. The contract list, contract editing, documents, templates, and AI workflows are available in the demo.
+Use **Members** to view the roster and **Settings** to view organization and profile information. Owners can edit organization settings, change member roles, remove members, and create or revoke invitations. Personal profile editing is unavailable in account mode. Use **Contracts** to search, filter, and sort the workspace's contracts. Open one to see its **Overview**, with the saved details, tags, and notes. Adding and editing contracts, documents, templates, and AI workflows are available in the demo.
 
 ## Demo workspace and roles
 
