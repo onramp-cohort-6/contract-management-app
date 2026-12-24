@@ -8,6 +8,7 @@ import {
   organizationListResponseSchema,
   organizationMembersResponseSchema,
   organizationResponseSchema,
+  templateListResponseSchema,
   updateMembershipRoleRequestSchema,
   updateOrganizationRequestSchema,
 } from '@pactly/contracts'
@@ -15,6 +16,7 @@ import { requireAuth, type AuthLocals } from '../auth/middleware.js'
 import type { createSessionService } from '../auth/session-service.js'
 import { HttpError } from '../http-error.js'
 import type { createInvitationService } from './invitation-service.js'
+import type { createTemplateService } from '../templates/service.js'
 
 import {
   requireOrganization,
@@ -27,6 +29,7 @@ export function createOrganizationRouter(
   sessions: ReturnType<typeof createSessionService>,
   invitations?: ReturnType<typeof createInvitationService>,
   contracts?: Router,
+  templates?: ReturnType<typeof createTemplateService>,
 ): Router {
   const router = Router()
   const memberOnly = requireOrganization(organizations)
@@ -86,6 +89,17 @@ export function createOrganizationRouter(
           params.data.invitationId,
         )
         res.status(204).end()
+      },
+    )
+  }
+  if (templates) {
+    router.get<Record<string, string>, unknown, unknown, unknown, TenantLocals>(
+      '/:organizationId/templates',
+      memberOnly,
+      async (_req, res) => {
+        const { organization, user } = res.locals
+        const accessible = await templates.list(organization.id, user.id)
+        res.json(templateListResponseSchema.parse({ templates: accessible }))
       },
     )
   }
