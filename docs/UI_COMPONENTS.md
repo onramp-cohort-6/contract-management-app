@@ -15,6 +15,8 @@ Use the [local setup](../README.md#local-setup). For backend workflows, use a di
 - Reload the library and detail links in a second workspace. Revoke the membership and verify that the links show an unavailable workspace.
 - Delay the next search or page response and check that prior rows and pagination disappear while the controls stay usable. Check the 20-tag and 250-character limits.
 - Check a contract's overview at desktop and mobile widths, and check the not-found message for an unknown ID.
+- Create and edit a contract, activate it, and check the history. Verify that Editors cannot delete and Viewers see no write actions. Confirm deletion as an Owner and check the filtered library.
+- Drop a creation response after commit, reload the tab and retry the original request. Check that only one contract exists. Change the record in another tab and confirm that a stale edit retains the draft until explicit reload.
 - Create and revoke invitations. Read the code in Mailpit and check both acceptance paths. Verify that a mismatched account cannot redeem the code.
 - If an invitation creation response is lost, reload the tab and check the invitation list before resubmitting. Confirm that the existing record can be recovered without sending a second invitation.
 
