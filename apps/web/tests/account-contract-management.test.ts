@@ -91,6 +91,61 @@ function storage(t: TestContext) {
   return entries
 }
 
+test('creation checks UTF-8 JSON bytes including the request ID before reserving an intent', async (t) => {
+  const entries = storage(t)
+  const sent: string[] = []
+  const api = createApiClient('http://localhost:4001', async (_, init) => {
+    sent.push(String(init?.body))
+    return Response.json({ contract: record })
+  })
+  const create = (notes: string) =>
+    saveContract((run) => run(api), scope.organizationId, 'intent', {
+      type: 'create',
+      values: accountFormSchema.parse({
+        ...fields,
+        payment: '\u0001'.repeat(5000),
+        renewal: '\u0002'.repeat(5000),
+        notes,
+      }),
+    })
+  const limit = 100 * 1024
+  const prefix = '€'.repeat(1500) + '"'.repeat(800) + '\u0003'.repeat(5800)
+  const payload = accountFormSchema.parse({
+    ...fields,
+    payment: '\u0001'.repeat(5000),
+    renewal: '\u0002'.repeat(5000),
+    notes: prefix,
+  })
+  const padding =
+    limit -
+    Buffer.byteLength(JSON.stringify({ ...payload, requestId: randomUUID() }))
+  const notes = prefix + 'x'.repeat(padding)
+  await assert.rejects(create(notes + 'x'), /100 KB.*Shorten/)
+  assert.equal(entries.size, 0)
+  assert.equal(sent.length, 0)
+  await create(notes)
+  assert.equal(Buffer.byteLength(sent[0]), limit)
+  assert.equal(entries.size, 0)
+})
+
+test('a 413 on retry preserves an uncertain creation and its original ID', async (t) => {
+  const entries = storage(t)
+  const api = createApiClient('http://localhost:4001', async () =>
+    Response.json({ error: 'Invalid request' }, { status: 413 }),
+  )
+  const pending = { ...values, requestId: randomUUID() }
+  entries.set('intent', JSON.stringify(pending))
+  await assert.rejects(
+    saveContract((run) => run(api), scope.organizationId, 'intent', {
+      type: 'create',
+      values,
+      pending,
+    }),
+    (error) => error instanceof ApiError && error.status === 413,
+  )
+  assert.deepEqual(pendingCreation('intent'), pending)
+})
+
 test('a lost creation response survives reopening and retries the original intent', async (t) => {
   storage(t)
   const sent: string[] = []
