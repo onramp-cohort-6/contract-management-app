@@ -315,6 +315,53 @@ test('contracts with PostgreSQL', async (t) => {
     },
   )
 
+  await t.test(
+    'creation retries are bound to the actor, tenant and original payload',
+    async () => {
+      const org = await workspace('intent')
+      const other = await workspace('other-intent')
+      const body = { ...minimal, requestId: randomUUID(), tags: ['Legal'] }
+      const send = () => request(org, '/contracts', editor, 'POST', body)
+      const responses = await Promise.all([send(), send()])
+      assert.deepEqual(responses.map((r) => r.status).sort(), [200, 201])
+      const [first, second] = await Promise.all(
+        responses.map((r) => contractFrom(r, r.status)),
+      )
+      assert.deepEqual(second, first)
+      assert.equal((await list(org)).total, 1)
+      const updated = await update(org, first.id, {
+        version: 1,
+        title: 'Changed',
+      })
+      assert.deepEqual(await contractFrom(await send(), 200), updated)
+      const conflict = await request(org, '/contracts', editor, 'POST', {
+        ...body,
+        title: 'Changed',
+      })
+      assert.equal(conflict.status, 409)
+      assert.equal((await conflict.json()).code, 'contract_creation_conflict')
+      assert.equal(await status(org, '/contracts', viewer, 'POST', body), 403)
+      assert.equal(await status(org, '/contracts', outsider, 'POST', body), 404)
+      assert.notEqual((await create(org, body, owner)).id, first.id)
+      assert.notEqual((await create(other, body, editor)).id, first.id)
+      assert.equal(
+        await status(org, `/contracts/${first.id}`, owner, 'DELETE', {
+          version: updated.version,
+        }),
+        204,
+      )
+      const deleted = await send()
+      assert.equal(deleted.status, 404)
+      assert.equal((await deleted.json()).code, 'contract_creation_unavailable')
+      assert.equal((await list(org)).total, 1)
+      await db.membership.update({
+        where: { tenantId_userId: { tenantId: org, userId: editor.id } },
+        data: { role: 'viewer' },
+      })
+      assert.equal((await send()).status, 403)
+    },
+  )
+
   await t.test('every role is checked on every route', async () => {
     const org = await workspace('roles')
     const { id } = await create(org)
