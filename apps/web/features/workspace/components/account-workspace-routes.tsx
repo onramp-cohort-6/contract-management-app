@@ -37,6 +37,7 @@ export function AccountWorkspaceRoutes({
   reconcile,
   onOrganizationSaved,
   isCurrent,
+  isAccountCurrent,
   apiOrigin,
   openCreate,
   createLabel,
@@ -50,6 +51,7 @@ export function AccountWorkspaceRoutes({
   request: AccountRequest
   reconcile: (showLoading?: boolean) => Promise<void>
   isCurrent: () => boolean
+  isAccountCurrent: () => boolean
   onOrganizationSaved: (organization: OrganizationSummary) => void
   apiOrigin: string
   openCreate: () => void
@@ -76,6 +78,7 @@ export function AccountWorkspaceRoutes({
         <AccountMembers
           scope={scope}
           isCurrent={isCurrent}
+          isAccountCurrent={isAccountCurrent}
           owner={current.role === 'owner'}
           request={request}
           reconcile={reconcile}

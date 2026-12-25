@@ -185,6 +185,7 @@ function AccountWorkspace({
     setSelected,
     switchOrganization,
     isCurrent,
+    isAccountCurrent,
   } = useWorkspaceSelection(account, session, reconcileSessionChange)
   const [dialog, setDialog] = useState<'create' | 'accept' | null>(null)
   const [pending, setPending] = useState(() => {
@@ -327,6 +328,7 @@ function AccountWorkspace({
           request={request}
           reconcile={reconcile}
           isCurrent={isCurrent}
+          isAccountCurrent={isAccountCurrent}
           onOrganizationSaved={onOrganizationSaved}
           apiOrigin={apiOrigin}
           openCreate={openCreate}
