@@ -2,7 +2,8 @@
 
 import { useSearchParams } from 'next/navigation'
 import type { OrganizationSummary } from '@pactly/contracts'
-import { saveOrganizationSettings } from '../organization-settings'
+import { useMutation } from '@tanstack/react-query'
+import { organizationSettingsMutation } from '../organization-settings'
 import type { AccountRequest } from '@/features/auth/session-client'
 import { roleLabels } from '@/features/workspace/account-roles'
 import { SettingsPage } from './settings-page'
@@ -14,15 +15,26 @@ export function AccountSettings({
   request,
   reconcile,
   onSaved,
+  isCurrent,
 }: {
   organization: OrganizationSummary
   name: string
   email: string
   request: AccountRequest
   reconcile: () => Promise<void>
+  isCurrent: () => boolean
   onSaved: (organization: OrganizationSummary) => void
 }) {
   const search = useSearchParams()
+  const save = useMutation(
+    organizationSettingsMutation(
+      organization,
+      isCurrent,
+      request,
+      reconcile,
+      onSaved,
+    ),
+  )
   return (
     <SettingsPage
       org={{ ...organization, description: organization.description ?? '' }}
@@ -36,15 +48,7 @@ export function AccountSettings({
         else next.searchParams.delete('tab')
         window.history.replaceState(null, '', next)
       }}
-      onSaveOrganization={(changes) =>
-        saveOrganizationSettings(
-          organization,
-          changes,
-          request,
-          reconcile,
-          onSaved,
-        )
-      }
+      onSaveOrganization={save.mutateAsync}
     />
   )
 }
