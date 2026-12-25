@@ -1,9 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createInvitationRequestSchema } from '@pactly/contracts'
 import type { WorkspaceScope } from '@/features/workspace/workspace-scope'
 import {
   freshData,
+  memberKeys,
   invitationOptions,
   rosterOptions,
   memberMutation,
@@ -16,6 +23,8 @@ import type { AccountRequest } from '@/features/auth/session-client'
 import { accountRoles } from '@/features/workspace/account-roles'
 import {
   readInvitationAttempt,
+  settleInvitationAttempt,
+  isStoredInvitationAttempt,
   findMatchingInvitation,
   type InvitationAttempt,
 } from './invitation-attempt'
@@ -42,8 +51,24 @@ export function useAccountMembers({
   const client = useQueryClient()
   const roster = useQuery(rosterOptions(scope, request))
   const issued = useQuery(invitationOptions(scope, request, owner))
-  const members = freshData(roster)
-  const invitations = owner ? freshData(issued) : undefined
+  const [revalidating, setRevalidating] = useState(false)
+  const reconcileAccess = useCallback(
+    async (showLoading?: boolean) => {
+      if (!isCurrent() || showLoading) {
+        await reconcile(showLoading)
+        return
+      }
+      setRevalidating(true)
+      try {
+        await reconcile()
+      } finally {
+        setRevalidating(false)
+      }
+    },
+    [isCurrent, reconcile],
+  )
+  const members = revalidating ? undefined : freshData(roster, true)
+  const invitations = owner && !revalidating ? freshData(issued) : undefined
   const rosterError =
     roster.error && !roster.isFetching ? errorMessage(roster.error) : ''
   const invitationError =
@@ -55,16 +80,16 @@ export function useAccountMembers({
       client,
       isCurrent,
       isAccountCurrent,
-      reconcile,
+      reconcileAccess,
     ),
   )
   const accessError = [roster.error, issued.error].find(needsAccessRefresh)
   const handled = useRef<unknown>(null)
   useEffect(() => {
     if (accessError && handled.current !== accessError && isCurrent())
-      void reconcile()
+      void reconcileAccess()
     handled.current = accessError
-  }, [accessError, isCurrent, reconcile])
+  }, [accessError, isCurrent, reconcileAccess])
   const [tab, setTab] = useState<MembersTab>('Members')
   const [dialog, setDialog] = useState<
     { type: 'invite' } | { type: 'remove' | 'revoke'; id: string } | null
@@ -76,26 +101,53 @@ export function useAccountMembers({
   const [attempt, setAttempt] = useState(() =>
     readInvitationAttempt(attemptKey),
   )
-  const [checked, setChecked] = useState<'matching' | 'none'>()
-  // A previous Members mount may have resolved the attempt during this read.
+  const [checked, setChecked] = useState<{
+    attempt: InvitationAttempt
+    revision: number
+    matching: boolean
+  }>()
+  const invitationKey = memberKeys(scope).invitations
+  const invitationRevision = () =>
+    client.getQueryState(invitationKey)?.dataUpdateCount
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  const canUpdatePage = () => mounted.current && isCurrent()
+
   useEffect(() => {
-    if (invitations && !readInvitationAttempt(attemptKey)) {
-      setAttempt(undefined)
+    function onSettled(event: Event) {
+      if (!(event instanceof CustomEvent) || event.detail !== attemptKey) return
+      setAttempt(readInvitationAttempt(attemptKey))
       setChecked(undefined)
     }
-  }, [attemptKey, invitations, issued.dataUpdatedAt])
+    window.addEventListener('pactly:invitation-settled', onSettled)
+    return () =>
+      window.removeEventListener('pactly:invitation-settled', onSettled)
+  }, [attemptKey])
 
   const running = useRef(false)
   async function refreshInvitations() {
     if (!owner || !isCurrent()) return
     const result = await issued.refetch()
-    if (isCurrent() && result.isSuccess) return result.data
+    const state = client.getQueryState(invitationKey)
+    if (
+      canUpdatePage() &&
+      result.isSuccess &&
+      state?.status === 'success' &&
+      state.fetchStatus === 'idle' &&
+      state.data === result.data
+    )
+      return { data: result.data, revision: state.dataUpdateCount }
   }
 
   function saveAttempt(next?: InvitationAttempt) {
     if (next) sessionStorage.setItem(attemptKey, JSON.stringify(next))
     else sessionStorage.removeItem(attemptKey)
-    setAttempt(next)
+    setAttempt(next ? readInvitationAttempt(attemptKey) : undefined)
     setChecked(undefined)
   }
 
@@ -110,10 +162,10 @@ export function useAccountMembers({
     setDialog(null)
     try {
       await mutation.mutateAsync(change)
-      if (!isCurrent()) return
+      if (!canUpdatePage()) return
       if (success) setNotice(success)
     } catch (cause) {
-      if (!isCurrent()) return
+      if (!canUpdatePage()) return
       const message = errorMessage(cause)
       setMutationError(
         cause instanceof ApiError && (!cause.status || cause.status >= 500)
@@ -126,6 +178,7 @@ export function useAccountMembers({
   }
 
   async function sendInvitation(email: string, role: Role) {
+    if (!canUpdatePage()) return
     const stored = readInvitationAttempt(attemptKey)
     if (stored) {
       setAttempt(stored)
@@ -149,31 +202,39 @@ export function useAccountMembers({
       return 'This email already has a pending invitation.'
     setMutationError('')
     setNotice('')
+    const next = {
+      ...input,
+      id: crypto.randomUUID(),
+      previousIds: invitations
+        .filter((invitation) => invitation.email === input.email)
+        .map(({ id }) => id),
+    }
+    const persisted = JSON.stringify(next)
     try {
-      saveAttempt({
-        ...input,
-        previousIds: invitations
-          .filter((invitation) => invitation.email === input.email)
-          .map(({ id }) => id),
-      })
+      saveAttempt(next)
     } catch {
       return 'Pactly could not save the invitation attempt in this tab.'
     }
+    let failure: unknown
     try {
       await mutation.mutateAsync({ type: 'invite', input })
-      if (!isCurrent()) return
-      saveAttempt()
-      setNotice('Invitation created. Email delivery is not confirmed.')
     } catch (cause) {
-      if (!isCurrent()) return
-      if (
-        cause instanceof ApiError &&
-        cause.status &&
-        [400, 401, 403, 404, 409, 429].includes(cause.status)
-      ) {
-        saveAttempt()
-        return cause.message
-      }
+      failure = cause
+    }
+    let settled = false
+    try {
+      settled = settleInvitationAttempt(attemptKey, persisted, failure)
+    } catch {
+      // Retain recovery if storage cannot confirm ownership or remove the entry.
+    }
+    if (!canUpdatePage()) return
+    if (settled) {
+      setAttempt(undefined)
+      setChecked(undefined)
+      if (failure instanceof ApiError) return failure.message
+      setNotice('Invitation created. Email delivery is not confirmed.')
+    } else {
+      setAttempt(readInvitationAttempt(attemptKey))
       setNotice(
         'The invitation result could not be confirmed. Check its status before trying again.',
       )
@@ -189,8 +250,18 @@ export function useAccountMembers({
     setChecked(undefined)
     try {
       const current = await refreshInvitations()
-      if (!current) return
-      setChecked(findMatchingInvitation(attempt, current) ? 'matching' : 'none')
+      if (
+        !current ||
+        current.revision !== invitationRevision() ||
+        !canUpdatePage() ||
+        !isStoredInvitationAttempt(attemptKey, attempt)
+      )
+        return
+      setChecked({
+        attempt,
+        revision: current.revision,
+        matching: Boolean(findMatchingInvitation(attempt, current.data)),
+      })
     } finally {
       running.current = false
       setChecking(false)
@@ -211,7 +282,17 @@ export function useAccountMembers({
     notice,
     busy,
     attempt,
-    checked: invitations ? checked : undefined,
+    checked:
+      invitations &&
+      checked &&
+      checked.attempt === attempt &&
+      checked.revision === invitationRevision() &&
+      isStoredInvitationAttempt(attemptKey, checked.attempt)
+        ? checked.matching
+          ? 'matching'
+          : 'none'
+        : undefined,
+    refreshingRoster: roster.isFetching && Boolean(members),
     refreshRoster: roster.refetch,
     refreshInvitations,
     mutate,
