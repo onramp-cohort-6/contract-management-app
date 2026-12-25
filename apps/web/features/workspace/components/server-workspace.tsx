@@ -169,7 +169,7 @@ function AccountWorkspace({
   create: (input: CreateOrganizationIntent) => Promise<string>
   intentKey: string
   session: Connection['session']
-  reconcile: () => Promise<void>
+  reconcile: (showLoading?: boolean) => Promise<void>
   reconcileSessionChange: <T>(run: () => Promise<T>) => Promise<T>
   onOrganizationSaved: (organization: OrganizationSummary) => void
   apiOrigin: string
@@ -184,6 +184,7 @@ function AccountWorkspace({
     selectionVersion,
     setSelected,
     switchOrganization,
+    isCurrent,
   } = useWorkspaceSelection(account, session, reconcileSessionChange)
   const [dialog, setDialog] = useState<'create' | 'accept' | null>(null)
   const [pending, setPending] = useState(() => {
@@ -325,6 +326,7 @@ function AccountWorkspace({
           unavailable={unavailable}
           request={request}
           reconcile={reconcile}
+          isCurrent={isCurrent}
           onOrganizationSaved={onOrganizationSaved}
           apiOrigin={apiOrigin}
           openCreate={openCreate}

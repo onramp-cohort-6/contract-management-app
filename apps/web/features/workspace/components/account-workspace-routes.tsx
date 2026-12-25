@@ -36,6 +36,7 @@ export function AccountWorkspaceRoutes({
   request,
   reconcile,
   onOrganizationSaved,
+  isCurrent,
   apiOrigin,
   openCreate,
   createLabel,
@@ -47,7 +48,8 @@ export function AccountWorkspaceRoutes({
   contractId?: string
   unavailable: boolean
   request: AccountRequest
-  reconcile: () => Promise<void>
+  reconcile: (showLoading?: boolean) => Promise<void>
+  isCurrent: () => boolean
   onOrganizationSaved: (organization: OrganizationSummary) => void
   apiOrigin: string
   openCreate: () => void
@@ -56,8 +58,13 @@ export function AccountWorkspaceRoutes({
 }) {
   const router = useRouter()
   const deferredSection = section === 'Templates' ? deferred[section] : null
+  const scope = {
+    userId: account.user.id,
+    revision: account.revision,
+    organizationId: current.id,
+  }
   return (
-    <>
+    <AccountQueryProvider key={JSON.stringify([scope, current.role])}>
       {section === 'Dashboard' ? (
         <AccountDashboard
           organization={current}
@@ -67,9 +74,8 @@ export function AccountWorkspaceRoutes({
         />
       ) : section === 'Members' ? (
         <AccountMembers
-          key={current.id}
-          organizationId={current.id}
-          userId={account.user.id}
+          scope={scope}
+          isCurrent={isCurrent}
           owner={current.role === 'owner'}
           request={request}
           reconcile={reconcile}
@@ -79,6 +85,7 @@ export function AccountWorkspaceRoutes({
       ) : section === 'Settings' ? (
         <Suspense fallback={<SettingsSkeleton />}>
           <AccountSettings
+            isCurrent={isCurrent}
             onSaved={onOrganizationSaved}
             key={current.id}
             organization={current}
@@ -112,23 +119,15 @@ export function AccountWorkspaceRoutes({
             )
           }
         >
-          <AccountQueryProvider
-            key={`${account.revision}:${current.id}:${current.role}`}
-          >
-            <AccountContractManager
-              key={contractId ?? 'library'}
-              scope={{
-                userId: account.user.id,
-                revision: account.revision,
-                organizationId: current.id,
-              }}
-              role={current.role}
-              intentKey={`pactly:contract-creation:${apiOrigin}:${account.user.id}:${current.id}`}
-              contractId={contractId}
-              request={request}
-              reconcile={reconcile}
-            />
-          </AccountQueryProvider>
+          <AccountContractManager
+            key={contractId ?? 'library'}
+            scope={scope}
+            role={current.role}
+            intentKey={`pactly:contract-creation:${apiOrigin}:${account.user.id}:${current.id}`}
+            contractId={contractId}
+            request={request}
+            reconcile={reconcile}
+          />
         </Suspense>
       ) : (
         deferredSection && (
@@ -153,6 +152,6 @@ export function AccountWorkspaceRoutes({
           </section>
         )
       )}
-    </>
+    </AccountQueryProvider>
   )
 }
