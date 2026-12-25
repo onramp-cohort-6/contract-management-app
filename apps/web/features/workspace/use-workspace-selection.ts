@@ -77,14 +77,12 @@ export function useWorkspaceSelection(
     [account, scope, session, reconcileSessionChange],
   )
 
-  const isCurrent = () => {
+  const isAccountCurrent = () => {
     const marker = session.state()
-    return (
-      activeScope.current === scope &&
-      marker?.kind === 'active' &&
-      marker.revision === account.revision
-    )
+    return marker?.kind === 'active' && marker.revision === account.revision
   }
+
+  const isCurrent = () => activeScope.current === scope && isAccountCurrent()
 
   function switchOrganization(id: string) {
     selectionVersion.current++
@@ -103,5 +101,6 @@ export function useWorkspaceSelection(
     setSelected,
     switchOrganization,
     isCurrent,
+    isAccountCurrent,
   }
 }

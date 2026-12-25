@@ -4,6 +4,17 @@ import type { AccountRequest } from '@/features/auth/session-client'
 import type { WorkspaceScope } from '@/features/workspace/workspace-scope'
 import { ApiError } from '@/lib/api-client'
 
+// An observer may start with cached data before its mount refetch runs.
+export function freshData<T>(query: {
+  isFetchedAfterMount: boolean
+  isSuccess: boolean
+  isFetching: boolean
+  data: T | undefined
+}) {
+  if (query.isFetchedAfterMount && query.isSuccess && !query.isFetching)
+    return query.data
+}
+
 export function memberKeys(scope: WorkspaceScope) {
   return {
     roster: ['members', scope] as const,
@@ -63,6 +74,7 @@ export function memberMutation(
   request: AccountRequest,
   client: QueryClient,
   isCurrent: () => boolean,
+  isAccountCurrent: () => boolean,
   reconcile: (showLoading?: boolean) => Promise<void>,
 ) {
   const keys = memberKeys(scope)
@@ -92,7 +104,6 @@ export function memberMutation(
       error: Error | null,
       change: MemberChange,
     ) => {
-      if (!isCurrent()) return
       const membership = change.type === 'role' || change.type === 'remove'
       if (
         membership &&
@@ -103,10 +114,13 @@ export function memberMutation(
           error.status >= 500)
       ) {
         // A lost response may still have removed access. Drop private data before restoring.
-        client.clear()
-        await reconcile(true)
+        if (!isAccountCurrent()) return
+        const selected = isCurrent()
+        if (selected) client.clear()
+        await reconcile(selected)
         return
       }
+      if (!isCurrent()) return
       if (needsAccessRefresh(error)) {
         await reconcile()
         if (!isCurrent()) return

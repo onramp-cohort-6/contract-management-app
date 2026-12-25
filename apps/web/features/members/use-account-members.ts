@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createInvitationRequestSchema } from '@pactly/contracts'
 import type { WorkspaceScope } from '@/features/workspace/workspace-scope'
 import {
+  freshData,
   invitationOptions,
   rosterOptions,
   memberMutation,
@@ -24,6 +25,7 @@ import type { MembersTab } from './components/members-panel'
 export function useAccountMembers({
   scope,
   isCurrent,
+  isAccountCurrent,
   owner,
   request,
   reconcile,
@@ -31,6 +33,7 @@ export function useAccountMembers({
 }: {
   scope: WorkspaceScope
   isCurrent: () => boolean
+  isAccountCurrent: () => boolean
   owner: boolean
   request: AccountRequest
   reconcile: (showLoading?: boolean) => Promise<void>
@@ -39,14 +42,21 @@ export function useAccountMembers({
   const client = useQueryClient()
   const roster = useQuery(rosterOptions(scope, request))
   const issued = useQuery(invitationOptions(scope, request, owner))
-  const members = roster.isError ? undefined : roster.data
-  const invitations = owner && !issued.isError ? issued.data : undefined
+  const members = freshData(roster)
+  const invitations = owner ? freshData(issued) : undefined
   const rosterError =
     roster.error && !roster.isFetching ? errorMessage(roster.error) : ''
   const invitationError =
     issued.error && !issued.isFetching ? errorMessage(issued.error) : ''
   const mutation = useMutation(
-    memberMutation(scope, request, client, isCurrent, reconcile),
+    memberMutation(
+      scope,
+      request,
+      client,
+      isCurrent,
+      isAccountCurrent,
+      reconcile,
+    ),
   )
   const accessError = [roster.error, issued.error].find(needsAccessRefresh)
   const handled = useRef<unknown>(null)
@@ -67,6 +77,14 @@ export function useAccountMembers({
     readInvitationAttempt(attemptKey),
   )
   const [checked, setChecked] = useState<'matching' | 'none'>()
+  // A previous Members mount may have resolved the attempt during this read.
+  useEffect(() => {
+    if (invitations && !readInvitationAttempt(attemptKey)) {
+      setAttempt(undefined)
+      setChecked(undefined)
+    }
+  }, [attemptKey, invitations, issued.dataUpdatedAt])
+
   const running = useRef(false)
   async function refreshInvitations() {
     if (!owner || !isCurrent()) return
@@ -193,7 +211,7 @@ export function useAccountMembers({
     notice,
     busy,
     attempt,
-    checked,
+    checked: invitations ? checked : undefined,
     refreshRoster: roster.refetch,
     refreshInvitations,
     mutate,

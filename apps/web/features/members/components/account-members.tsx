@@ -22,6 +22,7 @@ const statusLabels = {
 export function AccountMembers({
   scope,
   isCurrent,
+  isAccountCurrent,
   owner,
   request,
   reconcile,
@@ -30,6 +31,7 @@ export function AccountMembers({
 }: {
   scope: WorkspaceScope
   isCurrent: () => boolean
+  isAccountCurrent: () => boolean
   owner: boolean
   request: AccountRequest
   reconcile: (showLoading?: boolean) => Promise<void>
@@ -60,6 +62,7 @@ export function AccountMembers({
   } = useAccountMembers({
     scope,
     isCurrent,
+    isAccountCurrent,
     owner,
     request,
     reconcile,
