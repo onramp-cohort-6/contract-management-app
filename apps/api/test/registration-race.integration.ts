@@ -2,10 +2,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { createDatabase } from '@pactly/database'
-import {
-  createMailer,
-  createRegistrationMailer,
-} from '../src/auth/registration-mail.js'
+import { createRegistrationMailer } from '../src/auth/registration-mail.js'
+import { createMailer } from '../src/mailer.js'
 import { createRegistrationService } from '../src/auth/registration-service.js'
 import { HttpError } from '../src/http-error.js'
 import { createInvitationService } from '../src/organizations/invitation-service.js'

@@ -14,7 +14,7 @@ import {
   newOpaqueToken,
 } from '../auth/credentials.js'
 import { HttpError } from '../http-error.js'
-import { lockOrganization, withOrganizationOwner } from './service.js'
+import { lockOrganization, withOrganizationOwner } from './transactions.js'
 
 const invitationLifetime = 7 * 24 * 60 * 60 * 1000
 const invitationSelect = {

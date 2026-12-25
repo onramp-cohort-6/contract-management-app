@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { once } from 'node:events'
+import { startHttpServer } from './http-server.js'
 import { test } from 'node:test'
 import {
   organizationMemberResponseSchema,
@@ -36,14 +36,15 @@ test('organization management with PostgreSQL', async (t) => {
     { origin, secure: true },
     createRegistrationService(db, async () => {}),
   )
-  const server = createApp(
-    async () => true,
-    auth,
-    createOrganizationRouter(organizations, sessions),
-  ).listen(0, '127.0.0.1')
+  const server = await startHttpServer(
+    createApp(
+      async () => true,
+      auth,
+      createOrganizationRouter(organizations, sessions),
+    ),
+  )
   t.after(async () => {
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await server.close()
     try {
       const ids = { in: organizationIds }
       await db.$transaction([
@@ -55,10 +56,7 @@ test('organization management with PostgreSQL', async (t) => {
       await db.$disconnect()
     }
   })
-  await once(server, 'listening')
-  const address = server.address()
-  assert(address && typeof address !== 'string')
-  const base = `http://127.0.0.1:${address.port}`
+  const base = server.base
   const password = 'management integration password'
   const passwordHash = await hashPassword(password)
 

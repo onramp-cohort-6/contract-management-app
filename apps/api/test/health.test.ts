@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
+import { startHttpServer } from './http-server.js'
 import { Router, type RequestHandler } from 'express'
 import { createApp } from '../src/app.js'
 import type { AuthRoutes } from '../src/auth/router.js'
@@ -12,15 +12,11 @@ async function withApi(
   run: (url: string) => Promise<void>,
   auth?: AuthRoutes,
 ) {
-  const server = createApp(ready, auth).listen(0, '127.0.0.1')
+  const server = await startHttpServer(createApp(ready, auth))
   try {
-    await once(server, 'listening')
-    const address = server.address()
-    assert(address && typeof address !== 'string')
-    await run(`http://127.0.0.1:${address.port}`)
+    await run(server.base)
   } finally {
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await server.close()
   }
 }
 

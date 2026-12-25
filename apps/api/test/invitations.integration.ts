@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { once } from 'node:events'
+import { startHttpServer } from './http-server.js'
 import { test } from 'node:test'
 import {
   acceptInvitationResponseSchema,
@@ -12,7 +12,7 @@ import {
 import { createDatabase } from '@pactly/database'
 import { createApp } from '../src/app.js'
 import { digestToken, hashPassword } from '../src/auth/credentials.js'
-import { createMailer } from '../src/auth/registration-mail.js'
+import { createMailer } from '../src/mailer.js'
 import { createRegistrationService } from '../src/auth/registration-service.js'
 import { accessCookie, createAuthRoutes } from '../src/auth/router.js'
 import { createSessionService } from '../src/auth/session-service.js'
@@ -47,18 +47,11 @@ test('organization invitations with PostgreSQL and Mailpit', async (t) => {
       sessions,
       invitations,
     )
-    const server = createApp(async () => true, auth, organizations).listen(
-      0,
-      '127.0.0.1',
+    const server = await startHttpServer(
+      createApp(async () => true, auth, organizations),
     )
-    context.after(async () => {
-      server.closeAllConnections()
-      await new Promise<void>((resolve) => server.close(() => resolve()))
-    })
-    await once(server, 'listening')
-    const address = server.address()
-    assert(address && typeof address !== 'string')
-    return `http://127.0.0.1:${address.port}`
+    context.after(server.close)
+    return server.base
   }
   const base = await startServer(t)
   t.after(async () => {

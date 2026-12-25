@@ -13,7 +13,7 @@ import {
   requireOrganization,
   requireOrganizationRole,
   type TenantLocals,
-} from '../organizations/router.js'
+} from '../organizations/access.js'
 import type { createOrganizationService } from '../organizations/service.js'
 import {
   contractRemovers,
