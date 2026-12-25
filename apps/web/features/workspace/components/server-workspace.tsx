@@ -125,7 +125,7 @@ function ConnectedWorkspace({ api, session }: Connection) {
       key={`${view.account.user.id}:${view.account.revision}`}
       account={view.account}
       session={session}
-      reconcile={load}
+      reconcile={(showLoading) => load(showLoading, view.account)}
       reconcileSessionChange={reconcileSessionChange}
       onOrganizationSaved={(updated) => {
         updateOrganizations(view.account.revision, (organizations) =>

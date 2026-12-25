@@ -164,10 +164,17 @@ export function createSessionClient(api: Api, boundary: SessionBoundary) {
   return {
     state,
     withAccount,
-    restore: () =>
-      boundary.lock(async (): Promise<AccountSnapshot | null> => {
+    restore: (expected?: SessionIdentity) =>
+      boundary.lock(async (): Promise<AccountSnapshot | null | undefined> => {
+        const marker = state()
+        if (
+          expected &&
+          (marker?.kind !== 'active' || !sameSession(marker, expected))
+        )
+          return undefined
         const current = await identity()
         if (!current) return null
+        if (expected && !sameSession(current, expected)) return undefined
         const { organizations } = await api.organizations()
         return { ...current, organizations }
       }),
