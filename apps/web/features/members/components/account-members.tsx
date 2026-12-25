@@ -46,6 +46,7 @@ export function AccountMembers({
     dialog,
     setDialog,
     rosterError,
+    refreshingRoster,
     mutationError,
     setMutationError,
     invitationError,
@@ -107,8 +108,14 @@ export function AccountMembers({
         message={
           (mutationError ||
             notice ||
+            refreshingRoster ||
             (owner && (invitationError || attempt))) && (
             <div className="mb-3 space-y-2 text-sm">
+              {refreshingRoster && (
+                <p role="status" className="sr-only">
+                  Refreshing members
+                </p>
+              )}
               {mutationError && (
                 <p
                   role="alert"

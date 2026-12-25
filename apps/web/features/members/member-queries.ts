@@ -5,13 +5,20 @@ import type { WorkspaceScope } from '@/features/workspace/workspace-scope'
 import { ApiError } from '@/lib/api-client'
 
 // An observer may start with cached data before its mount refetch runs.
-export function freshData<T>(query: {
-  isFetchedAfterMount: boolean
-  isSuccess: boolean
-  isFetching: boolean
-  data: T | undefined
-}) {
-  if (query.isFetchedAfterMount && query.isSuccess && !query.isFetching)
+export function freshData<T>(
+  query: {
+    isFetchedAfterMount: boolean
+    isSuccess: boolean
+    isFetching: boolean
+    data: T | undefined
+  },
+  keepDuringRefresh = false,
+) {
+  if (
+    query.isFetchedAfterMount &&
+    query.isSuccess &&
+    (keepDuringRefresh || !query.isFetching)
+  )
     return query.data
 }
 
@@ -120,11 +127,8 @@ export function memberMutation(
         await reconcile(selected)
         return
       }
+      if (needsAccessRefresh(error) && isAccountCurrent()) await reconcile()
       if (!isCurrent()) return
-      if (needsAccessRefresh(error)) {
-        await reconcile()
-        if (!isCurrent()) return
-      }
       // Offboarding an owner may revoke their outstanding invitations.
       const affected = membership
         ? [keys.roster, keys.invitations]
