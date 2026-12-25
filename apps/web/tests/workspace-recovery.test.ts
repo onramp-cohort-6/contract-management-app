@@ -8,6 +8,7 @@ import {
 import {
   dismissInvitationAttempt,
   readInvitationAttempt,
+  settleInvitationAttempt,
 } from '../features/members/invitation-attempt'
 import { ApiError } from '../lib/api-client'
 
@@ -135,4 +136,40 @@ test('retrying a failed dismissal clears only the dismissal error', (t) => {
   error = 'Member update failed'
   dismiss()
   assert.equal(error, 'Member update failed')
+})
+
+test('a definite invitation outcome settles only its own attempt and ambiguity preserves it', (t) => {
+  const entries = storage(t)
+  const key = 'invite'
+  const attempt = JSON.stringify({
+    id: randomUUID(),
+    email: 'invite@example.test',
+    role: 'editor',
+    previousIds: [],
+  })
+  entries.set(key, attempt)
+  assert.equal(
+    settleInvitationAttempt(key, attempt, new ApiError('Lost response')),
+    false,
+  )
+  assert.equal(
+    settleInvitationAttempt(key, attempt, new ApiError('Server error', 500)),
+    false,
+  )
+  assert.equal(entries.get(key), attempt)
+  const newer = JSON.stringify({ ...JSON.parse(attempt), id: randomUUID() })
+  entries.set(key, newer)
+  assert.equal(settleInvitationAttempt(key, attempt), false)
+  assert.equal(
+    settleInvitationAttempt(key, attempt, new ApiError('Denied', 403)),
+    false,
+  )
+  assert.equal(entries.get(key), newer)
+  assert.equal(
+    settleInvitationAttempt(key, newer, new ApiError('Denied', 403)),
+    true,
+  )
+  entries.set(key, attempt)
+  assert.equal(settleInvitationAttempt(key, attempt), true)
+  assert.equal(entries.has(key), false)
 })

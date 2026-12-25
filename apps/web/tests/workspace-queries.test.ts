@@ -208,6 +208,7 @@ test('settings publish to the originating organization after switching and retai
     organizationSettingsMutation(
       organization,
       () => active,
+      () => true,
       request,
       async () => assert.fail(),
       (updated) => {
@@ -268,6 +269,21 @@ test('cached lists stay hidden on reentry and during refetch until a fresh succe
   gate.resolve()
   await Promise.all([members.refetch(), issued.refetch()])
   assert.deepEqual(freshData(members.getCurrentResult()), [])
+  assert.deepEqual(
+    freshData({ ...members.getCurrentResult(), isFetching: true }, true),
+    [],
+  )
+  assert.equal(
+    freshData(
+      { ...members.getCurrentResult(), isFetchedAfterMount: false },
+      true,
+    ),
+    undefined,
+  )
+  assert.equal(
+    freshData({ ...members.getCurrentResult(), isSuccess: false }, true),
+    undefined,
+  )
   assert.equal(freshData(issued.getCurrentResult()), undefined)
   assert.equal(issued.getCurrentResult().isError, true)
   assert.equal(
@@ -298,5 +314,67 @@ test('uncertain self-demotion reconciles across selection changes but never afte
     pending.resolve()
     await assert.rejects(write, /lost/)
     assert.deepEqual(reconciled, replaced ? [] : [false])
+  }
+})
+
+test('authorization refusals reconcile the originating account after switching, including settings', async (t) => {
+  for (const replaced of [false, true]) {
+    const {
+      api,
+      client,
+      request,
+      mutation,
+      leave,
+      replaceAccount,
+      reconciled,
+    } = fixture(t)
+    const organization = {
+      id: scope.organizationId,
+      name: 'Original',
+      description: null,
+      role: 'owner' as const,
+    }
+    let currentAccount = true
+    const settings = new MutationObserver(
+      client,
+      organizationSettingsMutation(
+        organization,
+        () => false,
+        () => currentAccount,
+        request,
+        async () => {
+          reconciled.push(false)
+        },
+        () => assert.fail(),
+      ),
+    )
+    const memberResponse = Promise.withResolvers<never>()
+    const settingsResponse = Promise.withResolvers<never>()
+    const memberStarted = Promise.withResolvers<void>()
+    const settingsStarted = Promise.withResolvers<void>()
+    t.mock.method(api, 'removeMember', () => {
+      memberStarted.resolve()
+      return memberResponse.promise
+    })
+    t.mock.method(api, 'updateOrganization', () => {
+      settingsStarted.resolve()
+      return settingsResponse.promise
+    })
+    const remove = assert.rejects(
+      mutation.mutate({ type: 'remove', id, self: false }),
+      /Denied/,
+    )
+    const update = settings.mutate({ name: 'Changed' })
+    await Promise.all([memberStarted.promise, settingsStarted.promise])
+    leave()
+    if (replaced) {
+      replaceAccount()
+      currentAccount = false
+    }
+    memberResponse.reject(new ApiError('Denied', 403))
+    settingsResponse.reject(new ApiError('Gone', 404))
+    await remove
+    assert.equal(await update, 'Gone')
+    assert.deepEqual(reconciled, replaced ? [] : [false, false])
   }
 })
