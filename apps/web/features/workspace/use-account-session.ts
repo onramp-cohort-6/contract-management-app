@@ -53,10 +53,19 @@ export function useAccountSession(session: Connection['session']) {
       }
       try {
         const account = await session.restore(expected)
-        if (account === undefined || generation.current !== attempt) return
+        if (generation.current !== attempt) return
         const marker = session.state()
-        if (!account) setView({ state: 'signed-out', marker })
-        else if (
+        if (!account) {
+          // A queued scoped restore can skip after another check expires the session.
+          if (
+            marker?.kind === 'expired' ||
+            (account === null &&
+              marker?.kind !== 'active' &&
+              marker?.kind !== 'login' &&
+              marker?.kind !== 'refresh')
+          )
+            setView({ state: 'signed-out', marker })
+        } else if (
           marker?.kind === 'active' &&
           marker.revision === account.revision
         )
