@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import { QueryClient } from '@tanstack/react-query'
 import {
@@ -498,4 +499,95 @@ test('queued membership reconciliation skips a replacement account', async (t) =
   await replacing
   assert.equal(await restoring, undefined)
   assert.equal(organizations.mock.callCount(), 0)
+})
+
+test('an overlapping access retry applies expiration without signing out a replacement', async (t) => {
+  // Drive the real hook's view updates without a DOM. Call load directly for
+  // the initial mount, focus event, and Retry access check.
+  const react =
+    'data:text/javascript,' +
+    encodeURIComponent(
+      [
+        'export let view',
+        'export function useState(initial) {',
+        '  view = initial',
+        '  return [view, update => { view = typeof update === "function" ? update(view) : update }]',
+        '}',
+        'export const useRef = current => ({ current })',
+        'export const useCallback = callback => callback',
+        'export const useEffect = () => {}',
+      ].join('\n'),
+    )
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (
+        specifier === 'react' &&
+        context.parentURL?.endsWith('/use-account-session.ts')
+      )
+        return next(react, context)
+      return next(specifier, context)
+    },
+  })
+  const { useAccountSession } =
+    await import('../features/workspace/use-account-session').finally(() =>
+      hooks.deregister(),
+    )
+  const state: { readonly view: ReturnType<typeof useAccountSession>['view'] } =
+    await import(react)
+
+  for (const replace of [false, true]) {
+    const { first, second, api, expireRefresh, refreshes } = fixture()
+    const { load } = useAccountSession({ key: 'test-session', ...first })
+    await load()
+    assert.equal(state.view.state, 'ready')
+    const { account } = state.view
+    const organizationId = randomUUID()
+
+    const failed = t.mock.method(api, 'organizations', async () => {
+      throw new ApiError('Unavailable', 503)
+    })
+    await load(false, account, organizationId)
+    assert.deepEqual(state.view, {
+      state: 'ready',
+      account,
+      revalidatingOrganizations: [organizationId],
+    })
+    failed.mock.restore()
+
+    const started = Promise.withResolvers<void>()
+    const access = Promise.withResolvers<never>()
+    const me = t.mock.method(api, 'me', () => {
+      started.resolve()
+      return access.promise
+    })
+    expireRefresh()
+    const focus = load()
+    await started.promise
+    const replacing = replace
+      ? second.login({ email: bob.email, password: 'fixture password' })
+      : undefined
+    const retry = load(false, account, organizationId)
+    const refreshCount = refreshes()
+    access.reject(new ApiError('Expired session', 401))
+    await Promise.all([focus, retry, replacing])
+    assert.equal(refreshes(), refreshCount + 1)
+
+    if (replace) {
+      assert.deepEqual(state.view, {
+        state: 'ready',
+        account,
+        revalidatingOrganizations: [organizationId],
+      })
+      me.mock.restore()
+      await load()
+      assert.equal(state.view.state, 'ready')
+      assert.deepEqual(state.view.account.user, bob)
+      assert.notEqual(state.view.account.revision, account.revision)
+    } else {
+      assert.deepEqual(state.view, {
+        state: 'signed-out',
+        marker: { kind: 'expired' },
+      })
+    }
+  }
 })
