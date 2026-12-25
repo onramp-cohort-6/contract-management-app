@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { QueryClient } from '@tanstack/react-query'
+import {
+  rosterOptions,
+  invitationOptions,
+} from '../features/members/member-queries'
 import { listOptions, tagOptions } from '../features/contracts/account-queries'
 import { readContractQuery } from '../features/contracts/contract-query'
 import {
@@ -440,4 +444,43 @@ test('shared transport rejects unexpected DELETE responses and preserves request
     return Response.json({})
   })
   await assert.rejects(api.deleteContract(id, id, 3), /unexpected response/)
+})
+
+test('administration queries cannot read a replacement account or a signed-out or expired session', async (t) => {
+  for (const transition of ['logout', 'expired', 'login'] as const) {
+    const { api, first, second, expireAccess, expireRefresh } = fixture()
+    const account = await first.restore()
+    assert(account)
+    const scope = {
+      userId: account.user.id,
+      revision: account.revision,
+      organizationId: randomUUID(),
+    }
+    const request: AccountRequest = (run) => first.withAccount(account, run)
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    t.after(() => client.clear())
+    const members = t.mock.method(api, 'members', async () => ({ members: [] }))
+    const invitations = t.mock.method(api, 'invitations', async () => ({
+      invitations: [],
+    }))
+    if (transition === 'logout') await second.logout(account)
+    if (transition === 'login')
+      await second.login({ email: bob.email, password: 'fixture password' })
+    if (transition === 'expired') {
+      expireAccess()
+      expireRefresh()
+    }
+    await assert.rejects(
+      client.fetchQuery(rosterOptions(scope, request)),
+      AccountSessionChangedError,
+    )
+    await assert.rejects(
+      client.fetchQuery(invitationOptions(scope, request, true)),
+      AccountSessionChangedError,
+    )
+    assert.equal(members.mock.callCount(), 0)
+    assert.equal(invitations.mock.callCount(), 0)
+  }
 })
