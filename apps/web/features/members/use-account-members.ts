@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createInvitationRequestSchema } from '@pactly/contracts'
 import type { WorkspaceScope } from '@/features/workspace/workspace-scope'
@@ -23,7 +17,8 @@ import type { AccountRequest } from '@/features/auth/session-client'
 import { accountRoles } from '@/features/workspace/account-roles'
 import {
   readInvitationAttempt,
-  settleInvitationAttempt,
+  subscribeToInvitationAttempt,
+  definitiveInvitationRejection,
   isStoredInvitationAttempt,
   findMatchingInvitation,
   type InvitationAttempt,
@@ -38,6 +33,7 @@ export function useAccountMembers({
   owner,
   request,
   reconcile,
+  revalidatingAccess,
   attemptKey,
 }: {
   scope: WorkspaceScope
@@ -46,29 +42,15 @@ export function useAccountMembers({
   owner: boolean
   request: AccountRequest
   reconcile: (showLoading?: boolean) => Promise<void>
+  revalidatingAccess: boolean
   attemptKey: string
 }) {
   const client = useQueryClient()
   const roster = useQuery(rosterOptions(scope, request))
   const issued = useQuery(invitationOptions(scope, request, owner))
-  const [revalidating, setRevalidating] = useState(false)
-  const reconcileAccess = useCallback(
-    async (showLoading?: boolean) => {
-      if (!isCurrent() || showLoading) {
-        await reconcile(showLoading)
-        return
-      }
-      setRevalidating(true)
-      try {
-        await reconcile()
-      } finally {
-        setRevalidating(false)
-      }
-    },
-    [isCurrent, reconcile],
-  )
-  const members = revalidating ? undefined : freshData(roster, true)
-  const invitations = owner && !revalidating ? freshData(issued) : undefined
+  const members = revalidatingAccess ? undefined : freshData(roster, true)
+  const invitations =
+    owner && !revalidatingAccess ? freshData(issued) : undefined
   const rosterError =
     roster.error && !roster.isFetching ? errorMessage(roster.error) : ''
   const invitationError =
@@ -80,16 +62,16 @@ export function useAccountMembers({
       client,
       isCurrent,
       isAccountCurrent,
-      reconcileAccess,
+      reconcile,
     ),
   )
   const accessError = [roster.error, issued.error].find(needsAccessRefresh)
   const handled = useRef<unknown>(null)
   useEffect(() => {
     if (accessError && handled.current !== accessError && isCurrent())
-      void reconcileAccess()
+      void reconcile()
     handled.current = accessError
-  }, [accessError, isCurrent, reconcileAccess])
+  }, [accessError, isCurrent, reconcile])
   const [tab, setTab] = useState<MembersTab>('Members')
   const [dialog, setDialog] = useState<
     { type: 'invite' } | { type: 'remove' | 'revoke'; id: string } | null
@@ -118,16 +100,14 @@ export function useAccountMembers({
   }, [])
   const canUpdatePage = () => mounted.current && isCurrent()
 
-  useEffect(() => {
-    function onSettled(event: Event) {
-      if (!(event instanceof CustomEvent) || event.detail !== attemptKey) return
-      setAttempt(readInvitationAttempt(attemptKey))
-      setChecked(undefined)
-    }
-    window.addEventListener('pactly:invitation-settled', onSettled)
-    return () =>
-      window.removeEventListener('pactly:invitation-settled', onSettled)
-  }, [attemptKey])
+  useEffect(
+    () =>
+      subscribeToInvitationAttempt(attemptKey, (next) => {
+        setAttempt(next)
+        setChecked(undefined)
+      }),
+    [attemptKey],
+  )
 
   const running = useRef(false)
   async function refreshInvitations() {
@@ -215,23 +195,25 @@ export function useAccountMembers({
     } catch {
       return 'Pactly could not save the invitation attempt in this tab.'
     }
-    let failure: unknown
+    let settled: boolean | undefined
     try {
-      await mutation.mutateAsync({ type: 'invite', input })
-    } catch (cause) {
-      failure = cause
-    }
-    let settled = false
-    try {
-      settled = settleInvitationAttempt(attemptKey, persisted, failure)
-    } catch {
-      // Retain recovery if storage cannot confirm ownership or remove the entry.
+      settled = await mutation.mutateAsync({
+        type: 'invite',
+        input,
+        attemptKey,
+        persisted,
+      })
+    } catch (failure) {
+      if (!canUpdatePage()) return
+      if (definitiveInvitationRejection(failure)) {
+        setAttempt(readInvitationAttempt(attemptKey))
+        return failure.message
+      }
     }
     if (!canUpdatePage()) return
     if (settled) {
-      setAttempt(undefined)
+      setAttempt(readInvitationAttempt(attemptKey))
       setChecked(undefined)
-      if (failure instanceof ApiError) return failure.message
       setNotice('Invitation created. Email delivery is not confirmed.')
     } else {
       setAttempt(readInvitationAttempt(attemptKey))

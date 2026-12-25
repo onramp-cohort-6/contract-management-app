@@ -2,6 +2,7 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query'
 import type { CreateInvitationRequest, MembershipRole } from '@pactly/contracts'
 import type { AccountRequest } from '@/features/auth/session-client'
 import type { WorkspaceScope } from '@/features/workspace/workspace-scope'
+import { settleInvitationAttempt } from './invitation-attempt'
 import { ApiError } from '@/lib/api-client'
 
 // An observer may start with cached data before its mount refetch runs.
@@ -68,7 +69,12 @@ export type MemberChange =
   | { type: 'role'; id: string; role: MembershipRole; self: boolean }
   | { type: 'remove'; id: string; self: boolean }
   | { type: 'revoke'; id: string }
-  | { type: 'invite'; input: CreateInvitationRequest }
+  | {
+      type: 'invite'
+      input: CreateInvitationRequest
+      attemptKey: string
+      persisted: string
+    }
 
 export function needsAccessRefresh(error: unknown) {
   return (
@@ -88,26 +94,46 @@ export function memberMutation(
   return {
     retry: false,
     networkMode: 'always' as const,
-    mutationFn: (change: MemberChange) =>
-      request(async (api) => {
-        const id = scope.organizationId
-        switch (change.type) {
-          case 'role':
-            await api.changeMemberRole(id, change.id, { role: change.role })
-            break
-          case 'remove':
-            await api.removeMember(id, change.id)
-            break
-          case 'invite':
-            await api.createInvitation(id, change.input)
-            break
-          case 'revoke':
-            await api.revokeInvitation(id, change.id)
-            break
+    mutationFn: async (change: MemberChange) => {
+      function settle(error?: unknown) {
+        if (change.type !== 'invite') return false
+        try {
+          return settleInvitationAttempt(
+            change.attemptKey,
+            change.persisted,
+            error,
+          )
+        } catch {
+          // Unreadable or unavailable storage leaves the attempt unresolved.
+          return false
         }
-      }),
+      }
+      try {
+        await request(async (api) => {
+          const id = scope.organizationId
+          switch (change.type) {
+            case 'role':
+              await api.changeMemberRole(id, change.id, { role: change.role })
+              break
+            case 'remove':
+              await api.removeMember(id, change.id)
+              break
+            case 'invite':
+              await api.createInvitation(id, change.input)
+              break
+            case 'revoke':
+              await api.revokeInvitation(id, change.id)
+              break
+          }
+        })
+        return settle()
+      } catch (error) {
+        settle(error)
+        throw error
+      }
+    },
     onSettled: async (
-      _: void | undefined,
+      _: boolean | undefined,
       error: Error | null,
       change: MemberChange,
     ) => {

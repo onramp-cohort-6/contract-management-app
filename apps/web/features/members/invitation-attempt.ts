@@ -50,14 +50,7 @@ export function settleInvitationAttempt(
   expected: string,
   error?: unknown,
 ) {
-  if (
-    error !== undefined &&
-    !(
-      error instanceof ApiError &&
-      [400, 401, 403, 404, 409, 429].includes(error.status ?? 0)
-    )
-  )
-    return false
+  if (error !== undefined && !definitiveInvitationRejection(error)) return false
   if (sessionStorage.getItem(key) !== expected) return false
   sessionStorage.removeItem(key)
   if (typeof window !== 'undefined')
@@ -74,5 +67,31 @@ export function isStoredInvitationAttempt(
   return (
     JSON.stringify(readInvitationAttempt(key)) ===
     JSON.stringify(invitationAttemptSchema.parse(attempt))
+  )
+}
+
+export function subscribeToInvitationAttempt(
+  key: string,
+  onChange: (attempt: ReturnType<typeof readInvitationAttempt>) => void,
+) {
+  const target = window
+  function notify() {
+    onChange(readInvitationAttempt(key))
+  }
+  function onSettled(event: Event) {
+    if (event instanceof CustomEvent && event.detail === key) notify()
+  }
+  target.addEventListener('pactly:invitation-settled', onSettled)
+  notify()
+  return () =>
+    target.removeEventListener('pactly:invitation-settled', onSettled)
+}
+
+export function definitiveInvitationRejection(
+  error: unknown,
+): error is ApiError {
+  return (
+    error instanceof ApiError &&
+    [400, 401, 403, 404, 409, 429].includes(error.status ?? 0)
   )
 }
