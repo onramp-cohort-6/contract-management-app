@@ -18,6 +18,8 @@ The workspace layout chooses account mode by default. An explicit `?mode=demo` c
 
 The web client in `apps/web/lib/api-client.ts` composes domain endpoints around a shared HTTP transport. Session coordination stays in the auth feature. Shared schemas live in domain modules under `packages/contracts/src` and are exported through the package root. On the API, organization middleware resolves membership and transaction helpers recheck authority after locking the organization.
 
+Account workspaces share a query client scoped to the current user, session revision, organization and role. Switching scope or signing out clears private cached data. Members and invitations have separate query keys. Only Owners load invitations. Membership writes refresh both lists because offboarding may revoke invitations. Invitation writes refresh only invitations. Mutations never retry automatically. Settings reads the organization from the session snapshot and applies successful patches there, keeping local drafts separate.
+
 ## API sessions
 
 `POST /auth/login` accepts an email and password. `POST /auth/refresh` rotates the refresh cookie, `POST /auth/logout` revokes the current session, and `GET /auth/me` returns the current user. Use credentialed requests. Writes require the configured `Origin` and `X-Pactly-CSRF: 1`. Cookies are HttpOnly and use SameSite=Lax. Use HTTPS and a same-site frontend/API deployment in production. For HTTP development, use `localhost` for both hosts, such as `http://localhost:4000` and `http://localhost:4001`.
