@@ -3,118 +3,31 @@ import { type Database, Prisma } from '@pactly/database'
 import {
   contractDatesInOrder,
   contractListResponseSchema,
-  contractResponseSchema,
   type ContractListQuery,
   type ContractRecord,
   type ContractStatus,
-  type ContractSummary,
   type CreateContractRequest,
   type MembershipRole,
   type UpdateContractRequest,
 } from '@pactly/contracts'
 import { HttpError } from '../http-error.js'
-import { withOrganizationRole } from '../organizations/service.js'
+import { withOrganizationRole } from '../organizations/transactions.js'
+import {
+  summarySelect,
+  visibleContracts,
+  fromDate,
+  toDate,
+  summaryResponse,
+  detailResponse,
+  readContract,
+} from './records.js'
+import { replaceTags } from './tags.js'
+import { contractFilter, contractOrder } from './filters.js'
+import { replayCreation } from './creation-replay.js'
 import { resolveContractStatus, utcToday } from './status.js'
 
 export const contractWriters: MembershipRole[] = ['owner', 'editor']
 export const contractRemovers: MembershipRole[] = ['owner']
-
-const summarySelect = {
-  id: true,
-  title: true,
-  counterparty: true,
-  status: true,
-  effectiveDate: true,
-  expiryDate: true,
-  value: true,
-  currency: true,
-  version: true,
-  createdAt: true,
-  updatedAt: true,
-  tags: {
-    select: { tag: { select: { name: true } } },
-    orderBy: { tag: { name: 'asc' } },
-  },
-} satisfies Prisma.ContractSelect
-const detailSelect = {
-  ...summarySelect,
-  paymentTerms: true,
-  renewalTerms: true,
-  notes: true,
-  statusHistory: {
-    select: {
-      id: true,
-      previousStatus: true,
-      newStatus: true,
-      changedAt: true,
-      changedBy: { select: { id: true, name: true } },
-    },
-    orderBy: { contractVersion: 'asc' },
-  },
-} satisfies Prisma.ContractSelect
-
-type SummaryRow = Prisma.ContractGetPayload<{ select: typeof summarySelect }>
-type DetailRow = Prisma.ContractGetPayload<{ select: typeof detailSelect }>
-
-// Every contract query starts here so that none can omit the tenant or return
-// a deleted record.
-function visibleContracts(tenantId: string) {
-  return { tenantId, deletedAt: null } satisfies Prisma.ContractWhereInput
-}
-
-function fromDate(date: Date | null) {
-  return date && date.toISOString().slice(0, 10)
-}
-
-function toDate(date: string | null | undefined) {
-  return date ? new Date(`${date}T00:00:00.000Z`) : date
-}
-
-function summaryResponse(row: SummaryRow): ContractSummary {
-  return {
-    id: row.id,
-    title: row.title,
-    counterparty: row.counterparty,
-    status: row.status,
-    effectiveDate: fromDate(row.effectiveDate),
-    expiryDate: fromDate(row.expiryDate),
-    value: row.value && row.value.toFixed(),
-    currency: row.currency,
-    tags: row.tags.map(({ tag }) => tag.name),
-    version: row.version,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  }
-}
-
-function detailResponse(row: DetailRow): ContractRecord {
-  const { contract } = contractResponseSchema.parse({
-    contract: {
-      ...summaryResponse(row),
-      paymentTerms: row.paymentTerms,
-      renewalTerms: row.renewalTerms,
-      notes: row.notes,
-      history: row.statusHistory.map((change) => ({
-        ...change,
-        changedAt: change.changedAt.toISOString(),
-      })),
-    },
-  })
-  return contract
-}
-
-async function readContract(
-  db: Pick<Prisma.TransactionClient, 'contract'>,
-  tenantId: string,
-  contractId: string,
-) {
-  const row = await db.contract.findFirst({
-    where: { ...visibleContracts(tenantId), id: contractId },
-    select: detailSelect,
-  })
-  if (!row) throw new HttpError(404, 'Contract not found')
-  return row
-}
 
 // A waiting writer must compare against the revision that won the row lock.
 async function lockContract(
@@ -140,42 +53,6 @@ async function lockContract(
 
 // PostgreSQL folds case on both sides, matching the unique index on
 // (tenant_id, lower(name)).
-async function findTagIds(
-  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
-  tenantId: string,
-  names: string[],
-) {
-  if (!names.length) return []
-  const tags = await db.$queryRaw<{ id: string }[]>`
-    SELECT id FROM tags
-    WHERE tenant_id = ${tenantId}::uuid
-      AND lower(name) IN (SELECT lower(n) FROM unnest(${names}::text[]) AS n)
-  `
-  return tags.map(({ id }) => id)
-}
-
-async function replaceTags(
-  tx: Prisma.TransactionClient,
-  tenantId: string,
-  contractId: string,
-  names: string[],
-) {
-  await tx.contractTag.deleteMany({ where: { tenantId, contractId } })
-  if (!names.length) return
-  // Insert in a fixed order so concurrent writers cannot deadlock on new tags.
-  await tx.$executeRaw`
-    INSERT INTO tags (id, tenant_id, name)
-    SELECT gen_random_uuid(), ${tenantId}::uuid, n
-    FROM unnest(${names}::text[]) AS n
-    ORDER BY lower(n)
-    ON CONFLICT DO NOTHING
-  `
-  const tagIds = await findTagIds(tx, tenantId, names)
-  await tx.contractTag.createMany({
-    data: tagIds.map((tagId) => ({ tenantId, contractId, tagId })),
-  })
-}
-
 async function recordStatus(
   tx: Prisma.TransactionClient,
   change: {
@@ -193,50 +70,11 @@ async function recordStatus(
     })
 }
 
-// Prisma leaves LIKE wildcards in search text unescaped.
-function literalSearch(value: string) {
-  return value.replace(/[\\%_]/g, '\\$&')
-}
-
-function contractOrder(
-  sort: ContractListQuery['sort'],
-  direction: ContractListQuery['direction'],
-): Prisma.ContractOrderByWithRelationInput[] {
-  const order: Prisma.ContractOrderByWithRelationInput = {
-    title: { title: direction },
-    expiryDate: { expiryDate: { sort: direction, nulls: 'last' as const } },
-    updated: { updatedAt: direction },
-  }[sort]
-  return [order, { id: 'asc' }]
-}
-
 export function createContractService(db: Database) {
   return {
     async list(tenantId: string, query: ContractListQuery) {
-      const { search, status, tag, expiryFrom, expiryTo, page, pageSize } =
-        query
-      const contains = {
-        contains: literalSearch(search),
-        mode: 'insensitive' as const,
-      }
-      const where: Prisma.ContractWhereInput = {
-        ...visibleContracts(tenantId),
-        status,
-        ...(search && {
-          OR: [{ title: contains }, { counterparty: contains }],
-        }),
-        ...(tag.length && {
-          tags: {
-            some: { tagId: { in: await findTagIds(db, tenantId, tag) } },
-          },
-        }),
-        ...((expiryFrom || expiryTo) && {
-          expiryDate: {
-            gte: toDate(expiryFrom) ?? undefined,
-            lte: toDate(expiryTo) ?? undefined,
-          },
-        }),
-      }
+      const { page, pageSize } = query
+      const where = await contractFilter(db, tenantId, query)
       // One snapshot keeps the total consistent with the returned page.
       const [rows, total] = await db.$transaction(
         [
@@ -335,35 +173,14 @@ export function createContractService(db: Database) {
           actorId,
           access,
           async (tx) => {
-            // Keep edits and deletion out of the gap between Prisma's row and
-            // relation reads. Concurrent replays can share this lock.
-            const [existing] = await tx.$queryRaw<
-              { id: string; creationDigest: string; deletedAt: Date | null }[]
-            >`
-              SELECT id, creation_digest AS "creationDigest", deleted_at AS "deletedAt"
-              FROM contracts
-              WHERE tenant_id = ${tenantId}::uuid
-                AND created_by = ${actorId}::uuid
-                AND creation_request_id = ${requestId}::uuid
-              FOR SHARE
-            `
-            if (!existing) throw error
-            if (existing.creationDigest !== creationDigest)
-              throw new HttpError(
-                409,
-                'This creation request already has different details',
-                'contract_creation_conflict',
-              )
-            if (existing.deletedAt)
-              throw new HttpError(
-                404,
-                'The contract was deleted',
-                'contract_creation_unavailable',
-              )
-            const contract = detailResponse(
-              await readContract(tx, tenantId, existing.id),
+            return replayCreation(
+              tx,
+              tenantId,
+              actorId,
+              requestId,
+              creationDigest,
+              error,
             )
-            return { contract, created: false }
           },
         )
       }

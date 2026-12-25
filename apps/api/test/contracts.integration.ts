@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { once } from 'node:events'
+import { startHttpServer } from './http-server.js'
 import { test } from 'node:test'
 import {
   contractListResponseSchema,
@@ -40,24 +40,20 @@ test('contracts with PostgreSQL', async (t) => {
   )
   // A server per subtest keeps each one within the shared request limit.
   async function startServer() {
-    const server = createApp(
-      async () => true,
-      auth,
-      createOrganizationRouter(
-        organizations,
-        sessions,
-        undefined,
-        createContractRouter(organizations, createContractService(db)),
+    const server = await startHttpServer(
+      createApp(
+        async () => true,
+        auth,
+        createOrganizationRouter(
+          organizations,
+          sessions,
+          undefined,
+          createContractRouter(organizations, createContractService(db)),
+        ),
       ),
-    ).listen(0, '127.0.0.1')
-    await once(server, 'listening')
-    const address = server.address()
-    assert(address && typeof address !== 'string')
-    base = `http://127.0.0.1:${address.port}`
-    return async () => {
-      server.closeAllConnections()
-      await new Promise<void>((resolve) => server.close(() => resolve()))
-    }
+    )
+    base = server.base
+    return server.close
   }
   let base = ''
   let stopServer: () => Promise<void> = async () => {}

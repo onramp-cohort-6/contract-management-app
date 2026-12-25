@@ -1,12 +1,10 @@
+import { createMailer } from './mailer.js'
 import { createDatabase } from '@pactly/database'
 import { Redis } from 'ioredis'
 import { createApp } from './app.js'
 import { readAuthEnv, readEnv, readSmtpEnv } from './config/env.js'
 import { createAuthRoutes } from './auth/router.js'
-import {
-  createMailer,
-  createRegistrationMailer,
-} from './auth/registration-mail.js'
+import { createRegistrationMailer } from './auth/registration-mail.js'
 import { createRegistrationService } from './auth/registration-service.js'
 import { createSessionService } from './auth/session-service.js'
 import { createContractRouter } from './contracts/router.js'

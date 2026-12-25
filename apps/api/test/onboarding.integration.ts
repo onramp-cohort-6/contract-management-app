@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { once } from 'node:events'
+import { startHttpServer } from './http-server.js'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
@@ -15,11 +15,11 @@ import { createRegistrationMailer } from '../src/auth/registration-mail.js'
 import { createRegistrationService } from '../src/auth/registration-service.js'
 import { accessCookie, createAuthRoutes } from '../src/auth/router.js'
 import { createSessionService } from '../src/auth/session-service.js'
+import { createOrganizationRouter } from '../src/organizations/router.js'
 import {
-  createOrganizationRouter,
   requireOrganization,
   requireOrganizationRole,
-} from '../src/organizations/router.js'
+} from '../src/organizations/access.js'
 import { createOrganizationService } from '../src/organizations/service.js'
 import { mailbox, mailSmtp, readMailCode } from './mailpit.js'
 
@@ -66,13 +66,11 @@ test('onboarding and organization access with PostgreSQL', async (t) => {
     requireOrganizationRole('owner', 'editor'),
     (_req, res) => res.sendStatus(204),
   )
-  const server = createApp(async () => true, auth, router).listen(
-    0,
-    '127.0.0.1',
+  const server = await startHttpServer(
+    createApp(async () => true, auth, router),
   )
   t.after(async () => {
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await server.close()
     try {
       await db.$transaction([
         db.registrationVerification.deleteMany({
@@ -91,10 +89,7 @@ test('onboarding and organization access with PostgreSQL', async (t) => {
       await db.$disconnect()
     }
   })
-  await once(server, 'listening')
-  const address = server.address()
-  assert(address && typeof address !== 'string')
-  const base = `http://127.0.0.1:${address.port}`
+  const base = server.base
 
   function post(path: string, body: object, cookie?: string) {
     return fetch(base + path, {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { once } from 'node:events'
+import { startHttpServer } from './http-server.js'
 import { test } from 'node:test'
 import { sessionResponseSchema } from '@pactly/contracts'
 import { createDatabase } from '@pactly/database'
@@ -50,15 +50,11 @@ test('authentication HTTP lifecycle with PostgreSQL', async (t) => {
     { origin, secure: true },
     createRegistrationService(db, async () => {}),
   )
-  const server = createApp(async () => true, auth).listen(0, '127.0.0.1')
+  const server = await startHttpServer(createApp(async () => true, auth))
   t.after(async () => {
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await server.close()
   })
-  await once(server, 'listening')
-  const address = server.address()
-  assert(address && typeof address !== 'string')
-  const base = `http://127.0.0.1:${address.port}/auth`
+  const base = server.base + '/auth'
 
   let loginAttempts = 0
   function post(path: string, cookie = '', body?: object) {

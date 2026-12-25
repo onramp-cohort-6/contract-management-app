@@ -6,7 +6,14 @@ import {
   type Response,
 } from 'express'
 import { rateLimit } from 'express-rate-limit'
-import { parseCookie } from 'cookie'
+import {
+  cookies,
+  accessCookie,
+  refreshCookie,
+  requireAuth,
+  type AuthLocals,
+} from './middleware.js'
+import { requestSecurity } from './request-security.js'
 import {
   sessionResponseSchema,
   acceptInvitationRequestSchema,
@@ -18,7 +25,6 @@ import {
   registerRequestSchema,
   registerResponseSchema,
   registerFromInvitationRequestSchema,
-  type AuthUser,
 } from '@pactly/contracts'
 import { accessLifetime } from './credentials.js'
 import type { createSessionService } from './session-service.js'
@@ -26,35 +32,15 @@ import type { createRegistrationService } from './registration-service.js'
 import type { createInvitationService } from '../organizations/invitation-service.js'
 import { HttpError } from '../http-error.js'
 
+export {
+  accessCookie,
+  refreshCookie,
+  requireAuth,
+  type AuthLocals,
+} from './middleware.js'
+
 type Sessions = ReturnType<typeof createSessionService>
 type Credentials = NonNullable<Awaited<ReturnType<Sessions['login']>>>
-export type AuthLocals = { user: AuthUser; sessionId: string }
-
-export const accessCookie = 'pactly_access'
-export const refreshCookie = 'pactly_refresh'
-
-function cookies(req: Pick<Request, 'headers'>) {
-  return parseCookie(req.headers.cookie ?? '')
-}
-
-export function requireAuth(
-  sessions: Sessions,
-): RequestHandler<
-  Record<string, string>,
-  unknown,
-  unknown,
-  unknown,
-  AuthLocals
-> {
-  return async (req, res, next) => {
-    const session = await sessions.authenticate(cookies(req)[accessCookie])
-    if (!session) throw new HttpError(401, 'Invalid or expired session')
-    res.locals.user = session.user
-    res.locals.sessionId = session.sessionId
-    next()
-  }
-}
-
 export type AuthRoutes = {
   headers: RequestHandler
   preflight: RequestHandler
@@ -98,62 +84,7 @@ export function createAuthRoutes(
     )
   }
 
-  const headers: RequestHandler = (req, res, next) => {
-    res.set('Cache-Control', 'no-store')
-    res.vary('Origin')
-    if (req.get('Origin') === options.origin) {
-      res.set('Access-Control-Allow-Origin', options.origin)
-      res.set('Access-Control-Allow-Credentials', 'true')
-      res.set('Access-Control-Expose-Headers', 'Retry-After, X-Request-ID')
-    }
-    next()
-  }
-
-  const allowedMethods = ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE']
-  const allowedHeaders = ['Content-Type', 'X-Pactly-CSRF']
-  const preflight: RequestHandler = (req, res, next) => {
-    if (req.method !== 'OPTIONS') {
-      next()
-      return
-    }
-    res.vary('Access-Control-Request-Method')
-    res.vary('Access-Control-Request-Headers')
-    const method = req.get('Access-Control-Request-Method')
-    const requestedHeaders = req.get('Access-Control-Request-Headers')
-    if (
-      req.get('Origin') !== options.origin ||
-      !method ||
-      !allowedMethods.includes(method) ||
-      requestedHeaders
-        ?.split(',')
-        .some(
-          (header) =>
-            !allowedHeaders.some(
-              (allowed) =>
-                allowed.toLowerCase() === header.trim().toLowerCase(),
-            ),
-        )
-    ) {
-      throw new HttpError(403, 'CORS preflight not allowed')
-    }
-    res.set('Access-Control-Allow-Methods', allowedMethods.join(', '))
-    res.set('Access-Control-Allow-Headers', allowedHeaders.join(', '))
-    res.status(204).end()
-  }
-
-  const protect: RequestHandler = (req, _res, next) => {
-    const origin = req.get('Origin')
-    const trusted = origin === options.origin
-    if (
-      (origin && !trusted) ||
-      (!['GET', 'HEAD'].includes(req.method) &&
-        (!trusted || req.get('X-Pactly-CSRF') !== '1'))
-    ) {
-      throw new HttpError(403, 'Origin or CSRF header not accepted')
-    }
-    next()
-  }
-
+  const { headers, preflight, protect } = requestSecurity(options.origin)
   const attemptLimit = (limit: number, message: string) =>
     rateLimit({
       windowMs: 15 * 60_000,
