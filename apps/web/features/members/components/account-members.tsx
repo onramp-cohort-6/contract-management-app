@@ -26,6 +26,7 @@ export function AccountMembers({
   owner,
   request,
   reconcile,
+  revalidatingAccess,
   attemptKey,
   acceptAction,
 }: {
@@ -35,6 +36,7 @@ export function AccountMembers({
   owner: boolean
   request: AccountRequest
   reconcile: (showLoading?: boolean) => Promise<void>
+  revalidatingAccess: boolean
   attemptKey: string
   acceptAction: ReactNode
 }) {
@@ -67,8 +69,18 @@ export function AccountMembers({
     owner,
     request,
     reconcile,
+    revalidatingAccess,
     attemptKey,
   })
+  if (revalidatingAccess)
+    return (
+      <>
+        <MembersSkeleton />
+        <Button variant="outline" onClick={() => void reconcile()}>
+          Retry access check
+        </Button>
+      </>
+    )
   if (!members)
     return rosterError ? (
       <div className="space-y-3">
