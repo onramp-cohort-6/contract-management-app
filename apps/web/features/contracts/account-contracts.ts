@@ -5,7 +5,6 @@ import {
   type ContractSummary,
 } from '@pactly/contracts'
 import type { ContractMetadata, Status } from '@/lib/demo-models'
-import type { AccountRequest } from '@/features/auth/session-client'
 import { PAGE_SIZE, type ContractQuery } from './contract-query'
 
 export const statusLabels = {
@@ -87,26 +86,6 @@ export function accountListFilters(query: ContractQuery, now = new Date()) {
     request.expiryFrom > request.expiryTo,
   )
   return { request, empty }
-}
-
-export function loadAccountContracts(
-  request: AccountRequest,
-  organizationId: string,
-  filters: { request: ReturnType<typeof contractListRequest>; empty: boolean },
-  withTags: boolean,
-  isCurrent: () => boolean,
-) {
-  return request(async (api) => {
-    // The filters can change while waiting for the lock or session validation.
-    if (!isCurrent()) return
-    const { request: query, empty } = filters
-    return Promise.all([
-      empty
-        ? { contracts: [], total: 0, page: query.page, pageSize: PAGE_SIZE }
-        : api.contracts(organizationId, query),
-      withTags ? api.tags(organizationId) : null,
-    ])
-  })
 }
 
 export function hasContractFilters(query: ContractQuery) {

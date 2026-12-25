@@ -34,11 +34,10 @@ type Workspace = {
   setRolePreview: (role: Role) => void
 }
 
-const WorkspaceContext = createContext<Workspace | null>(null)
-const NotificationsContext = createContext<((message: string) => void) | null>(
-  null,
-)
+import { Notifications } from './notifications'
+export { useNotification } from './notifications'
 
+const WorkspaceContext = createContext<Workspace | null>(null)
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [storedSession, setSession] = useState<DemoSession | null>(null)
   const [restorationFailed, setRestorationFailed] = useState(false)
@@ -146,40 +145,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   )
 }
 
-function Notifications({ children }: { children: ReactNode }) {
-  const [message, setMessage] = useState('')
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
-
-  const notify = useCallback((next: string) => {
-    setMessage(next)
-    clearTimeout(timer.current)
-    timer.current = setTimeout(() => setMessage(''), 2800)
-  }, [])
-
-  return (
-    <NotificationsContext value={notify}>
-      {children}
-      {message && (
-        <div
-          className="fixed right-4 bottom-4 z-[110] max-w-[calc(100vw-32px)] rounded-xl bg-slate-800 px-4 py-3 text-sm text-white shadow-xl [overflow-wrap:anywhere] motion-safe:animate-[menu-in_0.16s_ease-out]"
-          role="status"
-        >
-          {message}
-        </div>
-      )}
-    </NotificationsContext>
-  )
-}
-
 export function useWorkspace() {
   const workspace = use(WorkspaceContext)
   if (!workspace) throw new Error('WorkspaceProvider is required')
   return workspace
-}
-
-export function useNotification() {
-  const notify = use(NotificationsContext)
-  if (!notify) throw new Error('WorkspaceProvider is required')
-  return notify
 }

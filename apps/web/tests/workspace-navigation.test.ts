@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AuthScreen } from '../features/auth/components/auth-screen'
-import { organizationCreationDestination } from '../features/workspace/components/server-workspace'
+import { organizationCreationDestination } from '../features/workspace/organization-creation'
 import {
   findDemoMemberships,
   initialDemoSession,

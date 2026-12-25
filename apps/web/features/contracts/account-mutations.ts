@@ -12,6 +12,13 @@ import { ApiError } from '@/lib/api-client'
 // Match the Express JSON parser's 100kb limit in apps/api/src/app.ts.
 const maxJsonBytes = 100 * 1024
 
+function checkRequestSize(body: string) {
+  if (new TextEncoder().encode(body).byteLength > maxJsonBytes)
+    throw new ApiError(
+      'This contract exceeds the 100 KB request limit. Shorten the notes or terms and try again.',
+    )
+}
+
 export type ContractChange =
   | {
       type: 'create'
@@ -62,13 +69,7 @@ export async function saveContract(
       throw new ApiError(
         'Reopen the original creation request before retrying.',
       )
-    if (
-      !change.pending &&
-      new TextEncoder().encode(body).byteLength > maxJsonBytes
-    )
-      throw new ApiError(
-        'This contract exceeds the 100 KB request limit. Shorten the notes or terms and try again.',
-      )
+    if (!change.pending) checkRequestSize(body)
     // Persist before dispatch. Reopening an uncertain creation uses exactly this payload.
     sessionStorage.setItem(key, body)
     try {
@@ -96,8 +97,10 @@ export async function saveContract(
   }
   const patch =
     change.type === 'status' ? { status: change.status } : change.values
+  const body = { ...patch, version }
+  checkRequestSize(JSON.stringify(body))
   const { contract } = await request((api) =>
-    api.updateContract(organizationId, id, { ...patch, version }),
+    api.updateContract(organizationId, id, body),
   )
   return { id, contract }
 }

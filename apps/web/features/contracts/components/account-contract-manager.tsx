@@ -26,6 +26,7 @@ import {
   saveContract,
   type ContractChange,
 } from '../account-mutations'
+import type { ContractActions } from '../account-actions'
 import { AccountContractForm } from './account-contract-form'
 import { AccountContracts } from './account-contracts'
 import { AccountContractView } from './account-contract-view'
@@ -34,13 +35,6 @@ type Dialog =
   | { type: 'create'; pending?: CreateContractIntent }
   | { type: 'edit'; original: ContractRecord }
   | Extract<ContractChange, { type: 'status' | 'delete' }>
-
-export type ContractActions = {
-  add?: () => void
-  edit?: (record: Pick<ContractSummary, 'id'> | ContractRecord) => void
-  remove?: (record: Pick<ContractSummary, 'id' | 'version'>) => void
-  status?: (record: ContractSummary, status: 'active' | 'terminated') => void
-}
 
 export function AccountContractManager({
   scope,

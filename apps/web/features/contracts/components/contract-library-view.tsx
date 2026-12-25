@@ -35,7 +35,7 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/badge'
 import { RowActions } from '@/components/row-actions'
-import { formatDate } from '@/lib/demo-data'
+import { formatDate } from '@/lib/dates'
 import type { Contract, Processing } from '@/lib/demo-models'
 import {
   PAGE_SIZE,
@@ -45,7 +45,7 @@ import {
 import { ContractFilters } from '@/features/contracts/components/contract-filters'
 import { contractHref } from '../contract-routes'
 import { accountTagSelection } from '../account-contracts'
-export type ContractRow = Pick<
+type ContractRow = Pick<
   Contract,
   'id' | 'title' | 'counterparty' | 'status' | 'expiry' | 'tags' | 'updated'
 > & { processing?: Processing }

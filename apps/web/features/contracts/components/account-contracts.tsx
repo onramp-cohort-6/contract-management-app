@@ -11,13 +11,14 @@ import {
   hasContractFilters,
 } from '../account-contracts'
 import { listOptions, tagOptions, type ContractScope } from '../account-queries'
+import { useExpiryWindow } from '../use-expiry-window'
 import { PAGE_SIZE, readContractQuery } from '../contract-query'
 import {
   changeContractQuery,
   clearedFilters,
   contractHref,
 } from '../contract-routes'
-import type { ContractActions } from './account-contract-manager'
+import type { ContractActions } from '../account-actions'
 import { ContractLibrarySkeleton } from './contract-library-skeleton'
 import { ContractLibraryView } from './contract-library-view'
 import { LoadFailure } from './load-failure'
@@ -42,8 +43,9 @@ export function AccountContracts({
     const timer = window.setTimeout(() => setSearch(query.search), 300)
     return () => window.clearTimeout(timer)
   }, [query.search])
-  const validation = accountListFilters(query)
-  const options = listOptions(scope, request, query)
+  const now = useExpiryWindow(query.status === 'Expiring soon')
+  const validation = accountListFilters(query, now)
+  const options = listOptions(scope, request, query, now)
   const list = useQuery({
     ...options,
     enabled: options.enabled && search === query.search,

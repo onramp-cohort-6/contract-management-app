@@ -1,4 +1,5 @@
 'use client'
+import { contractOverview } from '../contract-overview'
 import Link from 'next/link'
 import { pageHeadingClass } from '@/components/layout-classes'
 import { Card, CardTitle, CardDescription } from '@/components/ui/card'
@@ -13,16 +14,14 @@ import {
   FileText,
   Plus,
 } from 'lucide-react'
-import { type Contract, type Status, formatDate } from '@/lib/demo-data'
+import { formatDate } from '@/lib/dates'
+import { type Contract } from '@/lib/demo-models'
 import {
   dashboardClass,
   metricsClass,
   sectionsClass,
 } from './dashboard-classes'
-import {
-  upcomingExpiry,
-  type ContractStatusFilter,
-} from '@/features/contracts/contract-query'
+import { type ContractStatusFilter } from '@/features/contracts/contract-query'
 import { contractHref } from '@/features/contracts/contract-routes'
 
 type DashboardProps = {
@@ -32,13 +31,6 @@ type DashboardProps = {
   canEdit: boolean
   userName?: string | null
 }
-
-const STATUS_COLORS: { label: Status; color: string }[] = [
-  { label: 'Active', color: '#2c9670' },
-  { label: 'Draft', color: '#a0acbf' },
-  { label: 'Expired', color: '#d9a04d' },
-  { label: 'Terminated', color: '#ce7480' },
-]
 
 function remainingLabel(days: number) {
   if (days === 0) return 'Due today'
@@ -52,32 +44,9 @@ export function Dashboard({
   canEdit,
   userName,
 }: DashboardProps) {
-  const distribution = STATUS_COLORS.map(({ label, color }) => ({
-    label,
-    color,
-    count: contracts.filter((contract) => contract.status === label).length,
-  }))
-
-  const upcoming = contracts
-    .flatMap((contract) => {
-      const days = upcomingExpiry(contract)
-      return days === null ? [] : [{ contract, days }]
-    })
-    .sort(
-      (a, b) =>
-        a.days - b.days || a.contract.expiry.localeCompare(b.contract.expiry),
-    )
-
-  const total = contracts.length
+  const { distribution, upcoming, total, segments } =
+    contractOverview(contracts)
   const firstName = userName?.trim().split(/\s+/)[0] || 'there'
-  let offset = 0
-  const segments = distribution.flatMap(({ count, color }) => {
-    if (!count || !total) return []
-    const start = offset
-    offset += (count / total) * 100
-    return [`${color} ${start}% ${offset}%`]
-  })
-
   const stats = [
     {
       label: 'Total contracts',

@@ -1,4 +1,5 @@
-import { format, addDays, differenceInCalendarDays, parseISO } from 'date-fns'
+import { dateFromNow } from './dates'
+export { dateFromNow, today, daysUntil, formatDate } from './dates'
 import type {
   Contract,
   Member,
@@ -16,21 +17,6 @@ export type {
   Status,
   Template,
 } from '@/lib/demo-models'
-
-export const dateFromNow = (days: number) =>
-  format(addDays(new Date(), days), 'yyyy-MM-dd')
-
-export const formatDate = (date: string) =>
-  date
-    ? parseISO(date).toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      })
-    : '?'
-
-export const daysUntil = (date: string, now = new Date()) =>
-  date ? differenceInCalendarDays(parseISO(date), now) : null
 
 const rows: [string, string, Status, number, string[], Processing, string][] = [
   [
@@ -344,4 +330,3 @@ export const emptyContract = (): Contract => ({
   history: [],
   summaryGenerated: false,
 })
-export const today = () => dateFromNow(0)

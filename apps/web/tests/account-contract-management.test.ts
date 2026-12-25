@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import type { CreateContractIntent } from '@pactly/contracts'
 import { zodResolver } from '@hookform/resolvers/zod'
+import {
+  formatAccountTags,
+  parseAccountTags,
+} from '../features/contracts/account-tags'
 import { createAccountQueryClient } from '../components/account-query-provider'
 import {
   accountFormSchema,
@@ -393,4 +397,58 @@ test('cancelled queries skip queued list and tag calls and discard late response
   assert.equal(client.getQueryData(contractKeys(scope).list(query)), undefined)
   assert.equal(client.getQueryData(contractKeys(scope).tags), undefined)
   client.clear()
+})
+
+test('editing account tags preserves literal commas and backslashes', () => {
+  const tags = ['Legal, US', 'A\\B', 'Quoted "name"']
+  const edited = parseAccountTags(formatAccountTags(tags) + ', Renewal')
+  assert.deepEqual(accountFormSchema.parse({ ...fields, tags: edited }).tags, [
+    ...tags,
+    'Renewal',
+  ])
+  assert.deepEqual(parseAccountTags(formatAccountTags(tags)), tags)
+})
+
+test('edit size includes the version and escaped UTF-8 bytes', async () => {
+  const payload = accountFormSchema.parse({
+    ...fields,
+    renewal: '\u0001'.repeat(5000),
+    payment: '\u0002'.repeat(5000),
+    notes: '\u0003'.repeat(6300) + '\u20ac'.repeat(1000),
+  })
+  const limit = 102400
+  const padding =
+    limit -
+    Buffer.byteLength(JSON.stringify({ ...payload, version: record.version }))
+  const notes = payload.notes! + 'x'.repeat(padding)
+  const sent: string[] = []
+  const api = createApiClient('http://localhost:4001', async (_, init) => {
+    sent.push(String(init?.body))
+    return Response.json({ contract: record })
+  })
+  const edit = (notes: string) =>
+    saveContract((run) => run(api), scope.organizationId, 'intent', {
+      type: 'edit',
+      original: record,
+      values: { ...payload, notes },
+    })
+  await assert.rejects(edit(notes + 'x'), /100 KB/)
+  assert.equal(sent.length, 0)
+  await edit(notes)
+  assert.equal(Buffer.byteLength(sent[0]), limit)
+})
+
+test('the rolling expiry query changes at UTC midnight without changing ordinary list keys', () => {
+  const request: AccountRequest = async () => assert.fail()
+  const before = new Date('2027-03-10T23:59:59Z')
+  const after = new Date('2027-03-11T00:00:00Z')
+  const rolling = { ...query, status: 'Expiring soon' as const }
+  assert.notDeepEqual(
+    listOptions(scope, request, rolling, before).queryKey,
+    listOptions(scope, request, rolling, after).queryKey,
+  )
+  assert.deepEqual(
+    listOptions(scope, request, query, before).queryKey,
+    listOptions(scope, request, query, after).queryKey,
+  )
 })

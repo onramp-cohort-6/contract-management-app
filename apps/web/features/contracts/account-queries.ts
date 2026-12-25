@@ -1,7 +1,7 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
 import type { ContractRecord } from '@pactly/contracts'
 import type { AccountRequest } from '@/features/auth/session-client'
-import { accountListFilters, loadAccountContracts } from './account-contracts'
+import { accountListFilters } from './account-contracts'
 import type { ContractQuery } from './contract-query'
 
 export type ContractScope = {
@@ -25,26 +25,36 @@ export function listOptions(
   scope: ContractScope,
   request: AccountRequest,
   query: ContractQuery,
+  now = new Date(),
 ) {
-  const filters = accountListFilters(query)
+  const filters = accountListFilters(query, now)
+  const key = contractKeys(scope).list(query)
   return queryOptions({
-    queryKey: contractKeys(scope).list(query),
+    queryKey:
+      query.status === 'Expiring soon'
+        ? [...key, now.toISOString().slice(0, 10)]
+        : key,
     enabled: Boolean(filters.request),
     queryFn: async ({ signal }) => {
       if (!filters.request) throw new Error(filters.error)
-      const result = await loadAccountContracts(
-        request,
-        scope.organizationId,
-        {
-          request: filters.request,
-          empty: filters.empty,
-        },
-        false,
-        () => !signal.aborted,
-      )
-      signal.throwIfAborted()
-      if (!result) throw new Error('Contract request was superseded')
-      return result[0]
+      const filtersForRequest = filters.request
+      return request(async (api) => {
+        // The filters can change while waiting for session validation.
+        signal.throwIfAborted()
+        if (filters.empty)
+          return {
+            contracts: [],
+            total: 0,
+            page: filtersForRequest.page,
+            pageSize: filtersForRequest.pageSize,
+          }
+        const result = await api.contracts(
+          scope.organizationId,
+          filtersForRequest,
+        )
+        signal.throwIfAborted()
+        return result
+      })
     },
   })
 }

@@ -39,7 +39,7 @@ const sessionStateSchema = z.discriminatedUnion('kind', [
 
 type SessionIdentity = z.infer<typeof sessionIdentitySchema>
 type SessionState = z.infer<typeof sessionStateSchema>
-export type LogoutOperation = z.infer<typeof logoutOperationSchema>
+type LogoutOperation = z.infer<typeof logoutOperationSchema>
 export type AccountSnapshot = SessionIdentity & {
   user: AuthUser
   organizations: OrganizationSummary[]
