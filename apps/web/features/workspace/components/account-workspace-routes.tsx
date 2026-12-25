@@ -35,6 +35,7 @@ export function AccountWorkspaceRoutes({
   unavailable,
   request,
   reconcile,
+  revalidatingAccess,
   onOrganizationSaved,
   isCurrent,
   isAccountCurrent,
@@ -49,7 +50,8 @@ export function AccountWorkspaceRoutes({
   contractId?: string
   unavailable: boolean
   request: AccountRequest
-  reconcile: (showLoading?: boolean) => Promise<void>
+  reconcile: (showLoading?: boolean, organizationId?: string) => Promise<void>
+  revalidatingAccess: boolean
   isCurrent: () => boolean
   isAccountCurrent: () => boolean
   onOrganizationSaved: (organization: OrganizationSummary) => void
@@ -81,7 +83,8 @@ export function AccountWorkspaceRoutes({
           isAccountCurrent={isAccountCurrent}
           owner={current.role === 'owner'}
           request={request}
-          reconcile={reconcile}
+          reconcile={(showLoading) => reconcile(showLoading, current.id)}
+          revalidatingAccess={revalidatingAccess}
           attemptKey={`pactly:invitation-attempt:${apiOrigin}:${account.user.id}:${current.id}`}
           acceptAction={acceptAction}
         />
@@ -123,15 +126,17 @@ export function AccountWorkspaceRoutes({
             )
           }
         >
-          <AccountContractManager
-            key={contractId ?? 'library'}
-            scope={scope}
-            role={current.role}
-            intentKey={`pactly:contract-creation:${apiOrigin}:${account.user.id}:${current.id}`}
-            contractId={contractId}
-            request={request}
-            reconcile={reconcile}
-          />
+          <AccountQueryProvider key={contractId ?? 'library'}>
+            <AccountContractManager
+              key={contractId ?? 'library'}
+              scope={scope}
+              role={current.role}
+              intentKey={`pactly:contract-creation:${apiOrigin}:${account.user.id}:${current.id}`}
+              contractId={contractId}
+              request={request}
+              reconcile={reconcile}
+            />
+          </AccountQueryProvider>
         </Suspense>
       ) : (
         deferredSection && (

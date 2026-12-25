@@ -13,13 +13,21 @@ type View =
   | { state: 'loading' }
   | { state: 'error'; message: string }
   | { state: 'signed-out'; marker: ReturnType<Connection['session']['state']> }
-  | { state: 'ready'; account: AccountSnapshot }
+  | {
+      state: 'ready'
+      account: AccountSnapshot
+      revalidatingOrganizations: readonly string[]
+    }
 
 export function useAccountSession(session: Connection['session']) {
   const [view, setView] = useState<View>({ state: 'loading' })
   const generation = useRef(0)
   const load = useCallback(
-    async (showLoading = false, expected?: AccountSnapshot) => {
+    async (
+      showLoading = false,
+      expected?: AccountSnapshot,
+      organizationId?: string,
+    ) => {
       const before = session.state()
       if (
         expected &&
@@ -28,6 +36,21 @@ export function useAccountSession(session: Connection['session']) {
         return
       const attempt = ++generation.current
       if (showLoading) setView({ state: 'loading' })
+      else if (organizationId && expected) {
+        setView((current) =>
+          current.state === 'ready' &&
+          current.account.revision === expected.revision &&
+          !current.revalidatingOrganizations.includes(organizationId)
+            ? {
+                ...current,
+                revalidatingOrganizations: [
+                  ...current.revalidatingOrganizations,
+                  organizationId,
+                ],
+              }
+            : current,
+        )
+      }
       try {
         const account = await session.restore(expected)
         if (account === undefined || generation.current !== attempt) return
@@ -37,7 +60,7 @@ export function useAccountSession(session: Connection['session']) {
           marker?.kind === 'active' &&
           marker.revision === account.revision
         )
-          setView({ state: 'ready', account })
+          setView({ state: 'ready', account, revalidatingOrganizations: [] })
       } catch (error) {
         if (generation.current !== attempt) return
         const transient =
@@ -125,7 +148,7 @@ export function useAccountSession(session: Connection['session']) {
       if (current.state !== 'ready' || current.account.revision !== revision)
         return current
       return {
-        state: 'ready',
+        ...current,
         account: {
           ...current.account,
           organizations: update(current.account.organizations),
