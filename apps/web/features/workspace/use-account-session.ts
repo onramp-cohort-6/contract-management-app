@@ -19,12 +19,18 @@ export function useAccountSession(session: Connection['session']) {
   const [view, setView] = useState<View>({ state: 'loading' })
   const generation = useRef(0)
   const load = useCallback(
-    async (showLoading = false) => {
+    async (showLoading = false, expected?: AccountSnapshot) => {
+      const before = session.state()
+      if (
+        expected &&
+        (before?.kind !== 'active' || before.revision !== expected.revision)
+      )
+        return
       const attempt = ++generation.current
       if (showLoading) setView({ state: 'loading' })
       try {
-        const account = await session.restore()
-        if (generation.current !== attempt) return
+        const account = await session.restore(expected)
+        if (account === undefined || generation.current !== attempt) return
         const marker = session.state()
         if (!account) setView({ state: 'signed-out', marker })
         else if (

@@ -89,6 +89,7 @@ export function AccountWorkspaceRoutes({
         <Suspense fallback={<SettingsSkeleton />}>
           <AccountSettings
             isCurrent={isCurrent}
+            isAccountCurrent={isAccountCurrent}
             onSaved={onOrganizationSaved}
             key={current.id}
             organization={current}
