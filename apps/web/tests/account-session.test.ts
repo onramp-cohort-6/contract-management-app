@@ -484,3 +484,18 @@ test('administration queries cannot read a replacement account or a signed-out o
     assert.equal(invitations.mock.callCount(), 0)
   }
 })
+
+test('queued membership reconciliation skips a replacement account', async (t) => {
+  const { first, second, api } = fixture()
+  const account = await first.restore()
+  assert(account)
+  const organizations = t.mock.method(api, 'organizations')
+  const replacing = second.login({
+    email: bob.email,
+    password: 'fixture password',
+  })
+  const restoring = first.restore(account)
+  await replacing
+  assert.equal(await restoring, undefined)
+  assert.equal(organizations.mock.callCount(), 0)
+})
