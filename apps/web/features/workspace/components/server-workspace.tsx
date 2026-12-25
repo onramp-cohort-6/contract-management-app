@@ -1,66 +1,32 @@
 'use client'
 
+import { Suspense, useEffect, useRef, useState } from 'react'
 import {
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
-import {
-  useParams,
-  usePathname,
-  useRouter,
-  useSearchParams,
-} from 'next/navigation'
-import {
-  createOrganizationIntentSchema,
   type CreateOrganizationIntent,
   type OrganizationSummary,
 } from '@pactly/contracts'
-import {
-  ApiError,
-  createApiClient,
-  errorMessage,
-  isTerminalOrganizationCreationError,
-} from '@/lib/api-client'
+import { createApiClient, errorMessage } from '@/lib/api-client'
 import { AccountSignIn } from '@/features/auth/components/account-sign-in'
 import { AccountInvitationDialog } from '@/features/auth/components/account-invitation-dialog'
 import { AuthCard } from '@/features/auth/components/auth-card'
 import {
   createBrowserSessionClient,
-  AccountSessionChangedError,
   type AccountSnapshot,
-  type AccountRequest,
 } from '@/features/auth/session-client'
-import { AccountContractManager } from '@/features/contracts/components/account-contract-manager'
-import { AccountQueryProvider } from '@/components/account-query-provider'
-import { ContractDetailSkeleton } from '@/features/contracts/components/contract-detail-skeleton'
-import { ContractLibrarySkeleton } from '@/features/contracts/components/contract-library-skeleton'
-import { AccountMembers } from '@/features/members/components/account-members'
-import { AccountSettings } from '@/features/settings/components/account-settings'
-import { SettingsSkeleton } from '@/features/settings/components/settings-skeleton'
+import { AccountWorkspaceRoutes } from './account-workspace-routes'
+import {
+  createOrganization,
+  readOrganizationIntent,
+  organizationCreationDestination,
+} from '../organization-creation'
 import { roleLabels } from '../account-roles'
 import { Button } from '@/components/ui/button'
-import { BookOpen, Building2, Mail } from 'lucide-react'
-import { Card } from '@/components/ui/card'
-import { WorkspacePending, workspacePage } from './workspace-frame'
+import { Building2, Mail } from 'lucide-react'
+import { WorkspacePending } from './workspace-frame'
 import { WorkspaceShell } from './workspace-shell'
-import { AccountDashboard } from './account-dashboard'
 import { OrganizationDialog } from './organization-dialog'
-import { WorkspaceEmptyState } from './workspace-empty-state'
-
-type Connection = {
-  api: ReturnType<typeof createApiClient>
-  session: ReturnType<typeof createBrowserSessionClient>
-}
-type View =
-  | { state: 'loading' }
-  | { state: 'error'; message: string }
-  | { state: 'signed-out'; marker: ReturnType<Connection['session']['state']> }
-  | { state: 'ready'; account: AccountSnapshot }
+import { useWorkspaceSelection } from '../use-workspace-selection'
+import { useAccountSession, type Connection } from '../use-account-session'
 
 export function ServerWorkspace() {
   const [connection, setConnection] = useState<Connection>()
@@ -120,97 +86,8 @@ function WorkspaceError({
 }
 
 function ConnectedWorkspace({ api, session }: Connection) {
-  const [view, setView] = useState<View>({ state: 'loading' })
-  const generation = useRef(0)
-  const load = useCallback(
-    async (showLoading = false) => {
-      const attempt = ++generation.current
-      if (showLoading) setView({ state: 'loading' })
-      try {
-        const account = await session.restore()
-        if (generation.current !== attempt) return
-        const marker = session.state()
-        if (!account) setView({ state: 'signed-out', marker })
-        else if (
-          marker?.kind === 'active' &&
-          marker.revision === account.revision
-        )
-          setView({ state: 'ready', account })
-      } catch (error) {
-        if (generation.current !== attempt) return
-        const transient =
-          error instanceof ApiError &&
-          (!error.status || error.status === 429 || error.status >= 500)
-        const marker = transient ? session.state() : null
-        setView((current) =>
-          transient &&
-          current.state === 'ready' &&
-          marker?.kind === 'active' &&
-          marker.revision === current.account.revision
-            ? current
-            : { state: 'error', message: errorMessage(error) },
-        )
-      }
-    },
-    [session],
-  )
-  const reconcileSessionChange = useCallback(
-    async <T,>(run: () => Promise<T>) => {
-      try {
-        return await run()
-      } catch (error) {
-        if (error instanceof AccountSessionChangedError) await load(true)
-        throw error
-      }
-    },
-    [load],
-  )
-
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== session.key && event.key !== null) return
-      const marker = session.state()
-      if (marker?.kind === 'refresh') return
-      setView((current) =>
-        marker?.kind === 'active' &&
-        current.state === 'ready' &&
-        current.account.revision === marker.revision
-          ? current
-          : { state: 'loading' },
-      )
-      void load()
-    }
-    const checkVisible = () => {
-      if (document.visibilityState === 'visible') void load()
-    }
-    const restorePage = (event: PageTransitionEvent) => {
-      if (event.persisted) void load(true)
-    }
-    window.addEventListener('storage', onStorage)
-    window.addEventListener('focus', checkVisible)
-    window.addEventListener('pageshow', restorePage)
-    const timer = window.setInterval(checkVisible, 60_000)
-    void load(true)
-    return () => {
-      generation.current++
-      window.removeEventListener('storage', onStorage)
-      window.removeEventListener('focus', checkVisible)
-      window.removeEventListener('pageshow', restorePage)
-      window.clearInterval(timer)
-    }
-  }, [load, session])
-
-  async function signOut(run: () => Promise<void>) {
-    ++generation.current
-    setView({ state: 'loading' })
-    try {
-      await run()
-    } catch {
-      // A failed logout is marked in shared storage and can be retried.
-    }
-    await load()
-  }
-
+  const { view, updateOrganizations, load, reconcileSessionChange, signOut } =
+    useAccountSession(session)
   if (view.state === 'loading') return <WorkspacePending />
   if (view.state === 'error')
     return (
@@ -251,34 +128,13 @@ function ConnectedWorkspace({ api, session }: Connection) {
       reconcile={load}
       reconcileSessionChange={reconcileSessionChange}
       onOrganizationSaved={(updated) => {
-        const marker = session.state()
-        if (
-          marker?.kind !== 'active' ||
-          marker.revision !== view.account.revision
+        updateOrganizations(view.account.revision, (organizations) =>
+          organizations.map((org) =>
+            org.id === updated.id
+              ? { ...org, name: updated.name, description: updated.description }
+              : org,
+          ),
         )
-          return
-        setView((current) => {
-          if (
-            current.state !== 'ready' ||
-            current.account.revision !== view.account.revision
-          )
-            return current
-          return {
-            state: 'ready',
-            account: {
-              ...current.account,
-              organizations: current.account.organizations.map((org) =>
-                org.id === updated.id
-                  ? {
-                      ...org,
-                      name: updated.name,
-                      description: updated.description,
-                    }
-                  : org,
-              ),
-            },
-          }
-        })
       }}
       apiOrigin={api.origin}
       signOut={() => void signOut(() => session.logout(view.account))}
@@ -287,52 +143,14 @@ function ConnectedWorkspace({ api, session }: Connection) {
         const organization = await reconcileSessionChange(() =>
           session.createOrganization(view.account, input),
         )
-        const currentSession = session.state()
-        if (
-          currentSession?.kind === 'active' &&
-          currentSession.revision === view.account.revision
-        ) {
-          setView((current) => {
-            if (
-              current.state !== 'ready' ||
-              current.account.revision !== view.account.revision
-            )
-              return current
-            return {
-              state: 'ready',
-              account: {
-                ...current.account,
-                organizations: [
-                  ...current.account.organizations.filter(
-                    ({ id }) => id !== organization.id,
-                  ),
-                  organization,
-                ],
-              },
-            }
-          })
-        }
+        updateOrganizations(view.account.revision, (organizations) => [
+          ...organizations.filter(({ id }) => id !== organization.id),
+          organization,
+        ])
         return organization.id
       }}
     />
   )
-}
-
-const deferred = {
-  Templates: {
-    title: 'Template library is unavailable',
-    description:
-      'Templates and document previews are not connected to account workspaces yet.',
-    Icon: BookOpen,
-  },
-}
-
-export function organizationCreationDestination(
-  startUrl: string,
-  currentUrl: URL,
-) {
-  if (currentUrl.href === startUrl && currentUrl.pathname !== '/dashboard')
-    return '/dashboard'
 }
 
 function AccountWorkspace({
@@ -356,67 +174,34 @@ function AccountWorkspace({
   onOrganizationSaved: (organization: OrganizationSummary) => void
   apiOrigin: string
 }) {
-  const router = useRouter()
-  const section = workspacePage(usePathname())
-  const { id: contractId } = useParams<{ id?: string }>()
-  const params = useSearchParams()
-  const linkedOrganization =
-    section === 'Contracts' ? params.get('organizationId') : null
-  const [selected, setSelected] = useState('')
+  const {
+    router,
+    section,
+    contractId,
+    current,
+    unavailable,
+    request,
+    selectionVersion,
+    setSelected,
+    switchOrganization,
+  } = useWorkspaceSelection(account, session, reconcileSessionChange)
   const [dialog, setDialog] = useState<'create' | 'accept' | null>(null)
   const [pending, setPending] = useState(() => {
     try {
-      const stored = sessionStorage.getItem(intentKey)
-      return stored
-        ? createOrganizationIntentSchema.safeParse(JSON.parse(stored)).data
-        : undefined
+      return readOrganizationIntent(intentKey)
     } catch {
       return undefined
     }
   })
   const saving = useRef(false)
-  const selectionVersion = useRef(0)
-  useEffect(
-    () => () => {
-      selectionVersion.current++
-    },
-    [],
-  )
-  const linked = account.organizations.find(
-    ({ id }) => id === linkedOrganization,
-  )
-  const unavailable = linkedOrganization !== null && !linked
-  // Keep the linked workspace selected when navigating away from contracts.
-  useEffect(() => {
-    if (linked) setSelected(linked.id)
-  }, [linked])
-  const current =
-    linked ??
-    account.organizations.find(({ id }) => id === selected) ??
-    account.organizations[0]
-  // Key the scope to the tenant selection, even if the user switches away and back.
-  const scope = useMemo(() => ({ id: current?.id }), [current?.id])
-  const activeScope = useRef<typeof scope | null>(null)
-  useLayoutEffect(() => {
-    activeScope.current = scope
-    return () => {
-      activeScope.current = null
+  const openCreate = () => {
+    try {
+      setPending(readOrganizationIntent(intentKey))
+    } catch {
+      // Submission rechecks storage and surfaces the recovery error.
     }
-  }, [scope])
-  const request = useCallback<AccountRequest>(
-    (run) =>
-      reconcileSessionChange(() =>
-        session.withAccount(account, async (api) => {
-          if (activeScope.current !== scope)
-            throw new ApiError(
-              'The workspace changed before the request could start.',
-            )
-          return run(api)
-        }),
-      ),
-    [account, scope, session, reconcileSessionChange],
-  )
-  const openCreate = () => setDialog('create')
+    setDialog('create')
+  }
   const openAccept = () => setDialog('accept')
   const closeDialog = () => setDialog(null)
   const createLabel = pending
@@ -446,23 +231,15 @@ function AccountWorkspace({
     if (saving.current) return
     const startUrl = window.location.href
     const version = selectionVersion.current
-    const input =
-      pending ??
-      createOrganizationIntentSchema.safeParse({
-        name,
-        requestId: crypto.randomUUID(),
-      }).data
-    if (!input) throw new ApiError('Enter a valid organization name.')
-
-    // Persist before sending so a retry from a new form or a reloaded tab uses
-    // the same request ID, even if the original response never arrives.
-    sessionStorage.setItem(intentKey, JSON.stringify(input))
-    setPending(input)
     saving.current = true
     try {
-      const id = await create(input)
-      sessionStorage.removeItem(intentKey)
-      setPending(undefined)
+      const id = await createOrganization(
+        intentKey,
+        name,
+        pending,
+        create,
+        setPending,
+      )
       if (version !== selectionVersion.current) return
       setSelected(id)
       closeDialog()
@@ -471,12 +248,6 @@ function AccountWorkspace({
         new URL(window.location.href),
       )
       if (destination) router.push(destination)
-    } catch (error) {
-      if (isTerminalOrganizationCreationError(error)) {
-        sessionStorage.removeItem(intentKey)
-        setPending(undefined)
-      }
-      throw error
     } finally {
       saving.current = false
     }
@@ -523,7 +294,6 @@ function AccountWorkspace({
       </>
     )
 
-  const deferredSection = section === 'Templates' ? deferred[section] : null
   return (
     <>
       <WorkspaceShell
@@ -535,11 +305,8 @@ function AccountWorkspace({
         profileEmail={account.user.email}
         role={roleLabels[current.role]}
         onSwitchOrganization={({ id }) => {
-          selectionVersion.current++
-          if (id !== current.id) activeScope.current = null
           closeDialog()
-          setSelected(id)
-          router.push('/dashboard')
+          switchOrganization(id)
         }}
         onSignOut={signOut}
         onProfileSettings={() => router.push('/settings?tab=personal')}
@@ -550,101 +317,20 @@ function AccountWorkspace({
           label: 'Open demo workspace',
         }}
       >
-        {section === 'Dashboard' ? (
-          <AccountDashboard
-            organization={current}
-            onCreate={openCreate}
-            createLabel={createLabel}
-            acceptAction={acceptAction}
-          />
-        ) : section === 'Members' ? (
-          <AccountMembers
-            key={current.id}
-            organizationId={current.id}
-            userId={account.user.id}
-            owner={current.role === 'owner'}
-            request={request}
-            reconcile={reconcile}
-            attemptKey={`pactly:invitation-attempt:${apiOrigin}:${account.user.id}:${current.id}`}
-            acceptAction={acceptAction}
-          />
-        ) : section === 'Settings' ? (
-          <Suspense fallback={<SettingsSkeleton />}>
-            <AccountSettings
-              onSaved={onOrganizationSaved}
-              key={current.id}
-              organization={current}
-              name={account.user.name}
-              email={account.user.email}
-              request={request}
-              reconcile={reconcile}
-            />
-          </Suspense>
-        ) : unavailable ? (
-          <Card>
-            <WorkspaceEmptyState
-              icon={<Building2 aria-hidden="true" />}
-              title="Workspace unavailable"
-              description="This link requires access to a workspace you cannot open."
-              action={
-                <Button onClick={() => router.push('/dashboard')}>
-                  Back to dashboard
-                </Button>
-              }
-              className="py-12"
-            />
-          </Card>
-        ) : section === 'Contracts' ? (
-          <Suspense
-            fallback={
-              contractId ? (
-                <ContractDetailSkeleton />
-              ) : (
-                <ContractLibrarySkeleton />
-              )
-            }
-          >
-            <AccountQueryProvider
-              key={`${account.revision}:${current.id}:${current.role}`}
-            >
-              <AccountContractManager
-                key={contractId ?? 'library'}
-                scope={{
-                  userId: account.user.id,
-                  revision: account.revision,
-                  organizationId: current.id,
-                }}
-                role={current.role}
-                intentKey={`pactly:contract-creation:${apiOrigin}:${account.user.id}:${current.id}`}
-                contractId={contractId}
-                request={request}
-                reconcile={reconcile}
-              />
-            </AccountQueryProvider>
-          </Suspense>
-        ) : (
-          deferredSection && (
-            <section className="mx-auto w-full max-w-[1100px] space-y-5">
-              <h1>{section}</h1>
-              <Card>
-                <WorkspaceEmptyState
-                  icon={<deferredSection.Icon aria-hidden="true" />}
-                  title={deferredSection.title}
-                  description={deferredSection.description}
-                  action={
-                    <Button
-                      variant="outline"
-                      onClick={() => router.push('/dashboard')}
-                    >
-                      Back to dashboard
-                    </Button>
-                  }
-                  className="py-12"
-                />
-              </Card>
-            </section>
-          )
-        )}
+        <AccountWorkspaceRoutes
+          account={account}
+          current={current}
+          section={section}
+          contractId={contractId}
+          unavailable={unavailable}
+          request={request}
+          reconcile={reconcile}
+          onOrganizationSaved={onOrganizationSaved}
+          apiOrigin={apiOrigin}
+          openCreate={openCreate}
+          createLabel={createLabel}
+          acceptAction={acceptAction}
+        />
       </WorkspaceShell>
       {workspaceDialog}
     </>

@@ -7,7 +7,7 @@ import {
   useNotification,
   useWorkspace,
 } from '@/features/workspace/workspace-provider'
-import { today } from '@/lib/demo-data'
+import { today } from '@/lib/dates'
 import { AuthScreen } from './auth-screen'
 
 export function WorkspaceSignIn() {

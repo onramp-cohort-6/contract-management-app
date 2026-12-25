@@ -1,7 +1,7 @@
 // Browser-only prototype storage. Never upload confidential documents to this demo.
 const DATABASE = 'pactly-demo-documents-v1'
 const STORE = 'pdfs'
-export const MAX_PDF_BYTES = 20 * 1024 * 1024
+const MAX_PDF_BYTES = 20 * 1024 * 1024
 export function validatePdf(file: File) {
   if (
     !file.name.toLowerCase().endsWith('.pdf') ||

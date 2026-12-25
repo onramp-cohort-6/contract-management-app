@@ -2,7 +2,8 @@ import {
   activeDemoMembership,
   type DemoSession,
 } from '@/features/workspace/demo-session'
-import { today, type Template } from '@/lib/demo-data'
+import { today } from '@/lib/dates'
+import { type Template } from '@/lib/demo-models'
 
 export function templateWorkspace(session: DemoSession, orgId: string) {
   return activeDemoMembership(session, orgId)?.org

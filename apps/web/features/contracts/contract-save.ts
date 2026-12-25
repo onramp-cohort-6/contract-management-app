@@ -2,7 +2,7 @@ import {
   activeDemoMembership,
   type DemoSession,
 } from '@/features/workspace/demo-session'
-import { today } from '@/lib/demo-data'
+import { today } from '@/lib/dates'
 import type { Contract } from '@/lib/demo-models'
 import type { Suggestion } from './mock-analysis'
 import { changeContractStatus } from './contract-status'

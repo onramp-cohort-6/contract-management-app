@@ -23,7 +23,8 @@ import {
 } from '@/components/ui/table'
 import { FileText, GitCompare, Plus, Search } from 'lucide-react'
 import { RowActions } from '@/components/row-actions'
-import { formatDate, type Template } from '@/lib/demo-data'
+import { formatDate } from '@/lib/dates'
+import { type Template } from '@/lib/demo-models'
 export function TemplatesPage({
   templates,
   canEdit,

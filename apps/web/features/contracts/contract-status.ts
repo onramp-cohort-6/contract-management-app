@@ -1,4 +1,5 @@
-import { today, type Contract, type Status } from '@/lib/demo-data'
+import { today } from '@/lib/dates'
+import { type Contract, type Status } from '@/lib/demo-models'
 
 export function changeContractStatus(
   contract: Contract,

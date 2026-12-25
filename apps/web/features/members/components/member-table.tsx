@@ -8,7 +8,7 @@ import {
 } from '@/components/ui/table'
 import { Badge } from '@/components/badge'
 import { RowActions } from '@/components/row-actions'
-import { formatDate } from '@/lib/demo-data'
+import { formatDate } from '@/lib/dates'
 import { ShieldCheck } from 'lucide-react'
 import { PactlySelect } from '@/components/pactly-select'
 import { roleSchema, type Member, type Role } from '@/lib/demo-models'

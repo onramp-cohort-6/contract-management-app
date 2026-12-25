@@ -10,15 +10,7 @@ import { useNotification, useWorkspace } from '../workspace-provider'
 import { permittedRolePreviews } from '../demo-session'
 import { WorkspaceShell } from './workspace-shell'
 
-const pages = {
-  dashboard: 'Dashboard',
-  contracts: 'Contracts',
-  templates: 'Templates',
-  members: 'Members',
-  settings: 'Settings',
-} as const
-export type WorkspacePage = (typeof pages)[keyof typeof pages]
-
+import { workspacePage } from '../workspace-pages'
 export function WorkspacePending() {
   return (
     <main className="mx-auto min-h-dvh max-w-[1560px] px-[clamp(18px,3vw,40px)] pt-8">
@@ -27,14 +19,6 @@ export function WorkspacePending() {
         <Skeleton className="h-48 w-full" />
       </LoadingLayout>
     </main>
-  )
-}
-
-export function workspacePage(pathname: string): WorkspacePage {
-  return (
-    Object.entries(pages).find(
-      ([segment]) => pathname.split('/')[1] === segment,
-    )?.[1] ?? 'Dashboard'
   )
 }
 

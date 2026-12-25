@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge'
 
 import { Check, ChevronDown, FileText, X } from 'lucide-react'
 import type { Contract } from '@/lib/demo-data'
-import { formatDate } from '@/lib/demo-data'
+import { formatDate } from '@/lib/dates'
 import type { Source, Suggestion } from '@/features/contracts/mock-analysis'
 import { DatePicker } from '@/components/date-picker'
 
