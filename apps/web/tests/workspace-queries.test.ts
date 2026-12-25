@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import type { OrganizationSummary } from '@pactly/contracts'
 import { test, type TestContext } from 'node:test'
 import { MutationObserver, QueryObserver } from '@tanstack/react-query'
 import { createAccountQueryClient } from '../components/account-query-provider'
 import { ApiError, createApiClient } from '../lib/api-client'
 import type { AccountRequest } from '../features/auth/session-client'
 import {
+  freshData,
   memberKeys,
   memberMutation,
   rosterOptions,
@@ -27,6 +29,7 @@ function fixture(t: TestContext) {
   const calls: string[] = []
   const reconciled: boolean[] = []
   let active = true
+  let sameAccount = true
   const api = createApiClient('http://localhost:4001', async (url, init) => {
     const path = new URL(String(url)).pathname
     assert.ok(path.startsWith('/organizations/' + scope.organizationId))
@@ -43,6 +46,7 @@ function fixture(t: TestContext) {
       request,
       client,
       () => active,
+      () => sameAccount,
       async (loading = false) => {
         reconciled.push(loading)
       },
@@ -56,6 +60,9 @@ function fixture(t: TestContext) {
     mutation,
     calls,
     reconciled,
+    replaceAccount: () => {
+      sameAccount = false
+    },
     leave: () => {
       active = false
       client.clear()
@@ -180,11 +187,11 @@ test('cancelled queued reads skip the endpoint and late writes cannot refresh a 
   pending.resolve()
   await write
   assert.deepEqual(calls, [])
-  assert.deepEqual(reconciled, [])
+  assert.deepEqual(reconciled, [false])
   assert.equal(client.getQueryCache().getAll().length, 0)
 })
 
-test('settings apply only current responses and retain the draft on transient errors', async (t) => {
+test('settings publish to the originating organization after switching and retain drafts on failure', async (t) => {
   const { client, api, request, leave } = fixture(t)
   const organization = {
     id: scope.organizationId,
@@ -193,7 +200,8 @@ test('settings apply only current responses and retain the draft on transient er
     role: 'owner' as const,
   }
   const draft = { name: 'Edited' }
-  const saved: string[] = []
+  const other = { ...organization, id: randomUUID(), name: 'Other' }
+  let organizations: OrganizationSummary[] = [organization, other]
   let active = true
   const mutation = new MutationObserver(
     client,
@@ -202,7 +210,11 @@ test('settings apply only current responses and retain the draft on transient er
       () => active,
       request,
       async () => assert.fail(),
-      (updated) => saved.push(updated.name),
+      (updated) => {
+        organizations = organizations.map((org) =>
+          org.id === updated.id ? updated : org,
+        )
+      },
     ),
   )
   const update = t.mock.method(api, 'updateOrganization', async () => {
@@ -228,5 +240,63 @@ test('settings apply only current responses and retain the draft on transient er
   leave()
   pending.resolve()
   assert.match((await write)!, /workspace changed/)
-  assert.deepEqual(saved, [])
+  assert.deepEqual(organizations, [{ ...organization, name: 'Edited' }, other])
+})
+
+test('cached lists stay hidden on reentry and during refetch until a fresh success', async (t) => {
+  const { client, request, api } = fixture(t)
+  const roster = rosterOptions(scope, request)
+  const invitations = invitationOptions(scope, request, true)
+  await Promise.all([client.fetchQuery(roster), client.fetchQuery(invitations)])
+  const members = new QueryObserver(client, roster)
+  const issued = new QueryObserver(client, invitations)
+  assert.equal(freshData(members.getCurrentResult()), undefined)
+  assert.equal(freshData(issued.getCurrentResult()), undefined)
+  const gate = Promise.withResolvers<void>()
+  t.mock.method(api, 'members', async () => {
+    await gate.promise
+    return { members: [] }
+  })
+  t.mock.method(api, 'invitations', async () => {
+    await gate.promise
+    throw new ApiError('Demoted', 403)
+  })
+  t.after(members.subscribe(() => {}))
+  t.after(issued.subscribe(() => {}))
+  assert.equal(freshData(members.getCurrentResult()), undefined)
+  assert.equal(freshData(issued.getCurrentResult()), undefined)
+  gate.resolve()
+  await Promise.all([members.refetch(), issued.refetch()])
+  assert.deepEqual(freshData(members.getCurrentResult()), [])
+  assert.equal(freshData(issued.getCurrentResult()), undefined)
+  assert.equal(issued.getCurrentResult().isError, true)
+  assert.equal(
+    freshData({ ...members.getCurrentResult(), isFetching: true }),
+    undefined,
+  )
+})
+
+test('uncertain self-demotion reconciles across selection changes but never after account replacement', async (t) => {
+  for (const replaced of [false, true]) {
+    const { mutation, api, leave, replaceAccount, reconciled } = fixture(t)
+    const started = Promise.withResolvers<void>()
+    const pending = Promise.withResolvers<void>()
+    t.mock.method(api, 'changeMemberRole', async () => {
+      started.resolve()
+      await pending.promise
+      throw new ApiError('Connection lost')
+    })
+    const write = mutation.mutate({
+      type: 'role',
+      id,
+      role: 'editor',
+      self: true,
+    })
+    await started.promise
+    leave()
+    if (replaced) replaceAccount()
+    pending.resolve()
+    await assert.rejects(write, /lost/)
+    assert.deepEqual(reconciled, replaced ? [] : [false])
+  }
 })
