@@ -156,7 +156,15 @@ test('a lost invitation response refreshes only invitations and never sends agai
   const send = t.mock.method(api, 'createInvitation', async () => {
     throw new ApiError('Connection lost')
   })
-  await assert.rejects(mutation.mutate({ type: 'invite', input }), /lost/)
+  await assert.rejects(
+    mutation.mutate({
+      type: 'invite',
+      input,
+      attemptKey: 'attempt',
+      persisted: JSON.stringify(input),
+    }),
+    /lost/,
+  )
   assert.equal(send.mock.callCount(), 1)
   assert.deepEqual(calls, ['GET invitations'])
 })
@@ -376,5 +384,69 @@ test('authorization refusals reconcile the originating account after switching, 
     await remove
     assert.equal(await update, 'Gone')
     assert.deepEqual(reconciled, replaced ? [] : [false, false])
+  }
+})
+
+test('definitive invitation outcomes settle storage before the list refresh completes', async (t) => {
+  const entries = new Map<string, string>()
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => entries.get(key) ?? null,
+      removeItem: (key: string) => entries.delete(key),
+    },
+  })
+  t.after(() => Reflect.deleteProperty(globalThis, 'sessionStorage'))
+  for (const rejected of [false, true]) {
+    const { client, api, request, mutation } = fixture(t)
+    const options = invitationOptions(scope, request, true)
+    await client.fetchQuery(options)
+    t.after(
+      new QueryObserver(client, {
+        ...options,
+        refetchOnMount: false,
+      }).subscribe(() => {}),
+    )
+    const started = Promise.withResolvers<void>()
+    const refresh = Promise.withResolvers<void>()
+    t.mock.method(api, 'invitations', async () => {
+      started.resolve()
+      await refresh.promise
+      return { invitations: [] }
+    })
+    t.mock.method(api, 'createInvitation', async () => {
+      if (rejected) throw new ApiError('Invalid email', 400)
+      return {
+        invitation: {
+          ...input,
+          id,
+          invitedById: scope.userId,
+          status: 'pending',
+          createdAt: '2027-01-01T00:00:00Z',
+          expiresAt: '2027-01-08T00:00:00Z',
+          acceptedAt: null,
+          revokedAt: null,
+        },
+      }
+    })
+    const key = 'attempt'
+    const persisted = JSON.stringify({
+      ...input,
+      id: randomUUID(),
+      previousIds: [],
+    })
+    entries.set(key, persisted)
+    const write = mutation.mutate({
+      type: 'invite',
+      input,
+      attemptKey: key,
+      persisted,
+    })
+    const completion = rejected ? assert.rejects(write, /Invalid email/) : write
+    await started.promise
+    assert.equal(entries.has(key), false)
+    assert.equal(mutation.getCurrentResult().isPending, true)
+    refresh.resolve()
+    await completion
   }
 })

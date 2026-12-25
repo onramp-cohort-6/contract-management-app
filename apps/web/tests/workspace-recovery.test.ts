@@ -9,6 +9,7 @@ import {
   dismissInvitationAttempt,
   readInvitationAttempt,
   settleInvitationAttempt,
+  subscribeToInvitationAttempt,
 } from '../features/members/invitation-attempt'
 import { ApiError } from '../lib/api-client'
 
@@ -172,4 +173,31 @@ test('a definite invitation outcome settles only its own attempt and ambiguity p
   entries.set(key, attempt)
   assert.equal(settleInvitationAttempt(key, attempt), true)
   assert.equal(entries.has(key), false)
+})
+
+test('subscription rereads after mount and follows only its own settlement', (t) => {
+  const entries = storage(t)
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: new EventTarget(),
+  })
+  t.after(() => Reflect.deleteProperty(globalThis, 'window'))
+  const attempt = JSON.stringify({
+    id: randomUUID(),
+    email: 'invite@example.test',
+    role: 'editor',
+    previousIds: [],
+  })
+  entries.set('a', attempt)
+  assert.ok(readInvitationAttempt('a'))
+  settleInvitationAttempt('a', attempt)
+  const seen: unknown[] = []
+  t.after(subscribeToInvitationAttempt('a', (next) => seen.push(next)))
+  assert.deepEqual(seen, [undefined])
+  entries.set('b', attempt)
+  settleInvitationAttempt('b', attempt)
+  assert.deepEqual(seen, [undefined])
+  entries.set('a', attempt)
+  settleInvitationAttempt('a', attempt)
+  assert.deepEqual(seen, [undefined, undefined])
 })
