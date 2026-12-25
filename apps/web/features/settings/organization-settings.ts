@@ -29,9 +29,10 @@ export function organizationSettingsMutation(
         const { organization: updated } = await request((api) =>
           api.updateOrganization(organization.id, parsed.data),
         )
+        // The session owner checks the revision and updates only the originating ID.
+        onSaved(updated)
         if (!isCurrent())
           return 'The workspace changed. Check your saved settings before retrying.'
-        onSaved(updated)
       } catch (cause) {
         if (
           isCurrent() &&
