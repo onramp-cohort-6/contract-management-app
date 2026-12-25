@@ -29,3 +29,16 @@ export function readInvitationAttempt(key: string) {
     return 'unreadable' as const
   }
 }
+
+export function dismissInvitationAttempt(
+  clear: () => void,
+  setError: (update: (previous: string) => string) => void,
+) {
+  const message = 'Pactly could not dismiss the saved attempt in this tab.'
+  try {
+    clear()
+    setError((previous) => (previous === message ? '' : previous))
+  } catch {
+    setError(() => message)
+  }
+}
