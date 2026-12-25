@@ -52,7 +52,10 @@ export function useWorkspaceSelection(
     account.organizations.find(({ id }) => id === selected) ??
     account.organizations[0]
   // Key the scope to the tenant selection, even if the user switches away and back.
-  const scope = useMemo(() => ({ id: current?.id }), [current?.id])
+  const scope = useMemo(
+    () => ({ id: current?.id }),
+    [current?.id, current?.role],
+  )
   const activeScope = useRef<typeof scope | null>(null)
   useLayoutEffect(() => {
     activeScope.current = scope
@@ -74,6 +77,15 @@ export function useWorkspaceSelection(
     [account, scope, session, reconcileSessionChange],
   )
 
+  const isCurrent = () => {
+    const marker = session.state()
+    return (
+      activeScope.current === scope &&
+      marker?.kind === 'active' &&
+      marker.revision === account.revision
+    )
+  }
+
   function switchOrganization(id: string) {
     selectionVersion.current++
     if (id !== current?.id) activeScope.current = null
@@ -90,5 +102,6 @@ export function useWorkspaceSelection(
     selectionVersion,
     setSelected,
     switchOrganization,
+    isCurrent,
   }
 }

@@ -4,11 +4,9 @@ import type { AccountRequest } from '@/features/auth/session-client'
 import { accountListFilters } from './account-contracts'
 import type { ContractQuery } from './contract-query'
 
-export type ContractScope = {
-  userId: string
-  revision: string
-  organizationId: string
-}
+import type { WorkspaceScope } from '@/features/workspace/workspace-scope'
+
+export type ContractScope = WorkspaceScope
 
 export function contractKeys(scope: ContractScope) {
   const root = ['contracts', scope] as const
