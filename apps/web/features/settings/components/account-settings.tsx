@@ -16,6 +16,7 @@ export function AccountSettings({
   reconcile,
   onSaved,
   isCurrent,
+  isAccountCurrent,
 }: {
   organization: OrganizationSummary
   name: string
@@ -23,6 +24,7 @@ export function AccountSettings({
   request: AccountRequest
   reconcile: () => Promise<void>
   isCurrent: () => boolean
+  isAccountCurrent: () => boolean
   onSaved: (organization: OrganizationSummary) => void
 }) {
   const search = useSearchParams()
@@ -30,6 +32,7 @@ export function AccountSettings({
     organizationSettingsMutation(
       organization,
       isCurrent,
+      isAccountCurrent,
       request,
       reconcile,
       onSaved,

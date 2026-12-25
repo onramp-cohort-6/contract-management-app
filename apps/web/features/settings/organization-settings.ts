@@ -9,6 +9,7 @@ import type { OrganizationDraft } from './organization-draft'
 export function organizationSettingsMutation(
   organization: OrganizationSummary,
   isCurrent: () => boolean,
+  isAccountCurrent: () => boolean,
   request: AccountRequest,
   reconcile: () => Promise<void>,
   onSaved: (updated: OrganizationSummary) => void,
@@ -35,7 +36,7 @@ export function organizationSettingsMutation(
           return 'The workspace changed. Check your saved settings before retrying.'
       } catch (cause) {
         if (
-          isCurrent() &&
+          isAccountCurrent() &&
           cause instanceof ApiError &&
           [401, 403, 404].includes(cause.status ?? 0)
         )
