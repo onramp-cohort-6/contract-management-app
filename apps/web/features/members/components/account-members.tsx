@@ -1,6 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
+import type { WorkspaceScope } from '@/features/workspace/workspace-scope'
 import type { AccountRequest } from '@/features/auth/session-client'
 import { Button } from '@/components/ui/button'
 import { ConfirmationDialog } from '@/components/confirmation-dialog'
@@ -19,19 +20,19 @@ const statusLabels = {
 } as const
 
 export function AccountMembers({
-  organizationId,
-  userId,
+  scope,
+  isCurrent,
   owner,
   request,
   reconcile,
   attemptKey,
   acceptAction,
 }: {
-  organizationId: string
-  userId: string
+  scope: WorkspaceScope
+  isCurrent: () => boolean
   owner: boolean
   request: AccountRequest
-  reconcile: () => Promise<void>
+  reconcile: (showLoading?: boolean) => Promise<void>
   attemptKey: string
   acceptAction: ReactNode
 }) {
@@ -43,7 +44,6 @@ export function AccountMembers({
     dialog,
     setDialog,
     rosterError,
-    setRosterError,
     mutationError,
     setMutationError,
     invitationError,
@@ -51,13 +51,15 @@ export function AccountMembers({
     busy,
     attempt,
     checked,
-    refresh,
+    refreshRoster,
+    refreshInvitations,
     mutate,
     saveAttempt,
     sendInvitation,
     checkAttempt,
   } = useAccountMembers({
-    organizationId,
+    scope,
+    isCurrent,
     owner,
     request,
     reconcile,
@@ -69,14 +71,7 @@ export function AccountMembers({
         <h1>Members</h1>
         <p role="alert">{rosterError}</p>
         {mutationError && <p role="alert">{mutationError}</p>}
-        <Button
-          onClick={() => {
-            setRosterError('')
-            void refresh()
-          }}
-        >
-          Retry
-        </Button>
+        <Button onClick={() => void refreshRoster()}>Retry</Button>
       </div>
     ) : (
       <MembersSkeleton />
@@ -133,7 +128,7 @@ export function AccountMembers({
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => void refresh()}
+                    onClick={() => void refreshInvitations()}
                   >
                     Retry invitation list
                   </Button>
@@ -150,7 +145,7 @@ export function AccountMembers({
                     variant="outline"
                     size="sm"
                     disabled={busy}
-                    onClick={() => void refresh()}
+                    onClick={() => void refreshInvitations()}
                   >
                     Refresh invitation list
                   </Button>
@@ -191,7 +186,12 @@ export function AccountMembers({
                         variant="outline"
                         size="sm"
                         disabled={busy}
-                        onClick={() => saveAttempt()}
+                        onClick={() =>
+                          dismissInvitationAttempt(
+                            saveAttempt,
+                            setMutationError,
+                          )
+                        }
                       >
                         Dismiss attempt
                       </Button>
@@ -209,16 +209,15 @@ export function AccountMembers({
         onRoleChange={(member, role) => {
           if (role === member.role) return
           void mutate(
-            () =>
-              request(async (api) => {
-                await api.changeMemberRole(organizationId, member.id, {
-                  role: accountRoles[role],
-                })
-              }),
+            {
+              type: 'role',
+              id: member.id,
+              role: accountRoles[role],
+              self: members.some(
+                ({ id, user }) => id === member.id && user.id === scope.userId,
+              ),
+            },
             'Member role updated.',
-            members.some(
-              ({ id, user }) => id === member.id && user.id === userId,
-            ),
           )
         }}
       />
@@ -247,19 +246,19 @@ export function AccountMembers({
           onConfirm={() => {
             if (dialog.type === 'remove')
               void mutate(
-                () =>
-                  request((api) => api.removeMember(organizationId, dialog.id)),
+                {
+                  type: 'remove',
+                  id: dialog.id,
+                  self: members.some(
+                    ({ id, user }) =>
+                      id === dialog.id && user.id === scope.userId,
+                  ),
+                },
                 'Member removed.',
-                members.some(
-                  ({ id, user }) => id === dialog.id && user.id === userId,
-                ),
               )
             else
               void mutate(
-                () =>
-                  request((api) =>
-                    api.revokeInvitation(organizationId, dialog.id),
-                  ),
+                { type: 'revoke', id: dialog.id },
                 'Invitation revoked.',
               )
           }}
