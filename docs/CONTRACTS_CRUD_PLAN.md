@@ -53,14 +53,14 @@ The contracts migration creates the tables. The integrity migration adds version
 
 All routes sit under `/organizations/:organizationId` and reuse `requireAuth` and `requireOrganization`.
 
-| Method and path                 | Roles         | Success                                    |
-| ------------------------------- | ------------- | ------------------------------------------ |
-| `GET /contracts`                | Any member    | `200 { contracts, total, page, pageSize }` |
-| `POST /contracts`               | Owner, Editor | `201 { contract }`                         |
-| `GET /contracts/:contractId`    | Any member    | `200 { contract }` with status history     |
-| `PATCH /contracts/:contractId`  | Owner, Editor | `200 { contract }`                         |
-| `DELETE /contracts/:contractId` | Owner         | `204`                                      |
-| `GET /tags`                     | Any member    | `200 { tags }` for the filter menu         |
+| Method and path                 | Roles         | Success                                       |
+| ------------------------------- | ------------- | --------------------------------------------- |
+| `GET /contracts`                | Any member    | `200 { contracts, total, page, pageSize }`    |
+| `POST /contracts`               | Owner, Editor | `201 { contract } on creation, 200 on replay` |
+| `GET /contracts/:contractId`    | Any member    | `200 { contract }` with status history        |
+| `PATCH /contracts/:contractId`  | Owner, Editor | `200 { contract }`                            |
+| `DELETE /contracts/:contractId` | Owner         | `204`                                         |
+| `GET /tags`                     | Any member    | `200 { tags }` for the filter menu            |
 
 - **List query:** `search`, `status`, `tag` (repeatable), `expiryFrom`, `expiryTo`, `sort`, `direction`, `page`, `pageSize` (default 8, maximum 100).
 - **Create body:** `title`, `counterparty`, `status`, `effectiveDate`, `expiryDate`, `value`, `currency`, `paymentTerms`, `renewalTerms`, `notes`, `tags`. Account clients also send a UUID `requestId` for safe replay. Older callers may omit it.
