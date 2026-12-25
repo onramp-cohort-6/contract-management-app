@@ -125,7 +125,10 @@ function ConnectedWorkspace({ api, session }: Connection) {
       key={`${view.account.user.id}:${view.account.revision}`}
       account={view.account}
       session={session}
-      reconcile={(showLoading) => load(showLoading, view.account)}
+      revalidatingOrganizations={view.revalidatingOrganizations}
+      reconcile={(showLoading, organizationId) =>
+        load(showLoading, view.account, organizationId)
+      }
       reconcileSessionChange={reconcileSessionChange}
       onOrganizationSaved={(updated) => {
         updateOrganizations(view.account.revision, (organizations) =>
@@ -160,6 +163,7 @@ function AccountWorkspace({
   intentKey,
   session,
   reconcile,
+  revalidatingOrganizations,
   reconcileSessionChange,
   onOrganizationSaved,
   apiOrigin,
@@ -169,7 +173,8 @@ function AccountWorkspace({
   create: (input: CreateOrganizationIntent) => Promise<string>
   intentKey: string
   session: Connection['session']
-  reconcile: (showLoading?: boolean) => Promise<void>
+  reconcile: (showLoading?: boolean, organizationId?: string) => Promise<void>
+  revalidatingOrganizations: readonly string[]
   reconcileSessionChange: <T>(run: () => Promise<T>) => Promise<T>
   onOrganizationSaved: (organization: OrganizationSummary) => void
   apiOrigin: string
@@ -327,6 +332,7 @@ function AccountWorkspace({
           unavailable={unavailable}
           request={request}
           reconcile={reconcile}
+          revalidatingAccess={revalidatingOrganizations.includes(current.id)}
           isCurrent={isCurrent}
           isAccountCurrent={isAccountCurrent}
           onOrganizationSaved={onOrganizationSaved}
