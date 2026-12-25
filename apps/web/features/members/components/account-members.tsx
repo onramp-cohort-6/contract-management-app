@@ -5,6 +5,7 @@ import type { AccountRequest } from '@/features/auth/session-client'
 import { Button } from '@/components/ui/button'
 import { ConfirmationDialog } from '@/components/confirmation-dialog'
 import { accountRoles, roleLabels } from '@/features/workspace/account-roles'
+import { dismissInvitationAttempt } from '../invitation-attempt'
 import { useAccountMembers } from '../use-account-members'
 import { MembersPanel } from './members-panel'
 import { InviteDialog } from './invite-dialog'
@@ -157,15 +158,9 @@ export function AccountMembers({
                     variant="outline"
                     size="sm"
                     disabled={busy || !invitations}
-                    onClick={() => {
-                      try {
-                        saveAttempt()
-                      } catch {
-                        setMutationError(
-                          'Pactly could not dismiss the saved attempt in this tab.',
-                        )
-                      }
-                    }}
+                    onClick={() =>
+                      dismissInvitationAttempt(saveAttempt, setMutationError)
+                    }
                   >
                     Dismiss attempt
                   </Button>

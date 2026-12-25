@@ -5,7 +5,10 @@ import {
   createOrganization,
   readOrganizationIntent,
 } from '../features/workspace/organization-creation'
-import { readInvitationAttempt } from '../features/members/invitation-attempt'
+import {
+  dismissInvitationAttempt,
+  readInvitationAttempt,
+} from '../features/members/invitation-attempt'
 import { ApiError } from '../lib/api-client'
 
 function storage(t: TestContext) {
@@ -106,4 +109,30 @@ test('creation retries use the original ID and only release their own intent', a
     () => {},
   )
   assert.equal(entries.size, 0)
+})
+
+test('retrying a failed dismissal clears only the dismissal error', (t) => {
+  const entries = storage(t)
+  entries.set('invite', '{')
+  let error = ''
+  const dismiss = () =>
+    dismissInvitationAttempt(
+      () => sessionStorage.removeItem('invite'),
+      (update) => {
+        error = update(error)
+      },
+    )
+  const failure = t.mock.method(sessionStorage, 'removeItem', () => {
+    throw new Error()
+  })
+  dismiss()
+  assert.match(error, /could not dismiss/)
+  assert.equal(readInvitationAttempt('invite'), 'unreadable')
+  failure.mock.restore()
+  dismiss()
+  assert.equal(error, '')
+  assert.equal(readInvitationAttempt('invite'), undefined)
+  error = 'Member update failed'
+  dismiss()
+  assert.equal(error, 'Member update failed')
 })
