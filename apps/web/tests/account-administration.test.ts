@@ -12,11 +12,13 @@ test('the first invitation replaces the empty state while keeping the sole Invit
   const noop = () => {}
   const render = (
     invitations: Parameters<typeof MembersPanel>[0]['invitations'],
+    loadingInvitations = false,
   ) =>
     renderToStaticMarkup(
       createElement(MembersPanel, {
         members: [],
         invitations,
+        loadingInvitations,
         owner: true,
         tab: 'Invitations',
         setTab: noop,
@@ -27,6 +29,9 @@ test('the first invitation replaces the empty state while keeping the sole Invit
       }),
     )
 
+  const loading = render([], true)
+  assert.match(loading, /Loading invitations/)
+  assert.doesNotMatch(loading, /No invitations yet/)
   const empty = render([])
   const populated = render([
     {
