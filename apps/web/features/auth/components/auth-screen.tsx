@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button'
 import { useState } from 'react'
 import { PasswordInput } from './password-input'
 import { AuthCard } from './auth-card'
-import { type Organization, today } from '@/lib/demo-data'
+import { today } from '@/lib/dates'
+import { type Organization } from '@/lib/demo-models'
 import { PactlySelect } from '@/components/pactly-select'
 
 export function AuthScreen({

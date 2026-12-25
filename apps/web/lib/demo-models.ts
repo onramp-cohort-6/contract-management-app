@@ -6,7 +6,7 @@ export const contractStatusSchema = z.enum([
   'Expired',
   'Terminated',
 ])
-export const processingSchema = z.enum([
+const processingSchema = z.enum([
   'Pending',
   'Processing',
   'Completed',

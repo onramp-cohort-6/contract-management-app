@@ -8,7 +8,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
-import { formatDate } from '@/lib/demo-data'
+import { formatDate } from '@/lib/dates'
 
 export function DatePicker({
   value,

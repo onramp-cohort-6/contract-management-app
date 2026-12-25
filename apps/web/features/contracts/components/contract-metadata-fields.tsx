@@ -6,6 +6,8 @@ import { DatePicker } from '@/components/date-picker'
 import { PactlySelect } from '@/components/pactly-select'
 import { contractStatusSchema, type ContractMetadata } from '@/lib/demo-models'
 
+import { formatAccountTags, parseAccountTags } from '../account-tags'
+
 const currencies = ['USD', 'EUR', 'GBP', 'CAD', 'LBP']
 
 export function ContractMetadataFields({
@@ -75,11 +77,15 @@ export function ContractMetadataFields({
         <Label htmlFor="tags">Tags</Label>
         <Input
           id="tags"
-          value={contract.tags.join(', ')}
+          {...(account
+            ? { defaultValue: formatAccountTags(contract.tags) }
+            : { value: contract.tags.join(', ') })}
           onChange={(e) =>
             onFieldChange(
               'tags',
-              e.target.value.split(',').map((x) => x.trimStart()),
+              account
+                ? parseAccountTags(e.target.value)
+                : e.target.value.split(',').map((x) => x.trimStart()),
             )
           }
           placeholder="Services, Technology"

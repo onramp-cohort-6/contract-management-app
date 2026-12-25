@@ -8,7 +8,7 @@ import {
 } from '@/components/ui/table'
 import { Badge } from '@/components/badge'
 import { RowActions } from '@/components/row-actions'
-import { formatDate } from '@/lib/demo-data'
+import { formatDate } from '@/lib/dates'
 import type { Organization } from '@/lib/demo-models'
 
 type DemoInvitation = Organization['invitations'][number]

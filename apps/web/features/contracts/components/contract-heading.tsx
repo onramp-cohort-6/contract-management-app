@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Badge } from '@/components/badge'
 import { pageHeadingClass } from '@/components/layout-classes'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { formatDate } from '@/lib/demo-data'
+import { formatDate } from '@/lib/dates'
 import type { Contract, Status } from '@/lib/demo-models'
 
 export function ContractHeading({

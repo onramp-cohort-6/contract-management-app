@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { dateFromNow, today } from '@/lib/demo-data'
+import { dateFromNow, today } from '@/lib/dates'
 import { roleSchema, type Organization, type Role } from '@/lib/demo-models'
 import {
   activeDemoMembership,

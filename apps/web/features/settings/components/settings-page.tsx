@@ -9,14 +9,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import { useRef, useState } from 'react'
 import { Check, Building2, UserRound } from 'lucide-react'
-import type { Organization, Role } from '@/lib/demo-data'
+import type { Organization, Role } from '@/lib/demo-models'
 import { errorMessage } from '@/lib/api-client'
 import {
   organizationChanges,
   type OrganizationDraft,
 } from '../organization-draft'
 
-export type SettingsTab = 'Organization' | 'Personal'
+type SettingsTab = 'Organization' | 'Personal'
 
 export function SettingsPage({
   org,

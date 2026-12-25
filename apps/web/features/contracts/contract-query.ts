@@ -1,4 +1,5 @@
-import { daysUntil, type Contract } from '@/lib/demo-data'
+import { daysUntil } from '@/lib/dates'
+import { type Contract } from '@/lib/demo-models'
 
 export const STATUSES = [
   'All',
@@ -9,7 +10,7 @@ export const STATUSES = [
   'Expiring soon',
 ] as const
 export type ContractStatusFilter = (typeof STATUSES)[number]
-export const SORT_FIELDS = ['title', 'expiryDate', 'updated'] as const
+const SORT_FIELDS = ['title', 'expiryDate', 'updated'] as const
 export type SortField = (typeof SORT_FIELDS)[number]
 export type ContractQuery = {
   status: ContractStatusFilter

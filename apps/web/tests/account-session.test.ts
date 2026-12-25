@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import {
-  contractListRequest,
-  loadAccountContracts,
-} from '../features/contracts/account-contracts'
+import { QueryClient } from '@tanstack/react-query'
+import { listOptions, tagOptions } from '../features/contracts/account-queries'
 import { readContractQuery } from '../features/contracts/contract-query'
 import {
   AccountSessionChangedError,
+  type AccountRequest,
   createSessionClient,
 } from '../features/auth/session-client'
 import {
@@ -145,7 +144,7 @@ function fixture() {
   }
 }
 
-test('superseded contract reads skip list and tags after validation while logout waits for the active read', async (t) => {
+test('superseded contract reads skip tags after validation while logout waits for the active read', async (t) => {
   const { api, first, second, logoutRequests } = fixture()
   const account = await first.restore()
   assert(account)
@@ -158,24 +157,24 @@ test('superseded contract reads skip list and tags after validation while logout
     return pending.promise
   })
   const tags = t.mock.method(api, 'tags', async () => ({ tags: [] }))
-  const filters = {
-    request: contractListRequest(readContractQuery(new URLSearchParams())),
-    empty: false,
+  const scope = {
+    userId: account.user.id,
+    revision: account.revision,
+    organizationId: randomUUID(),
   }
-  let current = true
-  const load = () =>
-    loadAccountContracts(
-      (run) => first.withAccount(account, run),
-      randomUUID(),
-      filters,
-      true,
-      () => current,
-    )
-  const active = load()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const request: AccountRequest = (run) => first.withAccount(account, run)
+  const active = client.fetchQuery(
+    listOptions(scope, request, readContractQuery(new URLSearchParams())),
+  )
   await started.promise
-  const queued = load()
+  const queued = client
+    .fetchQuery(tagOptions(scope, request))
+    .catch(() => undefined)
   const logout = second.logout(account)
-  current = false
+  await client.cancelQueries({ queryKey: tagOptions(scope, request).queryKey })
   assert.equal(second.state()?.kind, 'active')
   assert.deepEqual(logoutRequests, [])
   pending.resolve({ contracts: [], total: 0, page: 1, pageSize: 8 })
@@ -184,7 +183,7 @@ test('superseded contract reads skip list and tags after validation while logout
   await logout
   assert.equal(me.mock.callCount(), 2)
   assert.equal(list.mock.callCount(), 1)
-  assert.equal(tags.mock.callCount(), 1)
+  assert.equal(tags.mock.callCount(), 0)
   assert.deepEqual(logoutRequests, [account.sessionId])
   assert.equal(first.state()?.kind, 'signed-out')
 })
@@ -422,4 +421,23 @@ test('the API uses credentialed requests, adds CSRF to writes, and reports throt
     () => createApiClient('https://api.example.test/api'),
     /HTTPS API origin/,
   )
+})
+
+test('shared transport rejects unexpected DELETE responses and preserves request policy', async () => {
+  const id = randomUUID()
+  const api = createApiClient('https://api.example.test', async (url, init) => {
+    assert.equal(
+      url,
+      'https://api.example.test/organizations/' + id + '/contracts/' + id,
+    )
+    assert.equal(init?.method, 'DELETE')
+    assert.equal(init?.cache, 'no-store')
+    assert.equal(init?.credentials, 'include')
+    assert.equal(init?.redirect, 'error')
+    assert.ok(init?.signal instanceof AbortSignal)
+    assert.equal(new Headers(init?.headers).get('X-Pactly-CSRF'), '1')
+    assert.equal(init?.body, JSON.stringify({ version: 3 }))
+    return Response.json({})
+  })
+  await assert.rejects(api.deleteContract(id, id, 3), /unexpected response/)
 })

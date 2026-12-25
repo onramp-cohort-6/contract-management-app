@@ -18,3 +18,14 @@ export function findMatchingInvitation(
       !attempt.previousIds.includes(id),
   )
 }
+
+export function readInvitationAttempt(key: string) {
+  try {
+    const raw = sessionStorage.getItem(key)
+    return raw === null
+      ? undefined
+      : invitationAttemptSchema.parse(JSON.parse(raw))
+  } catch {
+    return 'unreadable' as const
+  }
+}

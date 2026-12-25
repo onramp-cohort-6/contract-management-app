@@ -8,7 +8,7 @@ import {
 } from '@/components/ui/card'
 import type { Contract } from '@/lib/demo-models'
 import { RefreshCw } from 'lucide-react'
-import { formatDate } from '@/lib/demo-data'
+import { formatDate } from '@/lib/dates'
 
 export function ContractHistory({
   contract: c,

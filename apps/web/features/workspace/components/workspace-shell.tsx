@@ -27,7 +27,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { PactlySelect } from '@/components/pactly-select'
 import type { Role } from '@/lib/demo-models'
-import type { WorkspacePage } from './workspace-frame'
+import type { WorkspacePage } from '../workspace-pages'
 import { contractHref } from '@/features/contracts/contract-routes'
 
 const navigation: {

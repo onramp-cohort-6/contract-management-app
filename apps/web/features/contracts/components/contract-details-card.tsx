@@ -6,7 +6,7 @@ import {
   CardContent,
 } from '@/components/ui/card'
 import { Badge as UIBadge } from '@/components/ui/badge'
-import { formatDate, daysUntil } from '@/lib/demo-data'
+import { formatDate, daysUntil } from '@/lib/dates'
 import type { ContractMetadata } from '@/lib/demo-models'
 
 export function ContractDetailsCard({

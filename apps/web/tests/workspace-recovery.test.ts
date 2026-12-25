@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { randomUUID } from 'node:crypto'
+import {
+  createOrganization,
+  readOrganizationIntent,
+} from '../features/workspace/organization-creation'
+import { readInvitationAttempt } from '../features/members/invitation-attempt'
+import { ApiError } from '../lib/api-client'
+
+function storage(t: TestContext) {
+  const entries = new Map<string, string>()
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => entries.get(key) ?? null,
+      setItem: (key: string, value: string) => entries.set(key, value),
+      removeItem: (key: string) => entries.delete(key),
+    },
+  })
+  t.after(() => Reflect.deleteProperty(globalThis, 'sessionStorage'))
+  return entries
+}
+test('unreadable attempts remain intact and block new organization writes', async (t) => {
+  const entries = storage(t)
+  for (const raw of ['', '{', '{}']) {
+    entries.set('org', raw)
+    entries.set('invite', raw)
+    assert.equal(readInvitationAttempt('invite'), 'unreadable')
+    await assert.rejects(
+      createOrganization(
+        'org',
+        'New',
+        undefined,
+        async () => assert.fail(),
+        () => {},
+      ),
+      /could not be read/,
+    )
+    assert.equal(entries.get('org'), raw)
+    assert.equal(entries.get('invite'), raw)
+  }
+  t.mock.method(sessionStorage, 'getItem', () => {
+    throw new Error()
+  })
+  assert.equal(readInvitationAttempt('invite'), 'unreadable')
+  assert.throws(() => readOrganizationIntent('org'), /could not be read/)
+})
+test('creation retries use the original ID and only release their own intent', async (t) => {
+  const entries = storage(t)
+  const key = 'org'
+  await assert.rejects(
+    createOrganization(
+      key,
+      'First',
+      undefined,
+      async () => {
+        throw new Error('lost')
+      },
+      () => {},
+    ),
+    /lost/,
+  )
+  const first = readOrganizationIntent(key)!
+  await assert.rejects(
+    createOrganization(
+      key,
+      'New',
+      undefined,
+      async () => assert.fail(),
+      () => {},
+    ),
+    /Reopen/,
+  )
+  for (const terminal of [false, true]) {
+    entries.set(key, JSON.stringify(first))
+    const newer = { name: 'Second', requestId: randomUUID() }
+    const result = createOrganization(
+      key,
+      first.name,
+      first,
+      async (input) => {
+        assert.deepEqual(input, first)
+        entries.set(key, JSON.stringify(newer))
+        if (terminal)
+          throw new ApiError(
+            'gone',
+            404,
+            undefined,
+            'organization_creation_unavailable',
+          )
+        return 'id'
+      },
+      () => {},
+    )
+    if (terminal) await assert.rejects(result, /gone/)
+    else await result
+    assert.deepEqual(readOrganizationIntent(key), newer)
+  }
+  const next = readOrganizationIntent(key)!
+  await createOrganization(
+    key,
+    next.name,
+    next,
+    async () => 'id',
+    () => {},
+  )
+  assert.equal(entries.size, 0)
+})

@@ -15,7 +15,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
-import { formatDate } from '@/lib/demo-data'
+import { formatDate } from '@/lib/dates'
 import { CONTRACT_SEARCH_LIMIT, CONTRACT_TAG_LIMIT } from '@pactly/contracts'
 import {
   STATUSES,

@@ -1,6 +1,6 @@
 'use client'
 import { useState } from 'react'
-import { today } from '@/lib/demo-data'
+import { today } from '@/lib/dates'
 import { ConfirmationDialog } from '@/components/confirmation-dialog'
 import {
   useNotification,
