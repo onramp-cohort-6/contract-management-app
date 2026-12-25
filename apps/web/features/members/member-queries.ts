@@ -1,0 +1,131 @@
+import { queryOptions, type QueryClient } from '@tanstack/react-query'
+import type { CreateInvitationRequest, MembershipRole } from '@pactly/contracts'
+import type { AccountRequest } from '@/features/auth/session-client'
+import type { WorkspaceScope } from '@/features/workspace/workspace-scope'
+import { ApiError } from '@/lib/api-client'
+
+export function memberKeys(scope: WorkspaceScope) {
+  return {
+    roster: ['members', scope] as const,
+    invitations: ['invitations', scope] as const,
+  }
+}
+
+export function rosterOptions(scope: WorkspaceScope, request: AccountRequest) {
+  return queryOptions({
+    queryKey: memberKeys(scope).roster,
+    networkMode: 'always',
+    refetchOnReconnect: false,
+    queryFn: ({ signal }) =>
+      request(async (api) => {
+        signal.throwIfAborted()
+        const { members } = await api.members(scope.organizationId)
+        signal.throwIfAborted()
+        return members
+      }),
+  })
+}
+
+export function invitationOptions(
+  scope: WorkspaceScope,
+  request: AccountRequest,
+  owner: boolean,
+) {
+  return queryOptions({
+    queryKey: memberKeys(scope).invitations,
+    enabled: owner,
+    networkMode: 'always',
+    refetchOnReconnect: false,
+    queryFn: ({ signal }) =>
+      request(async (api) => {
+        signal.throwIfAborted()
+        const { invitations } = await api.invitations(scope.organizationId)
+        signal.throwIfAborted()
+        return invitations
+      }),
+  })
+}
+
+export type MemberChange =
+  | { type: 'role'; id: string; role: MembershipRole; self: boolean }
+  | { type: 'remove'; id: string; self: boolean }
+  | { type: 'revoke'; id: string }
+  | { type: 'invite'; input: CreateInvitationRequest }
+
+export function needsAccessRefresh(error: unknown) {
+  return (
+    error instanceof ApiError && [401, 403, 404].includes(error.status ?? 0)
+  )
+}
+
+export function memberMutation(
+  scope: WorkspaceScope,
+  request: AccountRequest,
+  client: QueryClient,
+  isCurrent: () => boolean,
+  reconcile: (showLoading?: boolean) => Promise<void>,
+) {
+  const keys = memberKeys(scope)
+  return {
+    retry: false,
+    networkMode: 'always' as const,
+    mutationFn: (change: MemberChange) =>
+      request(async (api) => {
+        const id = scope.organizationId
+        switch (change.type) {
+          case 'role':
+            await api.changeMemberRole(id, change.id, { role: change.role })
+            break
+          case 'remove':
+            await api.removeMember(id, change.id)
+            break
+          case 'invite':
+            await api.createInvitation(id, change.input)
+            break
+          case 'revoke':
+            await api.revokeInvitation(id, change.id)
+            break
+        }
+      }),
+    onSettled: async (
+      _: void | undefined,
+      error: Error | null,
+      change: MemberChange,
+    ) => {
+      if (!isCurrent()) return
+      const membership = change.type === 'role' || change.type === 'remove'
+      if (
+        membership &&
+        change.self &&
+        (!error ||
+          !(error instanceof ApiError) ||
+          !error.status ||
+          error.status >= 500)
+      ) {
+        // A lost response may still have removed access. Drop private data before restoring.
+        client.clear()
+        await reconcile(true)
+        return
+      }
+      if (needsAccessRefresh(error)) {
+        await reconcile()
+        if (!isCurrent()) return
+      }
+      // Offboarding an owner may revoke their outstanding invitations.
+      const affected = membership
+        ? [keys.roster, keys.invitations]
+        : [keys.invitations]
+      await Promise.all(
+        affected.map((queryKey) =>
+          client.cancelQueries({ queryKey, exact: true }),
+        ),
+      )
+      if (!isCurrent()) return
+      await Promise.all(
+        affected.map((queryKey) =>
+          client.invalidateQueries({ queryKey, exact: true }),
+        ),
+      )
+    },
+  }
+}

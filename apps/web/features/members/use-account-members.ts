@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { createInvitationRequestSchema } from '@pactly/contracts'
+import type { WorkspaceScope } from '@/features/workspace/workspace-scope'
 import {
-  createInvitationRequestSchema,
-  type OrganizationInvitation,
-  type OrganizationMember,
-} from '@pactly/contracts'
+  invitationOptions,
+  rosterOptions,
+  memberMutation,
+  needsAccessRefresh,
+  type MemberChange,
+} from './member-queries'
 import { ApiError, errorMessage } from '@/lib/api-client'
 import type { AccountRequest } from '@/features/auth/session-client'
 
@@ -17,82 +22,57 @@ import type { Role } from '@/lib/demo-models'
 
 import type { MembersTab } from './components/members-panel'
 export function useAccountMembers({
-  organizationId,
+  scope,
+  isCurrent,
   owner,
   request,
   reconcile,
   attemptKey,
 }: {
-  organizationId: string
+  scope: WorkspaceScope
+  isCurrent: () => boolean
   owner: boolean
   request: AccountRequest
-  reconcile: () => Promise<void>
+  reconcile: (showLoading?: boolean) => Promise<void>
   attemptKey: string
 }) {
-  const [members, setMembers] = useState<OrganizationMember[]>()
-  const [invitations, setInvitations] = useState<OrganizationInvitation[]>()
+  const client = useQueryClient()
+  const roster = useQuery(rosterOptions(scope, request))
+  const issued = useQuery(invitationOptions(scope, request, owner))
+  const members = roster.isError ? undefined : roster.data
+  const invitations = owner && !issued.isError ? issued.data : undefined
+  const rosterError =
+    roster.error && !roster.isFetching ? errorMessage(roster.error) : ''
+  const invitationError =
+    issued.error && !issued.isFetching ? errorMessage(issued.error) : ''
+  const mutation = useMutation(
+    memberMutation(scope, request, client, isCurrent, reconcile),
+  )
+  const accessError = [roster.error, issued.error].find(needsAccessRefresh)
+  const handled = useRef<unknown>(null)
+  useEffect(() => {
+    if (accessError && handled.current !== accessError && isCurrent())
+      void reconcile()
+    handled.current = accessError
+  }, [accessError, isCurrent, reconcile])
   const [tab, setTab] = useState<MembersTab>('Members')
   const [dialog, setDialog] = useState<
     { type: 'invite' } | { type: 'remove' | 'revoke'; id: string } | null
   >(null)
-  const [rosterError, setRosterError] = useState('')
   const [mutationError, setMutationError] = useState('')
-  const [invitationError, setInvitationError] = useState('')
   const [notice, setNotice] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const busy = checking || mutation.isPending
   const [attempt, setAttempt] = useState(() =>
     readInvitationAttempt(attemptKey),
   )
   const [checked, setChecked] = useState<'matching' | 'none'>()
   const running = useRef(false)
-  const generation = useRef(0)
-
-  const refresh = useCallback(async () => {
-    const version = ++generation.current
-    try {
-      const [roster, issued] = await request((api) =>
-        Promise.allSettled([
-          api.members(organizationId),
-          owner ? api.invitations(organizationId) : Promise.resolve(undefined),
-        ]),
-      )
-      if (generation.current !== version) return
-      if (roster.status === 'rejected') throw roster.reason
-      setMembers(roster.value.members)
-      setRosterError('')
-      if (issued.status === 'rejected') {
-        const cause: unknown = issued.reason
-        setInvitations(undefined)
-        setInvitationError(errorMessage(cause))
-        if (
-          cause instanceof ApiError &&
-          [401, 403, 404].includes(cause.status ?? 0)
-        )
-          await reconcile()
-        return
-      }
-      setInvitations(issued.value?.invitations)
-      setInvitationError('')
-      return issued.value?.invitations
-    } catch (cause) {
-      if (generation.current !== version) return
-      setMembers(undefined)
-      setInvitations(undefined)
-      setRosterError(errorMessage(cause))
-      if (
-        cause instanceof ApiError &&
-        (cause.status === 401 || cause.status === 404)
-      )
-        await reconcile()
-    }
-  }, [organizationId, owner, reconcile, request])
-
-  useEffect(() => {
-    void refresh()
-    return () => {
-      generation.current++
-    }
-  }, [refresh])
+  async function refreshInvitations() {
+    if (!owner || !isCurrent()) return
+    const result = await issued.refetch()
+    if (isCurrent() && result.isSuccess) return result.data
+  }
 
   function saveAttempt(next?: InvitationAttempt) {
     if (next) sessionStorage.setItem(attemptKey, JSON.stringify(next))
@@ -102,36 +82,28 @@ export function useAccountMembers({
   }
 
   async function mutate(
-    run: () => Promise<void>,
+    change: Exclude<MemberChange, { type: 'invite' }>,
     success: string,
-    syncAccess = false,
   ) {
     if (running.current || !owner) return
     running.current = true
-    setBusy(true)
     setMutationError('')
     setNotice('')
     setDialog(null)
     try {
-      await run()
+      await mutation.mutateAsync(change)
+      if (!isCurrent()) return
       if (success) setNotice(success)
     } catch (cause) {
+      if (!isCurrent()) return
       const message = errorMessage(cause)
       setMutationError(
         cause instanceof ApiError && (!cause.status || cause.status >= 500)
           ? `${message} Check the roster or invitation list before retrying.`
           : message,
       )
-      if (
-        cause instanceof ApiError &&
-        [401, 403, 404].includes(cause.status ?? 0)
-      )
-        syncAccess = true
     } finally {
-      if (syncAccess) await reconcile()
-      await refresh()
       running.current = false
-      setBusy(false)
     }
   }
 
@@ -170,18 +142,18 @@ export function useAccountMembers({
       return 'Pactly could not save the invitation attempt in this tab.'
     }
     try {
-      await request((api) => api.createInvitation(organizationId, input))
+      await mutation.mutateAsync({ type: 'invite', input })
+      if (!isCurrent()) return
       saveAttempt()
       setNotice('Invitation created. Email delivery is not confirmed.')
     } catch (cause) {
+      if (!isCurrent()) return
       if (
         cause instanceof ApiError &&
         cause.status &&
         [400, 401, 403, 404, 409, 429].includes(cause.status)
       ) {
         saveAttempt()
-        if ([401, 403, 404].includes(cause.status)) await reconcile()
-        await refresh()
         return cause.message
       }
       setNotice(
@@ -190,23 +162,20 @@ export function useAccountMembers({
     }
     setDialog(null)
     setTab('Invitations')
-    await refresh()
   }
 
   async function checkAttempt() {
     if (!attempt || attempt === 'unreadable' || running.current) return
     running.current = true
-    setBusy(true)
+    setChecking(true)
     setChecked(undefined)
     try {
-      const current = await refresh()
+      const current = await refreshInvitations()
       if (!current) return
       setChecked(findMatchingInvitation(attempt, current) ? 'matching' : 'none')
-    } catch (cause) {
-      setInvitationError(errorMessage(cause))
     } finally {
       running.current = false
-      setBusy(false)
+      setChecking(false)
     }
   }
 
@@ -218,7 +187,6 @@ export function useAccountMembers({
     dialog,
     setDialog,
     rosterError,
-    setRosterError,
     mutationError,
     setMutationError,
     invitationError,
@@ -226,7 +194,8 @@ export function useAccountMembers({
     busy,
     attempt,
     checked,
-    refresh,
+    refreshRoster: roster.refetch,
+    refreshInvitations,
     mutate,
     saveAttempt,
     sendInvitation,

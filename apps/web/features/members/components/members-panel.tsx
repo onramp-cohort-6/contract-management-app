@@ -60,7 +60,10 @@ export function MembersPanel({
   const active = showInvitations ? tab : 'Members'
   const membersSelected = active === 'Members'
   const emptyInvitations =
-    !membersSelected && !invitationError && !invitations.length
+    !membersSelected &&
+    !loadingInvitations &&
+    !invitationError &&
+    !invitations.length
   return (
     <section className="mx-auto w-full max-w-[1100px]">
       <div className={pageHeadingClass}>
