@@ -8,11 +8,11 @@ Onramp Cohort 6, Group 5
 - Dima Kammoun
 - Hasan Farhat
 
-Pactly is a contract management prototype with browser-local demo data. The Express API provides session authentication, organization onboarding and access, health checks, and local queue and object storage tooling.
+Pactly supports account-based organization management, invitations and manual contract creation, editing, history and deletion. The separate browser-local demo includes documents, templates and simulated analysis. The Express API also provides health checks and local queue and object storage tooling.
 
 ## Stack
 
-Node.js 24, Express 5, TypeScript, Next.js 16, React 19, Tailwind 4, shadcn/ui, Prisma 7, PostgreSQL 18 + pgvector, Redis/BullMQ, Mailpit, RustFS, Zod, pnpm and Turborepo. The Express API adapts the bootcamp starter. See [architecture](docs/ARCHITECTURE.md) and [ERD](docs/Pactly_ERD.dbml).
+Node.js 24, Express 5, TypeScript, Next.js 16, React 19, React Hook Form, TanStack Query, Tailwind 4, shadcn/ui, Prisma 7, PostgreSQL 18 + pgvector, Redis/BullMQ, Mailpit, RustFS, Zod, pnpm and Turborepo. The Express API adapts the bootcamp starter. See [architecture](docs/ARCHITECTURE.md) and [ERD](docs/Pactly_ERD.dbml).
 
 ## Local setup
 
@@ -98,12 +98,12 @@ pnpm test
 pnpm build
 ```
 
-Use `pnpm format` for Prettier-supported files and `pnpm --filter @pactly/database exec prisma format` for the Prisma schema. CI installs the frozen lockfile, runs these checks, and starts RustFS with generated credentials for the storage smoke test. Builds and schema validation run without a database connection. The web build uses the bundled Inter font under the SIL Open Font License.
+Use `pnpm format` for Prettier-supported files and `pnpm --filter @pactly/database exec prisma format` for the Prisma schema. CI installs the frozen lockfile, checks Prettier formatting, validates the Prisma schema, and starts RustFS with generated credentials for the storage smoke test. Builds and schema validation run without a database connection. The web build uses the bundled Inter font under the SIL Open Font License.
 
 ## Structure
 
 ```
-apps/web/             Prototype with shared UI components, routes, features and demo data
+apps/web/             Account and demo workspaces, routes, feature modules and shared UI
 apps/api/             Express foundation + local worker entry point
 packages/database/    Prisma schema, client factory, migration config
 packages/contracts/   Shared Zod API schemas and types
