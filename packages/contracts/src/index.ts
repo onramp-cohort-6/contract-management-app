@@ -54,12 +54,19 @@ const templateDetailsSchema = z.strictObject({
   name: persistedText.trim().min(1).max(250),
   description: createOrganizationRequestSchema.shape.description,
 })
+// Browsers send multipart line breaks as CRLF, which would count twice toward
+// the limit and differ from the text that was entered.
+const templateTextSchema = persistedText
+  .overwrite((value) => value.replace(/\r\n?/g, '\n'))
+  .trim()
+  .min(1)
+  .max(200_000)
 // PDF requests also carry a multipart file.
 export const createTemplateRequestSchema = z.discriminatedUnion('sourceType', [
   templateDetailsSchema.extend({ sourceType: z.literal('pdf') }),
   templateDetailsSchema.extend({
     sourceType: z.literal('text'),
-    contentText: persistedText.trim().min(1).max(200_000),
+    contentText: templateTextSchema,
   }),
 ])
 // New text or a multipart PDF file becomes the next version.
@@ -67,7 +74,7 @@ export const updateTemplateRequestSchema = templateDetailsSchema
   .partial()
   .extend({
     description: templateDetailsSchema.shape.description.nullable(),
-    contentText: persistedText.trim().min(1).max(200_000).optional(),
+    contentText: templateTextSchema.optional(),
     expectedUpdatedAt: z.iso.datetime(),
   })
 export const pdfFilenameSchema = persistedText.min(1).max(255)

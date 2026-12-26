@@ -381,6 +381,46 @@ test('templates with PostgreSQL and RustFS', async (t) => {
   )
 
   await t.test(
+    'multipart line breaks count once and are stored as entered',
+    async () => {
+      const org = await workspace('lines', { userId: owner.id, role: 'owner' })
+      // FormData sends each line break as CRLF, as browsers do.
+      const entered = ('a'.repeat(79) + '\n').repeat(2499) + 'a'.repeat(80)
+      assert.equal(entered.length, 200_000)
+      const form = new FormData()
+      for (const [key, value] of Object.entries({
+        ...text,
+        contentText: entered,
+      }))
+        form.set(key, value)
+      const target = await created(org.id, form)
+      const content = async () => {
+        const path = `/${target.id}`
+        const response = await send('GET', org.id, path, owner.cookie)
+        return templateDetailResponseSchema.parse(await response.json())
+      }
+      assert.equal((await content()).contentText, entered)
+
+      // Sending the same text again adds no version.
+      const same = new FormData()
+      same.set('expectedUpdatedAt', target.updatedAt)
+      same.set('contentText', entered)
+      const response = await send(
+        'PATCH',
+        org.id,
+        `/${target.id}`,
+        owner.cookie,
+        same,
+      )
+      assert.equal(response.status, 200)
+      assert.equal((await content()).template.latestVersion?.versionNumber, 1)
+
+      form.set('contentText', entered + 'a')
+      assert.equal((await create(org.id, form, owner.cookie)).status, 400)
+    },
+  )
+
+  await t.test(
     'a PDF up to 20 MB is stored privately for its organization',
     async () => {
       const org = await workspace('pdf', { userId: editor.id, role: 'editor' })
