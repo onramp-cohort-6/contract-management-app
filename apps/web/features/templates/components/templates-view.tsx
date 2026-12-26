@@ -10,8 +10,8 @@ import {
   useNotification,
   useWorkspace,
 } from '@/features/workspace/workspace-provider'
-import { today } from '@/lib/dates'
-import { downloadDocument, getPdf } from '@/lib/demo-documents'
+import { emptyTemplate } from '@/lib/demo-data'
+import { downloadDocument, getPdf, savePdf } from '@/lib/demo-documents'
 import type { Template } from '@/lib/demo-models'
 import {
   forgetFailedTemplateStage,
@@ -59,6 +59,28 @@ export function TemplatesView() {
       )
   }
 
+  function stagePdf(id: string, original?: Template) {
+    const key = crypto.randomUUID()
+    persistSession((current) =>
+      stageTemplatePdf(current, organization.id, id, original, key),
+    )
+    return key
+  }
+
+  function forgetFailedPdf(key: string) {
+    void getPdf(key)
+      .then((pdf) => {
+        // A rejected upload can leave a marker even when no blob was written.
+        if (!pdf)
+          persistSession((current) =>
+            forgetFailedTemplateStage(current, organization.id, key),
+          )
+      })
+      .catch(() => {
+        // Keep the marker if the storage check or the session write fails.
+      })
+  }
+
   if (!ready) return <TemplatesSkeleton />
   if (!workspace) {
     return (
@@ -86,13 +108,7 @@ export function TemplatesView() {
           if (!canEdit) return
           setDialog({
             type: 'edit',
-            template: {
-              id: `t${Date.now()}`,
-              name: '',
-              description: '',
-              text: '',
-              updated: today(),
-            },
+            template: emptyTemplate(),
           })
         }}
         onView={(template) => setDialog({ type: 'view', id: template.id })}
@@ -123,27 +139,23 @@ export function TemplatesView() {
           template={dialog.template}
           existing={Boolean(dialog.original)}
           onClose={close}
-          onStagePdf={(id) => {
-            const key = crypto.randomUUID()
-            persistSession((current) =>
-              stageTemplatePdf(current, workspace.id, id, dialog.original, key),
-            )
-            return key
-          }}
-          onFailedPdf={(key) => {
-            void getPdf(key)
-              .then((pdf) => {
-                // A rejected upload can leave a marker even when no blob was written.
-                if (!pdf)
-                  persistSession((current) =>
-                    forgetFailedTemplateStage(current, workspace.id, key),
-                  )
-              })
-              .catch(() => {
-                // Keep the marker if the storage check or the session write fails.
-              })
-          }}
-          onSave={(template) => {
+          onSave={async (draft, file, isOpen) => {
+            let documentKey = draft.documentKey
+            if (file) {
+              const stagedKey = stagePdf(draft.id, dialog.original)
+              try {
+                documentKey = await savePdf(file, stagedKey)
+              } catch (error) {
+                forgetFailedPdf(stagedKey)
+                throw error
+              }
+            }
+            if (!isOpen()) return
+            const template = {
+              ...draft,
+              documentKey,
+              fileName: file?.name || draft.fileName,
+            }
             persistSession((current) =>
               saveTemplate(current, workspace.id, template, dialog.original),
             )

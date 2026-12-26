@@ -1,4 +1,6 @@
 // Browser-only prototype storage. Never upload confidential documents to this demo.
+import { saveFile } from './save-file'
+
 const DATABASE = 'pactly-demo-documents-v1'
 const STORE = 'pdfs'
 const MAX_PDF_BYTES = 20 * 1024 * 1024
@@ -76,16 +78,10 @@ export async function downloadDocument(
     throw new Error('The original PDF is unavailable in this browser.')
   if (!pdf && !doc.text.trim())
     throw new Error('No document is available to download.')
-  const url = URL.createObjectURL(
+  saveFile(
     pdf || new Blob([doc.text], { type: 'text/plain' }),
+    pdf
+      ? doc.fileName || 'document.pdf'
+      : `${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'document'}.txt`,
   )
-  const a = document.createElement('a')
-  a.href = url
-  a.download = pdf
-    ? doc.fileName || 'document.pdf'
-    : `${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'document'}.txt`
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
