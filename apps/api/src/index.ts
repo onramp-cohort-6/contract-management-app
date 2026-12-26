@@ -14,6 +14,7 @@ import { createInvitationService } from './organizations/invitation-service.js'
 import { createOrganizationService } from './organizations/service.js'
 import { readStorageEnv } from './config/storage-env.js'
 import { createStorage } from './storage/storage-service.js'
+import { createTemplateRouter } from './templates/router.js'
 import { createTemplateService } from './templates/service.js'
 import { redisConnection } from './config/redis.js'
 import { installShutdown } from './shutdown.js'
@@ -30,7 +31,6 @@ const registration = createRegistrationService(
 const organizations = createOrganizationService(db)
 const invitations = createInvitationService(db, createMailer(smtp))
 const storage = createStorage(readStorageEnv())
-const templates = createTemplateService(db, storage)
 const redis = new Redis({
   ...redisConnection(env.REDIS_URL),
   maxRetriesPerRequest: 1,
@@ -63,7 +63,7 @@ const app = createApp(
     sessions,
     invitations,
     createContractRouter(organizations, createContractService(db)),
-    templates,
+    createTemplateRouter(organizations, createTemplateService(db, storage)),
   ),
 )
 const server = app.listen(env.API_PORT, '127.0.0.1')

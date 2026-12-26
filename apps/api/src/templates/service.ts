@@ -3,17 +3,18 @@ import { Readable } from 'node:stream'
 import {
   templateResponseSchema,
   type CreateTemplateRequest,
+  type MembershipRole,
   type TemplateDetail,
   type TemplateSummary,
   type UpdateTemplateRequest,
 } from '@pactly/contracts'
 import type { Database, Prisma } from '@pactly/database'
 import { HttpError } from '../http-error.js'
-import {
-  withOrganizationOwner,
-  withOrganizationRole,
-} from '../organizations/transactions.js'
+import { withOrganizationRole } from '../organizations/transactions.js'
 import type { createStorage } from '../storage/storage-service.js'
+
+export const templateWriters: MembershipRole[] = ['owner', 'editor']
+export const templateRemovers: MembershipRole[] = ['owner']
 
 type Storage = Pick<
   ReturnType<typeof createStorage>,
@@ -114,7 +115,8 @@ export function createTemplateService(db: Database, storage: Storage) {
         db,
         tenantId,
         actorId,
-        { roles: ['owner', 'editor'], lock: 'update' },
+        // Exclusive, so version numbers and the updatedAt check stay serialized.
+        { roles: templateWriters, lock: 'update' },
         (tx) =>
           save(tx, {
             id,
@@ -299,13 +301,19 @@ export function createTemplateService(db: Database, storage: Storage) {
       actorId: string,
       templateId: string,
     ): Promise<void> {
-      return withOrganizationOwner(db, tenantId, actorId, async (tx) => {
-        const { count } = await tx.template.updateMany({
-          where: { id: templateId, tenantId, deletedAt: null },
-          data: { deletedAt: new Date() },
-        })
-        if (!count) throw new HttpError(404, 'Template not found')
-      })
+      return withOrganizationRole(
+        db,
+        tenantId,
+        actorId,
+        { roles: templateRemovers, lock: 'update' },
+        async (tx) => {
+          const { count } = await tx.template.updateMany({
+            where: { id: templateId, tenantId, deletedAt: null },
+            data: { deletedAt: new Date() },
+          })
+          if (!count) throw new HttpError(404, 'Template not found')
+        },
+      )
     },
   }
 }

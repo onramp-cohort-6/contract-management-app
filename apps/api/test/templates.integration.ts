@@ -21,6 +21,7 @@ import { createSessionService } from '../src/auth/session-service.js'
 import { createOrganizationRouter } from '../src/organizations/router.js'
 import { createOrganizationService } from '../src/organizations/service.js'
 import { createStorage, storageKey } from '../src/storage/storage-service.js'
+import { createTemplateRouter } from '../src/templates/router.js'
 import { createTemplateService } from '../src/templates/service.js'
 
 const url = process.env.TEST_DATABASE_URL
@@ -53,15 +54,16 @@ test('templates with PostgreSQL and RustFS', async (t) => {
     { origin, secure: true },
     createRegistrationService(db, async () => {}),
   )
+  const organizations = createOrganizationService(db)
   const server = createApp(
     async () => true,
     auth,
     createOrganizationRouter(
-      createOrganizationService(db),
+      organizations,
       sessions,
       undefined,
       undefined,
-      templates,
+      createTemplateRouter(organizations, templates),
     ),
   ).listen(0, '127.0.0.1')
   t.after(async () => {

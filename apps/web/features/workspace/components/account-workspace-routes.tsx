@@ -131,14 +131,15 @@ export function AccountWorkspaceRoutes({
           </AccountQueryProvider>
         </Suspense>
       ) : (
-        <AccountTemplates
-          key={current.id}
-          organizationId={current.id}
-          canEdit={current.role !== 'viewer'}
-          owner={current.role === 'owner'}
-          request={request}
-          reconcile={reconcile}
-        />
+        <AccountQueryProvider>
+          <AccountTemplates
+            scope={scope}
+            canEdit={current.role !== 'viewer'}
+            owner={current.role === 'owner'}
+            request={request}
+            reconcile={reconcile}
+          />
+        </AccountQueryProvider>
       )}
     </AccountQueryProvider>
   )

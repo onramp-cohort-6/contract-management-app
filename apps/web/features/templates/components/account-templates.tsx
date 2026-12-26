@@ -1,10 +1,14 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, errorMessage } from '@/lib/api-client'
-import { emptyTemplate, type Template } from '@/lib/demo-data'
+import { emptyTemplate } from '@/lib/demo-data'
+import type { Template } from '@/lib/demo-models'
 import { saveFile } from '@/lib/save-file'
 import type { AccountRequest } from '@/features/auth/session-client'
+import { needsAccessRefresh } from '@/features/members/member-queries'
+import type { WorkspaceScope } from '@/features/workspace/workspace-scope'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmationDialog } from '@/components/confirmation-dialog'
@@ -12,13 +16,15 @@ import { modalBodyClass } from '@/components/layout-classes'
 import { Modal } from '@/components/modal'
 import {
   downloadName,
-  failedRefresh,
-  lostAccess,
   templateChanges,
   templateDraft,
   templateRow,
-  type TemplateLibrary,
 } from '../account-template'
+import {
+  templateListOptions,
+  templateMutation,
+  visibleTemplates,
+} from '../account-queries'
 import { TemplateDialog } from './template-dialog'
 import { TemplatesPage } from './templates-page'
 import { TemplatesSkeleton } from './templates-skeleton'
@@ -31,46 +37,38 @@ type Dialog =
   | { type: 'delete'; template: Row }
 
 export function AccountTemplates({
-  organizationId,
+  scope,
   canEdit,
   owner,
   request,
   reconcile,
 }: {
-  organizationId: string
+  scope: WorkspaceScope
   canEdit: boolean
   owner: boolean
   request: AccountRequest
   reconcile: () => Promise<void>
 }) {
-  const [library, setLibrary] = useState<TemplateLibrary>({ error: '' })
-  const { templates, error: loadError } = library
+  const { organizationId } = scope
+  const list = useQuery(templateListOptions(scope, request))
+  const mutation = useMutation(
+    templateMutation(scope, request, useQueryClient()),
+  )
+  const templates = visibleTemplates(list)
+  const loadError =
+    list.error && !list.isFetching ? errorMessage(list.error) : ''
   const [search, setSearch] = useState('')
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const generation = useRef(0)
   const opening = useRef(0)
 
-  const refresh = useCallback(async () => {
-    const version = ++generation.current
-    try {
-      const result = await request((api) => api.templates(organizationId))
-      if (generation.current !== version) return
-      setLibrary({ templates: result.templates, error: '' })
-    } catch (cause) {
-      if (generation.current !== version) return
-      setLibrary((current) => failedRefresh(current, cause))
-      if (lostAccess(cause)) await reconcile()
-    }
-  }, [organizationId, reconcile, request])
-
+  const accessError = needsAccessRefresh(list.error) ? list.error : null
+  const handled = useRef<unknown>(null)
   useEffect(() => {
-    void refresh()
-    return () => {
-      generation.current++
-    }
-  }, [refresh])
+    if (accessError && handled.current !== accessError) void reconcile()
+    handled.current = accessError
+  }, [accessError, reconcile])
 
   function show(next: Dialog | null) {
     opening.current++
@@ -83,11 +81,15 @@ export function AccountTemplates({
     setNotice(message.notice ?? '')
   }
 
-  // The role or the template may have changed, so reload both.
+  // The role or the template may have changed.
   async function fail(cause: unknown) {
     report({ error: errorMessage(cause) })
-    if (lostAccess(cause)) await reconcile()
-    await refresh()
+    if (needsAccessRefresh(cause)) await reconcile()
+  }
+
+  async function failRead(cause: unknown) {
+    void list.refetch()
+    await fail(cause)
   }
 
   async function open(type: 'view' | 'edit', { id, name }: Row) {
@@ -101,28 +103,29 @@ export function AccountTemplates({
     } catch (cause) {
       if (opening.current !== version) return
       close()
-      await fail(cause)
+      await failRead(cause)
     }
   }
 
   async function save(draft: Template, file?: File, original?: Template) {
     const changes = templateChanges(draft, file, original)
     try {
-      await request((api) =>
+      await mutation.mutateAsync(
         original
-          ? api.updateTemplate(organizationId, original.id, {
-              ...changes,
+          ? {
+              type: 'edit',
+              id: original.id,
               expectedUpdatedAt: original.updated,
-            })
-          : api.createTemplate(organizationId, changes),
+              changes,
+            }
+          : { type: 'create', changes },
       )
     } catch (cause) {
-      if (lostAccess(cause)) {
+      if (needsAccessRefresh(cause)) {
         close()
         await fail(cause)
         return
       }
-      void refresh()
       // The API may have saved the template before the response was lost.
       if (cause instanceof ApiError && (!cause.status || cause.status >= 500))
         throw new ApiError(
@@ -133,7 +136,6 @@ export function AccountTemplates({
     }
     close()
     report({ notice: 'Template saved' })
-    await refresh()
   }
 
   async function download(template: Row) {
@@ -147,13 +149,8 @@ export function AccountTemplates({
     close()
     report({ notice: 'Deleting template…' })
     try {
-      await request((api) => api.deleteTemplate(organizationId, id))
-      setLibrary((current) => ({
-        ...current,
-        templates: current.templates?.filter((item) => item.id !== id),
-      }))
+      await mutation.mutateAsync({ type: 'delete', id })
       report({ notice: 'Template deleted' })
-      await refresh()
     } catch (cause) {
       await fail(cause)
     }
@@ -168,8 +165,7 @@ export function AccountTemplates({
         <Button
           onClick={() => {
             report({})
-            setLibrary({ error: '' })
-            void refresh()
+            void list.refetch()
           }}
         >
           Retry
@@ -198,7 +194,7 @@ export function AccountTemplates({
           report({ notice: 'Preparing download…' })
           void download(template).then(
             () => report({ notice: 'Template downloaded' }),
-            fail,
+            failRead,
           )
         }}
         message={
@@ -224,7 +220,7 @@ export function AccountTemplates({
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => void refresh()}
+                  onClick={() => void list.refetch()}
                 >
                   Retry
                 </Button>
