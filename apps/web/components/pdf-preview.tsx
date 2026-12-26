@@ -1,27 +1,27 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { buttonVariants } from '@/components/ui/button'
 import { getPdf } from '@/lib/demo-documents'
-export function PdfPreview({
-  documentKey,
-  title,
-}: {
+type PdfPreviewProps = {
   documentKey: string
   title: string
-}) {
-  return (
-    <PdfDocument key={documentKey} documentKey={documentKey} title={title} />
-  )
+  load?: (documentKey: string) => Promise<Blob | undefined>
+  unavailable?: string
+}
+
+export function PdfPreview(props: PdfPreviewProps) {
+  return <PdfDocument key={props.documentKey} {...props} />
 }
 
 function PdfDocument({
   documentKey,
   title,
-}: {
-  documentKey: string
-  title: string
-}) {
+  load = getPdf,
+  unavailable = 'The original PDF is not available in this browser.',
+}: PdfPreviewProps) {
+  // Only a new document reloads the preview, not a new loader function.
+  const loadPdf = useEffectEvent(load)
   const [preview, setPreview] = useState<
     | { status: 'loading' }
     | { status: 'error' }
@@ -30,7 +30,7 @@ function PdfDocument({
   useEffect(() => {
     let active = true
     let objectUrl: string | undefined
-    getPdf(documentKey)
+    loadPdf(documentKey)
       .then((blob) => {
         if (!active) return
         if (!blob) {
@@ -53,7 +53,7 @@ function PdfDocument({
   if (preview.status === 'error')
     return (
       <p role="alert" className="p-4 text-sm text-muted-foreground">
-        The original PDF is not available in this browser.
+        {unavailable}
       </p>
     )
   return preview.status === 'ready' ? (

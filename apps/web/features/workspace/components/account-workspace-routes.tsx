@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
-import { BookOpen, Building2 } from 'lucide-react'
+import { Building2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import type { OrganizationSummary } from '@pactly/contracts'
@@ -17,15 +17,8 @@ import { ContractDetailSkeleton } from '@/features/contracts/components/contract
 import { ContractLibrarySkeleton } from '@/features/contracts/components/contract-library-skeleton'
 import { AccountMembers } from '@/features/members/components/account-members'
 import { AccountSettings } from '@/features/settings/components/account-settings'
+import { AccountTemplates } from '@/features/templates/components/account-templates'
 import { SettingsSkeleton } from '@/features/settings/components/settings-skeleton'
-const deferred = {
-  Templates: {
-    title: 'Template library is unavailable',
-    description:
-      'Templates and document previews are not connected to account workspaces yet.',
-    Icon: BookOpen,
-  },
-}
 
 export function AccountWorkspaceRoutes({
   account,
@@ -61,7 +54,6 @@ export function AccountWorkspaceRoutes({
   acceptAction: ReactNode
 }) {
   const router = useRouter()
-  const deferredSection = section === 'Templates' ? deferred[section] : null
   const scope = {
     userId: account.user.id,
     revision: account.revision,
@@ -139,27 +131,14 @@ export function AccountWorkspaceRoutes({
           </AccountQueryProvider>
         </Suspense>
       ) : (
-        deferredSection && (
-          <section className="mx-auto w-full max-w-[1100px] space-y-5">
-            <h1>{section}</h1>
-            <Card>
-              <WorkspaceEmptyState
-                icon={<deferredSection.Icon aria-hidden="true" />}
-                title={deferredSection.title}
-                description={deferredSection.description}
-                action={
-                  <Button
-                    variant="outline"
-                    onClick={() => router.push('/dashboard')}
-                  >
-                    Back to dashboard
-                  </Button>
-                }
-                className="py-12"
-              />
-            </Card>
-          </section>
-        )
+        <AccountTemplates
+          key={current.id}
+          organizationId={current.id}
+          canEdit={current.role !== 'viewer'}
+          owner={current.role === 'owner'}
+          request={request}
+          reconcile={reconcile}
+        />
       )}
     </AccountQueryProvider>
   )

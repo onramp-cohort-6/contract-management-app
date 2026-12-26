@@ -1,4 +1,4 @@
-import { dateFromNow } from './dates'
+import { dateFromNow, today } from './dates'
 export { dateFromNow, today, daysUntil, formatDate } from './dates'
 import type {
   Contract,
@@ -329,4 +329,11 @@ export const emptyContract = (): Contract => ({
   text: '',
   history: [],
   summaryGenerated: false,
+})
+export const emptyTemplate = (): Template => ({
+  id: `t${Date.now()}`,
+  name: '',
+  description: '',
+  text: '',
+  updated: today(),
 })

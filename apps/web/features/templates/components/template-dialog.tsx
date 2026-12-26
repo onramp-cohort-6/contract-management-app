@@ -12,48 +12,59 @@ import { useRef, useState } from 'react'
 import { Download, FileText } from 'lucide-react'
 import { Modal } from '@/components/modal'
 import { PdfPreview } from '@/components/pdf-preview'
-import { savePdf, validatePdf } from '@/lib/demo-documents'
+import { validatePdf } from '@/lib/demo-documents'
 import type { Template } from '@/lib/demo-data'
+import { ApiError } from '@/lib/api-client'
 
 const missingTemplateDetails =
   'Provide a template name and a PDF or reference text.'
 
 export function TemplateDialog({
   template,
+  account,
   viewing,
   existing,
   onClose,
   onDownload,
+  loadPdf,
   onSave,
-  onStagePdf,
-  onFailedPdf,
+  onReload,
 }: {
   template: Template
+  // Account versions hold either a PDF or text, never both.
+  account?: boolean
   onClose: () => void
 } & (
   | {
       viewing: true
-      onDownload: (t: Template) => void
+      onDownload: (t: Template) => void | Promise<void>
+      loadPdf?: () => Promise<Blob>
       existing?: never
       onSave?: never
-      onStagePdf?: never
-      onFailedPdf?: never
+      onReload?: never
     }
   | {
       viewing?: false
       existing: boolean
-      onSave: (t: Template) => void
-      onStagePdf: (id: string) => string
-      onFailedPdf: (key: string) => void
+      onSave: (
+        t: Template,
+        file: File | undefined,
+        isOpen: () => boolean,
+      ) => void | Promise<void>
+      onReload?: () => void
       onDownload?: never
+      loadPdf?: never
     }
 )) {
   const [draft, setDraft] = useState(template),
     [file, setFile] = useState<File>(),
     [error, setError] = useState(''),
     [saving, setSaving] = useState(false),
-    [preview, setPreview] = useState(false)
+    [preview, setPreview] = useState(false),
+    [conflict, setConflict] = useState(false),
+    [downloading, setDownloading] = useState(false)
   const savingRef = useRef(false)
+  const fileInput = useRef<HTMLInputElement>(null)
   function changeField(field: 'name' | 'description' | 'text', value: string) {
     setDraft((current) => ({ ...current, [field]: value }))
     if (field !== 'description') {
@@ -72,36 +83,48 @@ export function TemplateDialog({
       setError(missingTemplateDetails)
       return
     }
+    if (account && !file && draft.text.trim().length > 200_000) {
+      setError('Reference text can be up to 200,000 characters.')
+      return
+    }
     savingRef.current = true
     setSaving(true)
     setError('')
+    setConflict(false)
     try {
-      let key = draft.documentKey
-      if (file) {
-        const stagedKey = onStagePdf(draft.id)
-        try {
-          key = await savePdf(file, stagedKey)
-        } catch (error) {
-          onFailedPdf(stagedKey)
-          throw error
-        }
-      }
-      if (!form.isConnected) return
-      onSave({
-        ...draft,
-        name: draft.name.trim(),
-        text: draft.text.trim(),
-        documentKey: key,
-        fileName: file?.name || draft.fileName,
-      })
+      await onSave(
+        { ...draft, name: draft.name.trim(), text: draft.text.trim() },
+        file,
+        () => form.isConnected,
+      )
     } catch (e) {
       if (!form.isConnected) return
+      setConflict(e instanceof ApiError && e.status === 409)
       setError(e instanceof Error ? e.message : 'Could not save template.')
     } finally {
       savingRef.current = false
       if (form.isConnected) setSaving(false)
     }
   }
+  async function download() {
+    if (!onDownload) return
+    setError('')
+    setDownloading(true)
+    try {
+      await onDownload(draft)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Download failed')
+    } finally {
+      setDownloading(false)
+    }
+  }
+  const accountTextHelp = viewing
+    ? 'Comparison is not available in account workspaces yet.'
+    : file
+      ? 'The selected PDF will be saved instead of this text.'
+      : draft.documentKey
+        ? 'Paste text to replace the current PDF.'
+        : 'Paste text here or choose a PDF above.'
   return (
     <Modal
       title={
@@ -125,6 +148,7 @@ export function TemplateDialog({
                 value={draft.name}
                 readOnly={viewing}
                 required={!viewing}
+                maxLength={account ? 250 : undefined}
                 onChange={(e) => changeField('name', e.target.value)}
               />
             </div>
@@ -134,6 +158,7 @@ export function TemplateDialog({
                 id="template-description"
                 value={draft.description}
                 readOnly={viewing}
+                maxLength={account ? 2000 : undefined}
                 onChange={(e) => changeField('description', e.target.value)}
               />
             </div>
@@ -141,6 +166,7 @@ export function TemplateDialog({
               <div className={`${fieldClass} col-span-full`}>
                 <Label htmlFor="template-file">Reference PDF (optional)</Label>
                 <input
+                  ref={fileInput}
                   id="template-file"
                   type="file"
                   className="h-auto min-h-10 w-full min-w-0 rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-foreground transition-colors focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/15 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-accent file:px-3 file:py-1.5 file:font-medium file:text-primary"
@@ -162,8 +188,25 @@ export function TemplateDialog({
                 <small>
                   {file?.name ||
                     draft.fileName ||
-                    'Sample PDFs up to 20 MB. Stored locally in this prototype.'}
+                    (account
+                      ? 'PDFs up to 20 MB.'
+                      : 'Sample PDFs up to 20 MB. Stored locally in this prototype.')}
                 </small>
+                {account && file && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="justify-self-start"
+                    onClick={() => {
+                      setFile(undefined)
+                      if (fileInput.current) fileInput.current.value = ''
+                      fileInput.current?.focus()
+                    }}
+                  >
+                    Remove selected PDF
+                  </Button>
+                )}
               </div>
             )}
             {viewing && draft.documentKey && (
@@ -186,32 +229,56 @@ export function TemplateDialog({
                   <PdfPreview
                     documentKey={draft.documentKey}
                     title={draft.name}
+                    {...(loadPdf && {
+                      load: loadPdf,
+                      unavailable:
+                        'The PDF could not be loaded. Hide the preview and try again.',
+                    })}
                   />
                 )}
               </div>
             )}
-            <div className={`${fieldClass} col-span-full`}>
-              <Label htmlFor="template-text">Reference text</Label>
-              <Textarea
-                className="min-h-[150px]"
-                id="template-text"
-                value={draft.text}
-                readOnly={viewing}
-                onChange={(e) => changeField('text', e.target.value)}
-                aria-describedby="template-text-help"
-                placeholder="Paste the reference agreement text..."
-              />
-              <small id="template-text-help">
-                {viewing
-                  ? 'Comparison uses the available reference text.'
-                  : 'For this prototype, paste the PDF text to enable comparison. Automatic PDF parsing is not connected yet.'}
-              </small>
-            </div>
+            {!(account && viewing && draft.documentKey) && (
+              <div className={`${fieldClass} col-span-full`}>
+                <Label htmlFor="template-text">Reference text</Label>
+                <Textarea
+                  className="min-h-[150px]"
+                  id="template-text"
+                  value={draft.text}
+                  readOnly={viewing}
+                  disabled={account && Boolean(file)}
+                  onChange={(e) => changeField('text', e.target.value)}
+                  aria-describedby="template-text-help"
+                  placeholder="Paste the reference agreement text..."
+                />
+                <small id="template-text-help">
+                  {account
+                    ? accountTextHelp
+                    : viewing
+                      ? 'Comparison uses the available reference text.'
+                      : 'For this prototype, paste the PDF text to enable comparison. Automatic PDF parsing is not connected yet.'}
+                </small>
+              </div>
+            )}
           </fieldset>
           {error && (
             <p role="alert" className="mt-3 text-sm text-rose-700">
               {error}
             </p>
+          )}
+          {conflict && onReload && (
+            <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={saving}
+                onClick={onReload}
+              >
+                Load latest version
+              </Button>
+              <span>This discards your unsaved changes.</span>
+            </div>
           )}
         </div>
         <div className={`${modalFooterClass}`}>
@@ -220,8 +287,10 @@ export function TemplateDialog({
               type="button"
               variant="outline"
               size="default"
-              disabled={!draft.documentKey && !draft.text.trim()}
-              onClick={() => onDownload(draft)}
+              disabled={
+                downloading || (!draft.documentKey && !draft.text.trim())
+              }
+              onClick={() => void download()}
             >
               <Download size={15} />{' '}
               {draft.documentKey ? 'Download PDF' : 'Download text'}

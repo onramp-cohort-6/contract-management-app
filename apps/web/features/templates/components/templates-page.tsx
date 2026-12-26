@@ -21,11 +21,17 @@ import {
   TableBody,
   TableCell,
 } from '@/components/ui/table'
+import type { ReactNode } from 'react'
 import { FileText, GitCompare, Plus, Search } from 'lucide-react'
 import { RowActions } from '@/components/row-actions'
 import { formatDate } from '@/lib/dates'
-import { type Template } from '@/lib/demo-models'
-export function TemplatesPage({
+import type { Template } from '@/lib/demo-models'
+
+// Account rows omit `text` because the list API does not return content.
+type TemplateRow = Omit<Template, 'text'> & { text?: string }
+
+export function TemplatesPage<T extends TemplateRow>({
+  message,
   templates,
   canEdit,
   owner,
@@ -38,17 +44,19 @@ export function TemplatesPage({
   onDownload,
   onDelete,
 }: {
-  templates: Template[]
+  message?: ReactNode
+  templates: T[]
   canEdit: boolean
   owner: boolean
   search: string
   onSearch: (s: string) => void
   onAdd: () => void
-  onView: (t: Template) => void
-  onEdit: (t: Template) => void
-  onCompare: (t: Template) => void
-  onDownload: (t: Template) => void
-  onDelete: (t: Template) => void
+  onView: (t: T) => void
+  onEdit: (t: T) => void
+  // Omitted where comparison is unavailable.
+  onCompare?: (t: T) => void
+  onDownload: (t: T) => void
+  onDelete: (t: T) => void
 }) {
   const visible = templates.filter((t) =>
     `${t.name} ${t.description}`.toLowerCase().includes(search.toLowerCase()),
@@ -73,20 +81,21 @@ export function TemplatesPage({
           </Button>
         )}
       </div>
+      {message}
       <div className="mb-5 flex flex-wrap items-start gap-3 rounded-xl border border-border bg-card p-4 sm:p-5">
         <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent text-primary">
           <GitCompare size={18} />
         </span>
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold">
-            Compare against your standard terms
+            {onCompare
+              ? 'Compare against your standard terms'
+              : 'Keep your standard terms in one place'}
           </h2>
           <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
-            Upload an approved agreement here, then choose it in a contract’s
-            Comparison tab or use “Compare with contract” below. Pactly compares
-            the available text to flag differences. Templates are reference
-            documents, not new contract records. No download or re-upload is
-            required.
+            {onCompare
+              ? 'Upload an approved agreement here, then choose it in a contract’s Comparison tab or use “Compare with contract” below. Pactly compares the available text to flag differences. Templates are reference documents, not new contract records. No download or re-upload is required.'
+              : 'Store approved agreements here as PDFs or text. Templates are reference documents, not new contract records. Comparison with contracts is not available in account workspaces yet.'}
           </p>
         </div>
       </div>
@@ -164,7 +173,7 @@ export function TemplatesPage({
                             ? 'Download PDF'
                             : 'Download text',
                           onClick: () => onDownload(t),
-                          disabled: !t.documentKey && !t.text.trim(),
+                          disabled: !t.documentKey && t.text?.trim() === '',
                         },
                         ...(canEdit
                           ? [
@@ -172,10 +181,14 @@ export function TemplatesPage({
                                 label: 'Edit template',
                                 onClick: () => onEdit(t),
                               },
+                            ]
+                          : []),
+                        ...(canEdit && onCompare
+                          ? [
                               {
                                 label: 'Compare with contract',
                                 onClick: () => onCompare(t),
-                                disabled: !t.text.trim(),
+                                disabled: !t.text?.trim(),
                               },
                             ]
                           : []),
@@ -206,7 +219,9 @@ export function TemplatesPage({
                 {templates.length
                   ? 'Try a different search.'
                   : canEdit
-                    ? 'Add a template to compare your standard terms.'
+                    ? onCompare
+                      ? 'Add a template to compare your standard terms.'
+                      : 'Add a template to store your standard terms.'
                     : 'Templates added to this workspace will appear here.'}
               </p>
             </div>

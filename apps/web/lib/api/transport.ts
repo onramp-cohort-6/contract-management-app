@@ -2,6 +2,8 @@ import { apiErrorSchema, organizationParamsSchema } from '@pactly/contracts'
 import { z, type ZodType } from 'zod'
 import { ApiError } from './errors'
 export const noContent = z.undefined()
+// PDF transfers can reach 20 MB.
+export const fileTimeout = 120_000
 export const organizationPath = (organizationId: string) =>
   '/organizations/' +
   input(organizationParamsSchema, { organizationId }).organizationId
@@ -32,12 +34,13 @@ export function createTransport(url: string, send: typeof fetch = fetch) {
   }
   const origin = base.origin
 
-  async function request<T>(
+  async function respond(
     path: string,
-    schema: ZodType<T>,
+    method: string,
     body?: unknown,
-    method = body === undefined ? 'GET' : 'POST',
+    timeout = 15_000,
   ) {
+    const form = body instanceof FormData
     let response: Response
     try {
       response = await send(origin + path, {
@@ -45,28 +48,26 @@ export function createTransport(url: string, send: typeof fetch = fetch) {
         credentials: 'include',
         cache: 'no-store',
         redirect: 'error',
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(form ? fileTimeout : timeout),
         headers:
           method === 'GET'
             ? undefined
             : {
                 'X-Pactly-CSRF': '1',
-                ...(body !== undefined && {
-                  'Content-Type': 'application/json',
-                }),
+                ...(body !== undefined &&
+                  !form && {
+                    'Content-Type': 'application/json',
+                  }),
               },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined || form ? body : JSON.stringify(body),
       })
     } catch {
       throw new ApiError(
         'The Pactly API could not be reached. Please try again.',
       )
     }
-    const payload: unknown =
-      response.status === 204
-        ? undefined
-        : await response.json().catch(() => undefined)
     if (!response.ok) {
+      const payload: unknown = await response.json().catch(() => undefined)
       const error = apiErrorSchema.safeParse(payload)
       const seconds = Number(response.headers.get('Retry-After'))
       const retryAfter =
@@ -81,6 +82,20 @@ export function createTransport(url: string, send: typeof fetch = fetch) {
         error.data?.code,
       )
     }
+    return response
+  }
+
+  async function request<T>(
+    path: string,
+    schema: ZodType<T>,
+    body?: unknown,
+    method = body === undefined ? 'GET' : 'POST',
+  ) {
+    const response = await respond(path, method, body)
+    const payload: unknown =
+      response.status === 204
+        ? undefined
+        : await response.json().catch(() => undefined)
     if (method === 'DELETE' && response.status !== 204)
       throw new ApiError('The Pactly API returned an unexpected response.')
     const parsed = schema.safeParse(payload)
@@ -89,6 +104,8 @@ export function createTransport(url: string, send: typeof fetch = fetch) {
     return parsed.data
   }
 
-  return { origin, request }
+  return { origin, request, respond }
 }
-export type Request = ReturnType<typeof createTransport>['request']
+type Transport = ReturnType<typeof createTransport>
+export type Request = Transport['request']
+export type Respond = Transport['respond']
