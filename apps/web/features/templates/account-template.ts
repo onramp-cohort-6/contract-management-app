@@ -1,26 +1,5 @@
 import type { TemplateDetail, TemplateSummary } from '@pactly/contracts'
-import { ApiError, errorMessage } from '@/lib/api-client'
 import type { Template } from '@/lib/demo-models'
-
-export type TemplateLibrary = { templates?: TemplateSummary[]; error: string }
-
-export function lostAccess(cause: unknown) {
-  return (
-    cause instanceof ApiError && [401, 403, 404].includes(cause.status ?? 0)
-  )
-}
-
-// Keep the loaded list after a temporary failure. Clearing it would close an
-// open dialog and discard its draft. Lost access must still hide the list.
-export function failedRefresh(
-  current: TemplateLibrary,
-  cause: unknown,
-): TemplateLibrary {
-  return {
-    templates: lostAccess(cause) ? undefined : current.templates,
-    error: errorMessage(cause),
-  }
-}
 
 // Adapts an API template to the shared library and dialog. PDF versions use
 // their version ID as the document key, and `updated` keeps the exact API

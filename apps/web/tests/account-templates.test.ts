@@ -1,19 +1,33 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
+import { setTimeout } from 'node:timers/promises'
+import { MutationObserver, QueryObserver } from '@tanstack/react-query'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
   downloadName,
-  failedRefresh,
   templateChanges,
   templateDraft,
   templateRow,
 } from '../features/templates/account-template'
+import {
+  templateListKey,
+  templateListOptions,
+  templateMutation,
+  visibleTemplates,
+} from '../features/templates/account-queries'
+import type { AccountRequest } from '../features/auth/session-client'
+import { createAccountQueryClient } from '../components/account-query-provider'
 import { TemplatesPage } from '../features/templates/components/templates-page'
 import { ApiError, createApiClient } from '../lib/api-client'
 
 const tenant = randomUUID()
+const scope = {
+  userId: randomUUID(),
+  revision: randomUUID(),
+  organizationId: tenant,
+}
 const updatedAt = '2026-12-24T10:00:00.123Z'
 const summary = {
   id: randomUUID(),
@@ -157,19 +171,112 @@ test('saving sends document content only when it changed', () => {
   )
 })
 
-test('a temporary refresh failure keeps the loaded library and any open draft', () => {
-  const loaded = { templates: [summary], error: '' }
-  for (const status of [undefined, 429, 500]) {
-    const failed = failedRefresh(loaded, new ApiError('Unavailable', status))
-    assert.equal(failed.templates, loaded.templates)
-    assert.equal(failed.error, 'Unavailable')
+function queryFixture(t: TestContext) {
+  const client = createAccountQueryClient()
+  const calls: string[] = []
+  let respond = (method: string): Response =>
+    method === 'DELETE'
+      ? new Response(null, { status: 204 })
+      : Response.json({ templates: [summary] })
+  const api = createApiClient('http://localhost:4001', async (url, init) => {
+    assert.ok(new URL(String(url)).pathname.startsWith(path))
+    calls.push(String(init?.method))
+    return respond(String(init?.method))
+  })
+  const request: AccountRequest = (run) => run(api)
+  const list = new QueryObserver(client, templateListOptions(scope, request))
+  t.after(list.subscribe(() => {}))
+  t.after(() => client.clear())
+  return {
+    client,
+    calls,
+    list,
+    mutation: new MutationObserver(
+      client,
+      templateMutation(scope, request, client),
+    ),
+    idle: async () => {
+      while (client.isFetching()) await setTimeout(1)
+    },
+    respondWith: (next: typeof respond) => {
+      respond = next
+    },
+  }
+}
+
+test('a temporary refresh failure keeps the loaded library and any open draft', async (t) => {
+  const { list, idle, respondWith } = queryFixture(t)
+  await idle()
+  assert.deepEqual(visibleTemplates(list.getCurrentResult()), [summary])
+  for (const status of [429, 500, undefined]) {
+    respondWith(() => {
+      if (!status) throw new TypeError('Offline')
+      return Response.json({ error: 'Unavailable' }, { status })
+    })
+    const failed = await list.refetch()
+    assert.ok(failed.error)
+    assert.deepEqual(visibleTemplates(failed), [summary])
   }
   // Losing access must not leave the organization's templates on screen.
-  for (const status of [401, 403, 404])
-    assert.deepEqual(failedRefresh(loaded, new ApiError('No access', status)), {
-      templates: undefined,
-      error: 'No access',
-    })
+  for (const status of [401, 403, 404]) {
+    respondWith(() => Response.json({ error: 'No access' }, { status }))
+    assert.equal(visibleTemplates(await list.refetch()), undefined)
+  }
+})
+
+test('a write is confirmed even when only the list refresh fails', async (t) => {
+  const { list, mutation, calls, idle, respondWith } = queryFixture(t)
+  await idle()
+  respondWith((method) =>
+    method === 'GET'
+      ? Response.json({ error: 'Unavailable' }, { status: 500 })
+      : Response.json({ template: summary }),
+  )
+  await mutation.mutate({
+    type: 'edit',
+    id: summary.id,
+    expectedUpdatedAt: updatedAt,
+    changes: { name: 'Renamed', description: '' },
+  })
+  await idle()
+  assert.deepEqual(calls, ['GET', 'PATCH', 'GET'])
+  assert.ok(list.getCurrentResult().error)
+  assert.deepEqual(visibleTemplates(list.getCurrentResult()), [summary])
+})
+
+test('a failed write is sent once and refreshes the list', async (t) => {
+  const { mutation, calls, idle, respondWith } = queryFixture(t)
+  await idle()
+  respondWith((method) => {
+    if (method === 'POST') throw new TypeError('Offline')
+    return Response.json({ templates: [summary] })
+  })
+  await assert.rejects(
+    mutation.mutate({
+      type: 'create',
+      changes: { name: 'NDA', description: '', contentText: 'Terms' },
+    }),
+    /could not be reached/,
+  )
+  await idle()
+  assert.deepEqual(calls, ['GET', 'POST', 'GET'])
+})
+
+test('a deleted template stays hidden when the list refresh fails', async (t) => {
+  const { client, list, mutation, idle, respondWith } = queryFixture(t)
+  await idle()
+  const other = templateListKey({ ...scope, organizationId: randomUUID() })
+  client.setQueryData(other, [summary])
+  respondWith((method) =>
+    method === 'DELETE'
+      ? new Response(null, { status: 204 })
+      : Response.json({ error: 'Unavailable' }, { status: 500 }),
+  )
+  await mutation.mutate({ type: 'delete', id: summary.id })
+  await idle()
+  assert.deepEqual(visibleTemplates(list.getCurrentResult()), [])
+  assert.deepEqual(client.getQueryData(other), [summary])
+  assert.equal(client.getQueryState(other)?.isInvalidated, false)
 })
 
 test('download names follow the type the API returned', () => {

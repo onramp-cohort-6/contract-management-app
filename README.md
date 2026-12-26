@@ -8,7 +8,7 @@ Onramp Cohort 6, Group 5
 - Dima Kammoun
 - Hasan Farhat
 
-Pactly supports account-based organization management, invitations and manual contract creation, editing, history and deletion. The separate browser-local demo includes documents, templates and simulated analysis. The Express API also provides health checks and local queue and object storage tooling.
+Pactly supports account-based organization management, invitations, manual contract creation, editing, history and deletion, and a template library. The separate browser-local demo includes documents, templates and simulated analysis. The Express API also provides health checks and local queue and object storage tooling.
 
 ## Stack
 

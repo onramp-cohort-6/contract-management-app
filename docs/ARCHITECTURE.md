@@ -18,7 +18,7 @@ The workspace layout chooses account mode by default. An explicit `?mode=demo` c
 
 The web client in `apps/web/lib/api-client.ts` composes domain endpoints around a shared HTTP transport. Session coordination stays in the auth feature. Shared schemas live in domain modules under `packages/contracts/src` and are exported through the package root. On the API, organization middleware resolves membership and transaction helpers recheck authority after locking the organization.
 
-Account workspaces scope their query client to the current user, session revision, organization and role. The contract library and each detail route own their caches, so reentry requires a fresh read even when offline. Switching scope or signing out clears private cached data. Members and invitations have separate query keys. Only Owners load invitations. Membership writes refresh both lists because offboarding may revoke invitations. Invitation writes refresh only invitations. Mutations never retry automatically. Settings reads the organization from the session snapshot and applies successful patches there, keeping local drafts separate.
+Account workspaces scope their query client to the current user, session revision, organization and role. The contract library, each detail route and the template library own their caches, so reentry requires a fresh read even when offline. Switching scope or signing out clears private cached data. Members and invitations have separate query keys. Only Owners load invitations. Membership writes refresh both lists because offboarding may revoke invitations. Invitation writes refresh only invitations. Mutations never retry automatically. Template writes refresh the template list. A temporary refresh failure keeps the loaded list and any open draft, while lost access hides the list. Template details and files are read on demand and are not cached. Settings reads the organization from the session snapshot and applies successful patches there, keeping local drafts separate.
 
 ## API sessions
 
@@ -99,6 +99,23 @@ The account workspace checks the session revision under its existing cross-tab l
 
 Demoting or removing an Owner revokes every pending invitation they issued in that organization within the same locked transaction. Other issuers and organizations keep their invitations. Accepted, expired, and previously revoked records retain their history, and restoring the Owner role leaves prior revocations in effect. If redemption commits before offboarding takes the lock, the resulting membership remains in place and can be managed separately. If offboarding commits first, the former Owner loses issuance authority and affected tokens can no longer be redeemed. A mail delivery already in progress may still arrive with a revoked token.
 
+## API templates
+
+`GET /organizations/:organizationId/templates` lists the organization's non-deleted templates by name for any current member. Each template includes metadata for its highest version number, or `latestVersion: null` when it has no versions. Storage keys, document content, and processing errors are omitted. Missing, deleted, and inaccessible organizations return the same `404`.
+
+`POST /organizations/:organizationId/templates` lets Owners and Editors create a template with its first version. Returns `201` with `{ template }` in the list format. Send `multipart/form-data` with `sourceType`, `name`, and an optional `description`. A `text` template adds `contentText` of up to 200,000 characters. Line breaks are stored and counted as a single LF. A `pdf` template adds one `file` of up to 20 MB, and a larger file returns `413`. Text templates may also use JSON within the API's 100 KB body limit. PDF versions stay `pending` until text extraction exists.
+
+| Endpoint                                                            | Access and behavior                                                                                                                                                                                |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /organizations/:organizationId/templates/:templateId`          | Any current member. Returns `{ template, contentText }`. `contentText` is the latest version's text, or `null` for a PDF.                                                                          |
+| `GET /organizations/:organizationId/templates/:templateId/download` | Any current member. Streams the latest PDF or text through the API as an attachment.                                                                                                               |
+| `PATCH /organizations/:organizationId/templates/:templateId`        | Owners and Editors. Accepts JSON or `multipart/form-data` with `expectedUpdatedAt` and any of `name`, `description`, and either `contentText` or a PDF `file`. Returns the updated `{ template }`. |
+| `DELETE /organizations/:organizationId/templates/:templateId`       | Owners only. Marks the template as deleted and returns `204`.                                                                                                                                      |
+
+Send the last `updatedAt` you received as `expectedUpdatedAt`. If the template has changed since then, the update returns `409` and saves nothing. A new PDF or changed text becomes the next version. Earlier versions and their files are kept, including after deletion. Missing and deleted templates, and templates from another organization, return the same `404`.
+
+The API uploads the PDF under its version ID, then rechecks the actor's role and saves the records in one transaction. If the upload or transaction fails, it deletes the object after confirming that no version refers to it. An interrupted process or failed cleanup can leave an unreferenced object. A failed cleanup is logged with its object ID. The API requires the `S3_*` settings at startup and an existing bucket for uploads.
+
 ## API contracts
 
 | Endpoint                                                      | Access and behavior                                                                                             |
@@ -139,23 +156,6 @@ For an upgrade, stop traffic to the old contract API and drain in-flight writes.
 ### Future document ingestion
 
 PDF uploads will be staged and processed separately within the organization. AI will suggest metadata for user review. A contract will be created only after the user confirms the required title and counterparty. Both fields remain required in PostgreSQL. The confirmed document can then be linked as a contract document version.
-
-## API templates
-
-`GET /organizations/:organizationId/templates` lists the organization's non-deleted templates by name for any current member. Each template includes metadata for its highest version number, or `latestVersion: null` when it has no versions. Storage keys, document content, and processing errors are omitted. Missing, deleted, and inaccessible organizations return the same `404`.
-
-`POST /organizations/:organizationId/templates` lets Owners and Editors create a template with its first version. Returns `201` with `{ template }` in the list format. Send `multipart/form-data` with `sourceType`, `name`, and an optional `description`. A `text` template adds `contentText` of up to 200,000 characters. Line breaks are stored and counted as a single LF. A `pdf` template adds one `file` of up to 20 MB, and a larger file returns `413`. Text templates may also use JSON within the API's 100 KB body limit. PDF versions stay `pending` until text extraction exists.
-
-| Endpoint                                                            | Access and behavior                                                                                                                                                                                |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /organizations/:organizationId/templates/:templateId`          | Any current member. Returns `{ template, contentText }`. `contentText` is the latest version's text, or `null` for a PDF.                                                                          |
-| `GET /organizations/:organizationId/templates/:templateId/download` | Any current member. Streams the latest PDF or text through the API as an attachment.                                                                                                               |
-| `PATCH /organizations/:organizationId/templates/:templateId`        | Owners and Editors. Accepts JSON or `multipart/form-data` with `expectedUpdatedAt` and any of `name`, `description`, and either `contentText` or a PDF `file`. Returns the updated `{ template }`. |
-| `DELETE /organizations/:organizationId/templates/:templateId`       | Owners only. Marks the template as deleted and returns `204`.                                                                                                                                      |
-
-Send the last `updatedAt` you received as `expectedUpdatedAt`. If the template has changed since then, the update returns `409` and saves nothing. A new PDF or changed text becomes the next version. Earlier versions and their files are kept, including after deletion. Missing and deleted templates, and templates from another organization, return the same `404`.
-
-The API uploads the PDF under its version ID, then rechecks the actor's role and saves the records in one transaction. If the upload or transaction fails, it deletes the object after confirming that no version refers to it. An interrupted process or failed cleanup can leave an unreferenced object. A failed cleanup is logged with its object ID. The API requires the `S3_*` settings at startup and an existing bucket for uploads.
 
 ## Prototype data boundaries
 
