@@ -61,6 +61,7 @@ model User {
   contractStatusChanges   ContractStatusHistory[]
   templatesCreated        Template[]
   templateVersionsCreated TemplateVersion[]
+  contractDocuments       ContractDocument[]
 
   @@map("users")
 }
@@ -110,6 +111,7 @@ model Organization {
   invitations           Invitation[]
   creation              OrganizationCreation?
   contracts             Contract[]
+  contractDocuments     ContractDocument[]
   tags                  Tag[]
   contractTags          ContractTag[]
   contractStatusHistory ContractStatusHistory[]
@@ -236,6 +238,7 @@ model Contract {
   createdBy         User                    @relation(fields: [createdById], references: [id], onDelete: Restrict)
   tags              ContractTag[]
   statusHistory     ContractStatusHistory[]
+  documents         ContractDocument[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, createdById, creationRequestId], map: "contracts_creation_intent_key")
@@ -291,4 +294,28 @@ model ContractStatusHistory {
   @@index([tenantId, contractId, changedAt])
   @@index([changedById])
   @@map("contract_status_history")
+}
+
+model ContractDocument {
+  id               String           @id @default(uuid()) @db.Uuid
+  tenantId         String           @map("tenant_id") @db.Uuid
+  contractId       String           @map("contract_id") @db.Uuid
+  versionNumber    Int              @map("version_number")
+  sourceType       DocumentSource   @map("source_type")
+  storageKey       String?          @map("storage_key")
+  originalFilename String?          @map("original_filename")
+  contentText      String?          @map("content_text")
+  contentJson      Json?            @map("content_json")
+  processingStatus ProcessingStatus @default(pending) @map("processing_status")
+  errorMessage     String?          @map("error_message")
+  createdById      String           @map("created_by") @db.Uuid
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization     Organization     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  contract         Contract         @relation(fields: [tenantId, contractId], references: [tenantId, id], onDelete: Restrict)
+  createdBy        User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, contractId, versionNumber])
+  @@index([createdById])
+  @@map("contract_documents")
 }
