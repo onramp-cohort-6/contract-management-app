@@ -1,6 +1,6 @@
 # Contracts CRUD: implementation plan
 
-Status: Account metadata CRUD and history are implemented. Documents, AI and templates remain separate work.
+Status: Account metadata CRUD, history and manual agreements are implemented. PDF ingestion, AI and templates remain separate work.
 
 ## Goal
 
@@ -10,22 +10,24 @@ Members of an account workspace can list and view contracts stored in PostgreSQL
 
 **Included:** contract details, tags, status changes with history, search, filters, sorting, pagination, role checks, tenant isolation, and the account-mode screens.
 
+**Completed:** Manual rich-text authoring, editing and versioned preview in account mode. See [architecture](ARCHITECTURE.md#manual-agreement-authoring).
+
 **Later work:** PDF upload and pasted text (`contract_documents` and RustFS), AI features, templates, dashboard figures, the scheduled expiry job, and the seed script. The seed script remains a course requirement.
 
 ## Demo behavior to carry over
 
-| Demo behavior                                                 | Account mode in this plan                                        |
-| ------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Viewers read, Editors create and edit, Owners also delete     | Same, enforced by the API                                        |
-| Title and counterparty required, expiry not before effective  | Same, checked in Zod and PostgreSQL                              |
-| Any status can change to any other, and each change is logged | Same, written in one transaction                                 |
-| Active with a past expiry date is saved as Expired by System  | Same on every write                                              |
-| Search on title and counterparty, any selected tag matches    | Same, run in SQL                                                 |
-| Sort by title, expiry date, or updated, 8 rows per page       | Same, with empty expiry dates last                               |
-| "Expiring soon" means Active and due within 30 days           | Same, sent as `status=active` plus an expiry range               |
-| A stale edit or deletion is rejected                          | Same, using a `version` number                                   |
-| Document, processing state, and AI panels                     | Hidden until documents are supported                             |
-| Value is free text                                            | Changed to a decimal amount, with a currency when a value is set |
+| Demo behavior                                                 | Account mode in this plan                                                   |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Viewers read, Editors create and edit, Owners also delete     | Same, enforced by the API                                                   |
+| Title and counterparty required, expiry not before effective  | Same, checked in Zod and PostgreSQL                                         |
+| Any status can change to any other, and each change is logged | Same, written in one transaction                                            |
+| Active with a past expiry date is saved as Expired by System  | Same on every write                                                         |
+| Search on title and counterparty, any selected tag matches    | Same, run in SQL                                                            |
+| Sort by title, expiry date, or updated, 8 rows per page       | Same, with empty expiry dates last                                          |
+| "Expiring soon" means Active and due within 30 days           | Same, sent as `status=active` plus an expiry range                          |
+| A stale edit or deletion is rejected                          | Same, using a `version` number                                              |
+| Document, processing state, and AI panels                     | Document tab supports manual agreements. Processing and AI remain deferred. |
+| Value is free text                                            | Changed to a decimal amount, with a currency when a value is set            |
 
 ## Implemented decisions
 
@@ -63,8 +65,8 @@ All routes sit under `/organizations/:organizationId` and reuse `requireAuth` an
 | `GET /tags`                     | Any member    | `200 { tags }` for the filter menu            |
 
 - **List query:** `search`, `status`, `tag` (repeatable), `expiryFrom`, `expiryTo`, `sort`, `direction`, `page`, `pageSize` (default 8, maximum 100).
-- **Create body:** `title`, `counterparty`, `status`, `effectiveDate`, `expiryDate`, `value`, `currency`, `paymentTerms`, `renewalTerms`, `notes`, `tags`. Account clients also send a UUID `requestId` for safe replay. Older callers may omit it.
-- **Update body:** any metadata field plus the required `version`. `null` clears an optional field.
+- **Create body:** `title`, `counterparty`, `status`, `effectiveDate`, `expiryDate`, `value`, `currency`, `paymentTerms`, `renewalTerms`, `notes`, `tags`. The optional document contains validated rich-text JSON. Account clients also send a UUID `requestId` for safe replay. Older callers may omit it.
+- **Update body:** any metadata field or the optional rich-text document plus the required `version`. `null` clears an optional field.
 - **Delete body:** `{ version }` from the last read.
 - **Formats:** dates are `YYYY-MM-DD`. Money is a decimal string, which avoids rounding in JavaScript.
 - **Errors:** `400` invalid input, `401` signed out, `403` wrong role, `404` missing, deleted, or in another tenant, `409` with code `contract_version_conflict` for a stale edit or deletion.
