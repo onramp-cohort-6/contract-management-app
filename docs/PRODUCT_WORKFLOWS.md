@@ -8,7 +8,7 @@ Register with your email address, confirm the code, and choose your password and
 
 Use **Members** to view the roster and **Settings** to view organization and profile information. Owners can edit organization settings, change member roles, remove members, and create or revoke invitations. Personal profile editing is unavailable in account mode.
 
-Use **Contracts** to search, filter and sort agreements. Open one to view its **Overview** and **History**. Owners and Editors can add and edit metadata, change status and manage tags and notes. Owners can also delete contracts. Viewers have read-only access. Document and AI workflows remain available in the demo.
+Use **Contracts** to search, filter and sort agreements. Open one to view its **Overview**, **Document** and **History**. Owners and Editors can add and edit metadata, change status and manage tags and notes. Owners can also delete contracts. Viewers have read-only access. Contract PDF uploads and AI workflows remain available in the demo.
 
 If saving a new contract is unconfirmed, reopen **Add contract** in the same tab and select **Retry creation**. For a stale edit, review your draft before selecting **Reload latest**. This discards the draft and fetches the current revision.
 
@@ -27,6 +27,10 @@ Any member can view their organization's roster. Owners can change roles, remove
 Owners can issue seven-day invitations for Owner, Editor, or Viewer access and inspect their status and expiration in the Invitations tab. Existing users sign in with the matching verified email and choose **Accept invitation**. New recipients choose **I have an invitation** on the sign-in screen, enter the code, and pick a password. They sign in separately after joining the inviting organization. The browser demo uses its own sample data.
 
 After an interrupted create, check the invitation list before making another attempt. A matching record may have come from another request. Review its status and dismiss the attempt when you are ready to continue. Mailpit shows local delivery. If delivery failed, revoke the pending invitation before issuing a replacement.
+
+## Write an account agreement
+
+Owners and Editors can add a contract with tracking details alone or select **Write agreement**. Use **Review details** to confirm the metadata, then save. Reopen the Document tab to preview or edit the agreement. Viewers can read the document. If a save conflicts with a newer revision, reload the latest contract before making further changes.
 
 ## Add and review a demo contract
 

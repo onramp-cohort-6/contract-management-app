@@ -194,7 +194,7 @@ Table contract_documents {
     (tenant_id, id) [unique]
     (tenant_id, contract_id, version_number) [unique]
   }
-  Note: 'Immutable content per version; processing fields can change. Highest version is current. PDF source retains private object key; pasted text is stored in content_text. content_json reserved for future editor.'
+  Note: 'Immutable content per version; processing fields can change. Highest version is current. PDF source retains private object key; pasted text is stored in content_text. Manual rich_text stores validated editor JSON and server-derived plain text. Only changed content creates a new version.'
 }
 
 Table template_versions {

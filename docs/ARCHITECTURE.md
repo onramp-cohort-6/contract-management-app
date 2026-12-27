@@ -2,7 +2,7 @@
 
 ## Implemented foundation
 
-Pactly adapts the [bootcamp starter](https://github.com/chrisshaddad/bootcamp-starter) to Express. The [logical ERD](Pactly_ERD.dbml) describes the proposed product model. The Prisma migrations cover identity, sessions, registration, organizations, memberships, invitations, organization creation requests, contracts, tags, contract status history, and versioned templates. Account mode supports contract metadata management, status history, and the template library.
+Pactly adapts the [bootcamp starter](https://github.com/chrisshaddad/bootcamp-starter) to Express. The [logical ERD](Pactly_ERD.dbml) describes the proposed product model. The Prisma migrations cover identity, sessions, registration, organizations, memberships, invitations, organization creation requests, contracts, tags, contract status history, versioned contract documents and versioned templates. Account mode supports contract metadata management, rich-text authoring, status history and the template library.
 
 | Area                 | Responsibility                                                                                                                      |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -146,7 +146,7 @@ Detail reads use a repeatable-read snapshot for the contract, tags and history. 
 
 ### Account contract management
 
-The account form uses React Hook Form and the shared Zod schema. It submits raw decimal strings and converts blank optional fields to null. The library and history share presentation with the demo. Account mode supports manual metadata entry only. Edit and delete dialogs retain the version the user reviewed. A conflict requires an explicit reload before another attempt.
+The account form uses React Hook Form and the shared Zod schema. It submits raw decimal strings and converts blank optional fields to null. The library and history share presentation with the demo. Account mode supports manual metadata entry and optional rich-text agreements. Edit and delete dialogs retain the version the user reviewed. A conflict requires an explicit reload before another attempt.
 
 The account contract provider owns an in-memory TanStack Query client keyed by session revision, organization and role. Keys include the user, revision, organization and resource, plus filters or contract ID where applicable. Leaving the scope clears the client. Mutations update or remove the affected detail and invalidate the tenant's lists and tags. Superseded reads check cancellation after acquiring the session lock. Mutations have no automatic retries.
 
@@ -169,6 +169,16 @@ PDF uploads will be staged and processed separately within the organization. AI 
 Records and simulated memberships live in one `sessionStorage` snapshot for the current browser tab. Membership records drive demo permissions, and the role selector previews only roles at or below the current membership. Demo invitations stay in the browser.
 
 PDF bytes live in origin-wide IndexedDB. Saves stage a key, store the PDF, then persist the record. The existing demo checks revisions before sensitive updates. Retired PDFs remain readable because another tab may still reference them. Failed or interrupted writes can leave staged keys or blobs. See [browser storage retention](../README.md#demo-pdf-retention) and [rollback](../README.md#demo-session-rollback).
+
+## Manual agreement authoring
+
+Account workspaces support optional Tiptap agreements. Owners and Editors can write during creation or from the Document tab. Members can read the current agreement. Metadata-only records remain valid. The demo uses its own text and PDF workflow.
+
+Deploy the contract_documents migration before the updated API, then deploy the web client. POST and PATCH accept an optional document. Omission preserves existing content. Creation replay includes the validated document in the digest. A document edit uses the observed contract version and the same transaction and locks as metadata. Identical JSON does not create a new document version. Status history remains separate.
+
+GET /organizations/:organizationId/contracts/:contractId/document returns the contract version and the latest document or null. Lists and ordinary detail responses exclude the body. The API checks current membership and excludes deleted contracts. Rich text is stored in PostgreSQL as JSONB with server-derived text and completed processing status. Future PDF ingestion can use the same version sequence with a separate source type and private object key.
+
+Only paragraphs, headings (levels 1 to 3), line breaks, bold, italic, underline and up to two list levels are supported. The document is limited to 60,000 UTF-16 code units including derived list markers and separators. The entire UTF-8 JSON request remains limited to 100 KiB. The tab stores the exact pending creation request before sending it. If storage is unavailable, creation stops before dispatch. A lost response can be retried with the same payload and ID.
 
 ## Backend integration checklist
 
