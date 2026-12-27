@@ -15,7 +15,7 @@ const maxJsonBytes = 100 * 1024
 function checkRequestSize(body: string) {
   if (new TextEncoder().encode(body).byteLength > maxJsonBytes)
     throw new ApiError(
-      'This contract exceeds the 100 KB request limit. Shorten the notes or terms and try again.',
+      'This contract exceeds the 100 KB request limit. Shorten the agreement, notes or terms and try again.',
     )
 }
 
@@ -71,7 +71,13 @@ export async function saveContract(
       )
     if (!change.pending) checkRequestSize(body)
     // Persist before dispatch. Reopening an uncertain creation uses exactly this payload.
-    sessionStorage.setItem(key, body)
+    try {
+      sessionStorage.setItem(key, body)
+    } catch {
+      throw new ApiError(
+        'This tab could not save the creation request. Free up browser storage and try again.',
+      )
+    }
     try {
       const { contract } = await request((api) =>
         api.createContract(organizationId, intent),

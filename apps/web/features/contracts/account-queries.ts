@@ -15,6 +15,7 @@ export function contractKeys(scope: ContractScope) {
     lists,
     list: (query: ContractQuery) => [...lists, query] as const,
     tags: [...root, 'tags'] as const,
+    document: (id: string) => [...root, 'document', id] as const,
     detail: (id: string) => [...root, 'detail', id] as const,
   }
 }
@@ -54,6 +55,23 @@ export function listOptions(
         return result
       })
     },
+  })
+}
+
+export function documentOptions(
+  scope: ContractScope,
+  request: AccountRequest,
+  id: string,
+) {
+  return queryOptions({
+    queryKey: contractKeys(scope).document(id),
+    queryFn: ({ signal }) =>
+      request(async (api) => {
+        signal.throwIfAborted()
+        const result = await api.contractDocument(scope.organizationId, id)
+        signal.throwIfAborted()
+        return result
+      }),
   })
 }
 
@@ -110,6 +128,9 @@ export async function refreshContracts(
 ) {
   const keys = contractKeys(scope)
   const detail = keys.detail(id)
+  const document = keys.document(id)
+  if (saved) void client.invalidateQueries({ queryKey: document })
+  else client.removeQueries({ queryKey: document })
   void client.cancelQueries({ queryKey: detail })
   if (saved) client.setQueryData(detail, saved)
   else client.removeQueries({ queryKey: detail })

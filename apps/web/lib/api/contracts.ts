@@ -1,4 +1,5 @@
 import {
+  contractDocumentResponseSchema,
   contractListQuerySchema,
   contractListResponseSchema,
   tagListResponseSchema,
@@ -58,6 +59,16 @@ export function contractsEndpoints(request: Request) {
         noContent,
         input(deleteContractRequestSchema, { version }),
         'DELETE',
+      )
+    },
+    contractDocument: (organizationId: string, contractId: string) => {
+      const ids = input(contractParamsSchema, { organizationId, contractId })
+      return request(
+        organizationPath(ids.organizationId) +
+          '/contracts/' +
+          ids.contractId +
+          '/document',
+        contractDocumentResponseSchema,
       )
     },
     contract: (organizationId: string, contractId: string) => {

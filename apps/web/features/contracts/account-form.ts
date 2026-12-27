@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { JSONContent } from '@tiptap/react'
 import {
   createContractRequestSchema,
   type ContractRecord,
@@ -39,6 +40,11 @@ const fieldNames: Record<string, string> = {
 // back to the existing metadata controls.
 export const accountFormSchema = z
   .object({
+    document: z
+      .custom<JSONContent>(
+        (value) => typeof value === 'object' && value !== null,
+      )
+      .optional(),
     title: z.string(),
     counterparty: z.string(),
     status: contractStatusSchema,
@@ -53,6 +59,7 @@ export const accountFormSchema = z
   })
   .transform((fields, ctx) => {
     const result = createContractRequestSchema.safeParse({
+      ...(fields.document !== undefined && { document: fields.document }),
       title: fields.title,
       counterparty: fields.counterparty,
       status: accountStatuses[fields.status],

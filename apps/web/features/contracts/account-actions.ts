@@ -1,5 +1,10 @@
-import type { ContractRecord, ContractSummary } from '@pactly/contracts'
+import type {
+  ContractRecord,
+  ContractSummary,
+  RichText,
+} from '@pactly/contracts'
 export type ContractActions = {
+  editDocument?: (record: ContractRecord, content: RichText | null) => void
   add?: () => void
   edit?: (record: Pick<ContractSummary, 'id'> | ContractRecord) => void
   remove?: (record: Pick<ContractSummary, 'id' | 'version'>) => void
