@@ -17,6 +17,7 @@ import {
   saveContract,
 } from '../features/contracts/account-mutations'
 import {
+  documentOptions,
   contractKeys,
   listOptions,
   loadContractForEdit,
@@ -451,4 +452,91 @@ test('the rolling expiry query changes at UTC midnight without changing ordinary
     listOptions(scope, request, query, before).queryKey,
     listOptions(scope, request, query, after).queryKey,
   )
+})
+
+test('document creation retries preserve the exact formatting and request ID', async (t) => {
+  const entries = storage(t)
+  const document = {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'Terms', marks: [{ type: 'underline' }] },
+        ],
+      },
+    ],
+  }
+  const values = accountFormSchema.parse({ ...fields, document })
+  const sent: string[] = []
+  const api = createApiClient('http://localhost:4001', async (_, init) => {
+    sent.push(String(init?.body))
+    if (sent.length === 1) throw new Error('lost response')
+    return Response.json({ contract: record })
+  })
+  const create = (pending?: CreateContractIntent) =>
+    saveContract((run) => run(api), scope.organizationId, 'intent', {
+      type: 'create',
+      values,
+      pending,
+    })
+  await assert.rejects(create(), /could not be reached/)
+  const pending = pendingCreation('intent')
+  assert.deepEqual(pending?.document, document)
+  await create(pending)
+  assert.equal(sent[0], sent[1])
+  assert.equal(entries.size, 0)
+  const large = accountFormSchema.parse({
+    ...fields,
+    document: {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: '\u20ac'.repeat(40000) }],
+        },
+      ],
+    },
+  })
+  await assert.rejects(
+    saveContract((run) => run(api), scope.organizationId, 'intent', {
+      type: 'create',
+      values: large,
+    }),
+    /100 KB/,
+  )
+  assert.equal(entries.size, 0)
+  t.mock.method(sessionStorage, 'setItem', () => {
+    throw new Error('quota')
+  })
+  await assert.rejects(create(), /browser storage/)
+  assert.equal(sent.length, 2)
+})
+
+test('document queries are scoped and invalidated on edits and removed on deletion', async (t) => {
+  const client = createAccountQueryClient()
+  t.after(() => client.clear())
+  const api = createApiClient('http://localhost:4001', async (url) => {
+    assert.equal(
+      new URL(String(url)).pathname,
+      '/organizations/' +
+        scope.organizationId +
+        '/contracts/' +
+        record.id +
+        '/document',
+    )
+    return Response.json({ contractVersion: record.version, document: null })
+  })
+  const options = documentOptions(scope, (run) => run(api), record.id)
+  await client.fetchQuery(options)
+  const other = contractKeys({
+    ...scope,
+    organizationId: randomUUID(),
+  }).document(record.id)
+  client.setQueryData(other, { contractVersion: 1, document: null })
+  await refreshContracts(client, scope, record.id, record)
+  assert.equal(client.getQueryState(options.queryKey)?.isInvalidated, true)
+  assert.equal(client.getQueryState(other)?.isInvalidated, false)
+  await refreshContracts(client, scope, record.id)
+  assert.equal(client.getQueryData(options.queryKey), undefined)
 })

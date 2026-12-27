@@ -56,7 +56,7 @@ test('the account overview shows every saved contract detail', () => {
     'Last updated Feb 3, 2027',
   ])
     assert.ok(markup.includes(text), text)
-  // Documents and AI are not connected to account workspaces.
+  // The account overview omits demo processing and analysis controls.
   assert.doesNotMatch(markup, /AI-extracted|Processing|Download/)
 })
 

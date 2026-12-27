@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { startHttpServer } from './http-server.js'
 import { test } from 'node:test'
 import {
+  contractDocumentResponseSchema,
   contractListResponseSchema,
   contractResponseSchema,
   tagListResponseSchema,
@@ -66,6 +67,7 @@ test('contracts with PostgreSQL', async (t) => {
     try {
       const where = { tenantId: { in: organizationIds } }
       await db.$transaction([
+        db.contractDocument.deleteMany({ where }),
         db.contractStatusHistory.deleteMany({ where }),
         db.contractTag.deleteMany({ where }),
         db.tag.deleteMany({ where }),
@@ -183,6 +185,173 @@ test('contracts with PostgreSQL', async (t) => {
     assert.equal(response.status, 200)
     return tagListResponseSchema.parse(await response.json()).tags
   }
+
+  await t.test(
+    'document versions are tenant scoped, atomic, immutable and idempotent',
+    async () => {
+      const org = await workspace('documents')
+      const foreign = await workspace('foreign-documents')
+      const document = {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'Confidential', marks: [{ type: 'bold' }] },
+            ],
+          },
+        ],
+      }
+      const body = { ...minimal, document, requestId: randomUUID() }
+      const created = await create(org, body, editor)
+      const path = '/contracts/' + created.id
+      const read = async () => {
+        const response = await request(org, path + '/document', viewer)
+        assert.equal(response.status, 200)
+        return contractDocumentResponseSchema.parse(await response.json())
+      }
+      assert.deepEqual(await read(), {
+        contractVersion: 1,
+        document: { versionNumber: 1, content: document },
+      })
+      assert.equal(await status(foreign, path + '/document', owner), 404)
+      assert.equal(await status(org, path + '/document', outsider), 404)
+      assert.equal(
+        await status(org, path, viewer, 'PATCH', { version: 1, document }),
+        403,
+      )
+      assert.equal(await status(org, '/contracts', viewer, 'POST', body), 403)
+      assert.equal(await status(org, '/contracts', editor, 'POST', body), 200)
+      assert.equal(
+        await status(org, '/contracts', editor, 'POST', {
+          ...body,
+          document: {
+            ...document,
+            content: [
+              {
+                type: 'paragraph',
+                content: [{ type: 'text', text: 'Changed' }],
+              },
+            ],
+          },
+        }),
+        409,
+      )
+      assert.equal(
+        JSON.stringify(await list(org)).includes('Confidential'),
+        false,
+      )
+      // A history conflict after the document insert must roll back the whole save.
+      const conflict = await db.contractStatusHistory.create({
+        data: {
+          tenantId: org,
+          contractId: created.id,
+          contractVersion: 2,
+          previousStatus: 'draft',
+          newStatus: 'active',
+          changedById: owner.id,
+          changedAt: new Date(),
+        },
+      })
+      try {
+        assert.equal(
+          await status(org, path, editor, 'PATCH', {
+            version: 1,
+            status: 'active',
+            title: 'Should roll back',
+            document: {
+              type: 'doc',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'Uncommitted' }],
+                },
+              ],
+            },
+          }),
+          500,
+        )
+      } finally {
+        await db.contractStatusHistory.delete({ where: { id: conflict.id } })
+      }
+      assert.deepEqual(
+        await contractFrom(await request(org, path, viewer), 200),
+        created,
+      )
+      assert.deepEqual(await read(), {
+        contractVersion: 1,
+        document: { versionNumber: 1, content: document },
+      })
+      const metadata = await update(org, created.id, {
+        version: 1,
+        title: 'Renamed',
+      })
+      const unchanged = await update(org, created.id, {
+        version: metadata.version,
+        document,
+      })
+      assert.equal((await read()).document?.versionNumber, 1)
+      const changed = (text: string) => ({
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+      })
+      const writes = await Promise.all(
+        ['First', 'Second'].map((text) =>
+          status(org, path, editor, 'PATCH', {
+            version: unchanged.version,
+            document: changed(text),
+            notes: text,
+          }),
+        ),
+      )
+      assert.deepEqual(writes.sort(), [200, 409])
+      const current = await contractFrom(await request(org, path, viewer), 200)
+      assert.deepEqual(current.history, created.history)
+      assert.deepEqual(await read(), {
+        contractVersion: current.version,
+        document: { versionNumber: 2, content: changed(current.notes!) },
+      })
+      const versions = await db.contractDocument.findMany({
+        where: { tenantId: org, contractId: created.id },
+        orderBy: { versionNumber: 'asc' },
+      })
+      assert.deepEqual(
+        versions.map((v) => v.contentText),
+        ['Confidential', current.notes],
+      )
+      assert.deepEqual(versions[0].contentJson, document)
+      assert.equal(
+        await status(org, path, owner, 'DELETE', { version: current.version }),
+        204,
+      )
+      assert.equal(await status(org, path + '/document', viewer), 404)
+      const empty = await create(org)
+      const response = await request(
+        org,
+        '/contracts/' + empty.id + '/document',
+        viewer,
+      )
+      assert.deepEqual(await response.json(), {
+        contractVersion: 1,
+        document: null,
+      })
+      assert.equal(
+        await status(org, '/contracts', owner, 'POST', {
+          ...minimal,
+          document: changed('\u20ac'.repeat(40000)),
+        }),
+        413,
+      )
+      assert.equal(
+        await status(org, '/contracts', owner, 'POST', {
+          ...minimal,
+          document,
+          contentText: 'spoofed',
+        }),
+        400,
+      )
+    },
+  )
 
   await t.test(
     'a contract can be created, read, edited and deleted',
