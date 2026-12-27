@@ -79,6 +79,18 @@ export function createContractRouter(
       res.json({ contract })
     },
   )
+  router.get<Params, unknown, unknown, unknown, TenantLocals>(
+    '/:organizationId/contracts/:contractId/document',
+    memberOnly,
+    async (req, res) => {
+      res.json(
+        await contracts.document(
+          res.locals.organization.id,
+          contractId(req.params),
+        ),
+      )
+    },
+  )
   router.patch<Params, unknown, unknown, unknown, TenantLocals>(
     '/:organizationId/contracts/:contractId',
     ...writersOnly,
