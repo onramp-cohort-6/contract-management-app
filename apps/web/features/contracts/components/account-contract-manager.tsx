@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRouter, useSearchParams } from 'next/navigation'
 import type {
   ContractRecord,
+  RichText,
   ContractSummary,
   CreateContractIntent,
   MembershipRole,
@@ -33,7 +34,7 @@ import { AccountContractView } from './account-contract-view'
 
 type Dialog =
   | { type: 'create'; pending?: CreateContractIntent }
-  | { type: 'edit'; original: ContractRecord }
+  | { type: 'edit'; original: ContractRecord; document?: RichText | null }
   | Extract<ContractChange, { type: 'status' | 'delete' }>
 
 export function AccountContractManager({
@@ -177,6 +178,9 @@ export function AccountContractManager({
         }
       : undefined,
     edit: canEdit ? edit : undefined,
+    editDocument: canEdit
+      ? (original, document) => show({ type: 'edit', original, document })
+      : undefined,
     remove: owner
       ? (original) => show({ type: 'delete', original })
       : undefined,
@@ -188,6 +192,9 @@ export function AccountContractManager({
     if (!dialog || dialog.type === 'create') return
     const keys = contractKeys(scope)
     void client.invalidateQueries({ queryKey: keys.detail(dialog.original.id) })
+    void client.invalidateQueries({
+      queryKey: keys.document(dialog.original.id),
+    })
     void client.invalidateQueries({ queryKey: keys.lists })
     show(null)
   }
@@ -215,6 +222,7 @@ export function AccountContractManager({
               ? dialog.pending?.requestId
               : dialog.original.id
           }
+          initialDocument={dialog.type === 'edit' ? dialog.document : undefined}
           initial={dialog.type === 'edit' ? dialog.original : undefined}
           pending={dialog.type === 'create' ? dialog.pending : undefined}
           onClose={close}

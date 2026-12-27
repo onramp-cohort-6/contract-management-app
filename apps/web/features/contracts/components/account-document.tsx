@@ -1,0 +1,89 @@
+'use client'
+import { useEffect, useRef } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import type { ContractRecord } from '@pactly/contracts'
+import { Card } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { ApiError, errorMessage } from '@/lib/api-client'
+import type { AccountRequest } from '@/features/auth/session-client'
+import type { ContractActions } from '../account-actions'
+import { documentOptions, type ContractScope } from '../account-queries'
+import { AgreementEditor } from './agreement-editor'
+import { LoadFailure } from './load-failure'
+
+export function AccountDocument({
+  contract,
+  scope,
+  request,
+  reconcile,
+  edit,
+  reload,
+}: {
+  contract: ContractRecord
+  scope: ContractScope
+  request: AccountRequest
+  reconcile: () => Promise<void>
+  edit: ContractActions['editDocument']
+  reload: () => void
+}) {
+  const query = useQuery(documentOptions(scope, request, contract.id))
+  const reconciled = useRef(false)
+  const status =
+    query.error instanceof ApiError ? query.error.status : undefined
+  useEffect(() => {
+    if (!status) reconciled.current = false
+    if (
+      !reconciled.current &&
+      (status === 401 || status === 403 || status === 404)
+    ) {
+      reconciled.current = true
+      void reconcile()
+    }
+  }, [status, reconcile])
+  if (query.error)
+    return (
+      <LoadFailure
+        message={errorMessage(query.error)}
+        onRetry={() => void query.refetch()}
+      />
+    )
+  if (!query.data || !query.isFetchedAfterMount || query.fetchStatus !== 'idle')
+    return <p role="status">Loading document…</p>
+  if (query.data.contractVersion !== contract.version)
+    return (
+      <LoadFailure
+        message="This contract has changed. Reload it to view the latest document."
+        onRetry={reload}
+      />
+    )
+  const { document } = query.data
+  return (
+    <Card className="space-y-4 p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-semibold">
+          {document
+            ? 'Agreement · Version ' + document.versionNumber
+            : 'No agreement yet'}
+        </h2>
+        {edit && (
+          <Button
+            variant="outline"
+            onClick={() => edit(contract, document?.content ?? null)}
+          >
+            {document ? 'Edit agreement' : 'Write agreement'}
+          </Button>
+        )}
+      </div>
+      {document ? (
+        <AgreementEditor
+          key={document.versionNumber}
+          content={document.content}
+        />
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          This contract contains tracking details only.
+        </p>
+      )}
+    </Card>
+  )
+}

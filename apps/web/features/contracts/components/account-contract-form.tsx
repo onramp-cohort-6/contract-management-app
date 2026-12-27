@@ -3,6 +3,8 @@
 import { useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
+import { richTextSchema, type RichText } from '@pactly/contracts'
+import { AgreementEditor } from './agreement-editor'
 import type {
   ContractRecord,
   CreateContractIntent,
@@ -21,6 +23,7 @@ import { ContractMetadataFields } from './contract-metadata-fields'
 
 export function AccountContractForm({
   initial,
+  initialDocument,
   pending,
   onSave,
   onClose,
@@ -29,6 +32,7 @@ export function AccountContractForm({
   onReload,
 }: {
   initial?: ContractRecord
+  initialDocument?: RichText | null
   pending?: CreateContractIntent
   onSave: (values: CreateContractRequest) => Promise<void>
   onClose: () => void
@@ -36,48 +40,88 @@ export function AccountContractForm({
   conflict: boolean
   onReload: () => void
 }) {
-  const [discard, setDiscard] = useState(false)
+  const [writing, setWriting] = useState(
+    initialDocument !== undefined || Boolean(pending?.document),
+  )
+  const [documentError, setDocumentError] = useState('')
+  const [discard, setDiscard] = useState<'agreement' | 'contract'>()
   const saving = useRef(false)
   const { watch, setValue, handleSubmit, formState } = useForm({
     resolver: zodResolver(accountFormSchema),
-    defaultValues: pending
-      ? intentDefaults(pending)
-      : contractDefaults(initial),
+    defaultValues: {
+      ...(pending ? intentDefaults(pending) : contractDefaults(initial)),
+      document: pending?.document ?? initialDocument ?? undefined,
+    },
   })
   const { isDirty, isSubmitting, errors, isSubmitted } = formState
+  const document = watch('document')
+  const review = () => {
+    const draft = richTextSchema.safeParse(document)
+    if (!draft.success) {
+      setDocumentError(
+        draft.error.issues[0]?.message ?? 'Check the agreement text.',
+      )
+      return
+    }
+    setDocumentError('')
+    setWriting(false)
+  }
   const close = () => {
     if (saving.current) return
-    if (isDirty && !pending) setDiscard(true)
+    if (isDirty && !pending) setDiscard('contract')
     else onClose()
+  }
+  const useDetailsOnly = () => {
+    setValue('document', undefined, { shouldDirty: true })
+    setWriting(false)
+    setDocumentError('')
+    setDiscard(undefined)
   }
   if (discard)
     return (
       <ConfirmationDialog
-        title="Discard changes?"
-        description="Your unsaved changes will be lost."
+        title={
+          discard === 'agreement' ? 'Discard agreement?' : 'Discard changes?'
+        }
+        description={
+          discard === 'agreement'
+            ? 'The agreement text will be lost. Your tracking details will be kept.'
+            : 'Your unsaved changes will be lost.'
+        }
         confirmLabel="Discard changes"
         destructive
-        onClose={() => setDiscard(false)}
-        onConfirm={onClose}
+        onClose={() => setDiscard(undefined)}
+        onConfirm={discard === 'agreement' ? useDetailsOnly : onClose}
       />
     )
   return (
     <Modal
       title={initial ? 'Edit contract' : 'Add a contract'}
-      description="Enter contract details manually. Documents and AI are unavailable in account workspaces."
+      description={
+        writing
+          ? 'Write the agreement, then review the contract details.'
+          : 'Confirm the details used to track this contract.'
+      }
       onClose={close}
     >
       <form
         noValidate
-        onSubmit={handleSubmit(async (values) => {
-          if (saving.current || conflict) return
-          saving.current = true
-          try {
-            await onSave(values)
-          } finally {
-            saving.current = false
-          }
-        })}
+        onSubmit={
+          writing
+            ? (event) => {
+                event.preventDefault()
+                review()
+              }
+            : handleSubmit(async (values) => {
+                if (saving.current || conflict) return
+                saving.current = true
+                try {
+                  await onSave(values)
+                } finally {
+                  saving.current = false
+                }
+              })
+        }
       >
         <div className={modalBodyClass}>
           {pending && (
@@ -86,24 +130,58 @@ export function AccountContractForm({
               contract without creating a duplicate.
             </p>
           )}
-          <ContractMetadataFields
-            account
-            contract={watch()}
-            errors={errors}
-            disabled={isSubmitting || Boolean(pending)}
-            onFieldChange={(key, value) =>
-              setValue(key, value, {
-                shouldDirty: true,
-                shouldValidate: isSubmitted,
-              })
-            }
-            onCurrencyChange={(currency) =>
-              setValue('currency', currency, {
-                shouldDirty: true,
-                shouldValidate: isSubmitted,
-              })
-            }
-          />
+          {writing ? (
+            <>
+              <AgreementEditor
+                content={document}
+                disabled={isSubmitting || Boolean(pending)}
+                onChange={
+                  pending
+                    ? undefined
+                    : (value) => {
+                        setValue('document', value, { shouldDirty: true })
+                        setDocumentError('')
+                      }
+                }
+              />
+              {documentError && (
+                <p role="alert" className="mt-2 text-sm text-destructive">
+                  {documentError}
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              {(!initial || initialDocument !== undefined) && (
+                <Button
+                  variant="outline"
+                  className="mb-4"
+                  disabled={isSubmitting}
+                  onClick={() => setWriting(true)}
+                >
+                  {document ? 'Review agreement' : 'Write agreement'}
+                </Button>
+              )}
+              <ContractMetadataFields
+                account
+                contract={watch()}
+                errors={errors}
+                disabled={isSubmitting || Boolean(pending)}
+                onFieldChange={(key, value) =>
+                  setValue(key, value, {
+                    shouldDirty: true,
+                    shouldValidate: isSubmitted,
+                  })
+                }
+                onCurrencyChange={(currency) =>
+                  setValue('currency', currency, {
+                    shouldDirty: true,
+                    shouldValidate: isSubmitted,
+                  })
+                }
+              />
+            </>
+          )}
           {error && (
             <p
               role="alert"
@@ -118,7 +196,21 @@ export function AccountContractForm({
           <Button variant="outline" disabled={isSubmitting} onClick={close}>
             {pending ? 'Close' : 'Cancel'}
           </Button>
-          {conflict ? (
+          {writing ? (
+            <>
+              {!initial && !pending && (
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    document ? setDiscard('agreement') : useDetailsOnly()
+                  }
+                >
+                  Use details only
+                </Button>
+              )}
+              <Button type="submit">Review details</Button>
+            </>
+          ) : conflict ? (
             <Button disabled={isSubmitting} onClick={onReload}>
               Reload latest
             </Button>

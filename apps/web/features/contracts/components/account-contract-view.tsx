@@ -15,6 +15,7 @@ import { Card } from '@/components/ui/card'
 import { ApiError, errorMessage } from '@/lib/api-client'
 import { readContractQuery } from '../contract-query'
 import { contractHref } from '../contract-routes'
+import { AccountDocument } from './account-document'
 import { AccountContractDetail } from './account-contract-detail'
 import { ContractDetailSkeleton } from './contract-detail-skeleton'
 import { LoadFailure } from './load-failure'
@@ -97,6 +98,16 @@ export function AccountContractView({
         contract={contract}
         backHref={backHref}
         actions={actions}
+        document={
+          <AccountDocument
+            contract={contract}
+            scope={scope}
+            request={request}
+            reconcile={reconcile}
+            edit={actions.editDocument}
+            reload={() => void detail.refetch()}
+          />
+        }
       />
     </>
   )
