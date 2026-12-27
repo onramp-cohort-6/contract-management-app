@@ -21,6 +21,7 @@ import {
   detailResponse,
   readContract,
 } from './records.js'
+import { appendDocument, currentDocument } from './documents.js'
 import { replaceTags } from './tags.js'
 import { contractFilter, contractOrder } from './filters.js'
 import { replayCreation } from './creation-replay.js'
@@ -106,18 +107,22 @@ export function createContractService(db: Database) {
       return detailResponse(row)
     },
 
+    document: (tenantId: string, contractId: string) =>
+      currentDocument(db, tenantId, contractId),
+
     async create(
       tenantId: string,
       actorId: string,
       {
         requestId,
         tags,
+        document,
         ...input
       }: CreateContractRequest & { requestId?: string },
     ) {
       const creationDigest = requestId
         ? createHash('sha256')
-            .update(JSON.stringify({ ...input, tags }))
+            .update(JSON.stringify({ ...input, tags, document }))
             .digest('hex')
         : undefined
       const access = { roles: contractWriters, lock: 'share' as const }
@@ -146,6 +151,8 @@ export function createContractService(db: Database) {
               },
               select: { id: true, version: true },
             })
+            if (document)
+              await appendDocument(tx, tenantId, id, actorId, document)
             await replaceTags(tx, tenantId, id, tags)
             await recordStatus(tx, {
               tenantId,
@@ -190,7 +197,7 @@ export function createContractService(db: Database) {
       tenantId: string,
       actorId: string,
       contractId: string,
-      { version, tags, ...changes }: UpdateContractRequest,
+      { version, tags, document, ...changes }: UpdateContractRequest,
     ): Promise<ContractRecord> {
       return withOrganizationRole(
         db,
@@ -234,6 +241,8 @@ export function createContractService(db: Database) {
             },
             select: { version: true },
           })
+          if (document)
+            await appendDocument(tx, tenantId, contractId, actorId, document)
           if (tags) await replaceTags(tx, tenantId, contractId, tags)
           await recordStatus(tx, {
             tenantId,

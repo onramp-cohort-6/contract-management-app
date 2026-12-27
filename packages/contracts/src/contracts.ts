@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { richTextSchema } from './documents.js'
 import { persistedText } from './common.js'
 import { organizationParamsSchema } from './organizations.js'
 export const contractStatusSchema = z.enum([
@@ -54,6 +55,7 @@ const optionalContractText = (max: number) =>
     .optional()
 
 const contractFields = {
+  document: richTextSchema.optional(),
   title: persistedText.trim().min(1).max(250),
   counterparty: persistedText.trim().min(1).max(250),
   effectiveDate: contractDateSchema.nullable().optional(),
