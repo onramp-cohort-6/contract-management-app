@@ -1,0 +1,62 @@
+// A single blank page with a comment in its content stream. Calculate offsets
+// after choosing the line endings so the CRLF fixture has a valid index too.
+export function pdf(label: string, newline = '\n', streamIndex = false) {
+  let document = '%PDF-1.7' + newline
+  const offsets: number[] = []
+  const content = '%' + label + newline
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents 4 0 R >>',
+    `<< /Length ${String(content.length).padStart(8, '0')} >>${newline}stream${newline}${content}endstream`,
+  ]
+  for (const [index, object] of objects.entries()) {
+    offsets.push(document.length)
+    document += [`${index + 1} 0 obj`, object, 'endobj', ''].join(newline)
+  }
+  const start = document.length
+  const trailer =
+    'startxref' +
+    newline +
+    String(start).padStart(8, '0') +
+    newline +
+    '%%EOF' +
+    newline
+  if (streamIndex) {
+    // /W [1 4 2] encodes the entry type, byte offset and generation.
+    const entries = [...offsets, start].map(
+      (offset) => '01' + offset.toString(16).padStart(8, '0') + '0000',
+    )
+    const data = '0000000000ffff' + entries.join('') + '>'
+    return (
+      document +
+      [
+        '5 0 obj',
+        `<< /Type /XRef /Size 6 /Root 1 0 R /W [1 4 2] /Filter /ASCIIHexDecode /Length ${data.length} >>`,
+        'stream',
+        data,
+        'endstream',
+        'endobj',
+        trailer,
+      ].join(newline)
+    )
+  }
+  // Each classic xref entry occupies 20 bytes, including the line ending.
+  const padding = newline === '\n' ? ' ' : ''
+  return (
+    document +
+    [
+      'xref',
+      '0 5',
+      '0000000000 65535 f' + padding,
+      ...offsets.map(
+        (offset) => `${String(offset).padStart(10, '0')} 00000 n${padding}`,
+      ),
+      'trailer',
+      '<< /Size 5 /Root 1 0 R >>',
+      trailer,
+    ].join(newline)
+  )
+}
+
+export const malformedPdf = '%PDF-1.7\nbody\nstartxref\n0\n%%EOF\n'
