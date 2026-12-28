@@ -31,6 +31,8 @@ assert(
 )
 const origin = 'https://app.example.com'
 const maxPdfBytes = 20 * 1024 * 1024
+const pdfTrailer = '\nstartxref\n0\n%%EOF\n'
+const pdf = (label: string) => `%PDF-1.4 ${label}${pdfTrailer}`
 // A new bucket name keeps the suite away from existing objects.
 const storageEnv = readStorageEnv({
   S3_ENDPOINT: process.env.TEST_S3_ENDPOINT,
@@ -183,7 +185,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
     return form
   }
   function pdfForm(
-    content: Buffer<ArrayBuffer> = Buffer.from('%PDF-1.4 fixture'),
+    content: Buffer<ArrayBuffer> = Buffer.from(pdf('fixture')),
     filename = 'agreement.pdf',
   ) {
     const form = new FormData()
@@ -428,6 +430,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
       const org = await workspace('pdf', { userId: editor.id, role: 'editor' })
       const content = Buffer.alloc(maxPdfBytes)
       content.write('%PDF-1.4')
+      content.write(pdfTrailer, maxPdfBytes - pdfTrailer.length)
       const response = await create(
         org.id,
         pdfForm(content, 'Accord Montréal.pdf'),
@@ -467,7 +470,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
       textWithFile.set('sourceType', 'text')
       textWithFile.set('contentText', 'Text')
       const twoFiles = pdfForm()
-      twoFiles.append('file', new Blob(['%PDF-']), 'second.pdf')
+      twoFiles.append('file', new Blob([pdf('second')]), 'second.pdf')
       const oversized = Buffer.alloc(maxPdfBytes + 1)
       oversized.write('%PDF-1.4')
       for (const [label, body, status] of [
@@ -483,7 +486,9 @@ test('templates with PostgreSQL and RustFS', async (t) => {
         ['two files', twoFiles, 400],
         ['empty file', pdfForm(Buffer.alloc(0)), 400],
         ['wrong content', pdfForm(Buffer.from('not a PDF')), 400],
-        ['long filename', pdfForm(undefined, 'x'.repeat(256)), 400],
+        ['truncated PDF', pdfForm(Buffer.from('%PDF-1.4')), 400],
+        ['wrong extension', pdfForm(undefined, 'page.html'), 400],
+        ['long filename', pdfForm(undefined, `${'x'.repeat(252)}.pdf`), 400],
         ['oversized file', pdfForm(oversized), 413],
       ] as const) {
         const response = await create(org.id, body, owner.cookie)
@@ -607,8 +612,15 @@ test('templates with PostgreSQL and RustFS', async (t) => {
         { userId: viewer.id, role: 'viewer' },
       )
       const pasted = await created(org.id, { ...text, name: 'Accord / été' })
-      // The declared type must not follow the uploaded filename.
-      const pdf = await created(org.id, pdfForm(undefined, 'page.html'))
+      const uploaded = await created(org.id, pdfForm())
+      // Names saved before uploads required a PDF extension may be unsafe.
+      assert(uploaded.latestVersion)
+      const originalFilename = 'page<1>.html'
+      await db.templateVersion.update({
+        where: { id: uploaded.latestVersion.id },
+        data: { originalFilename },
+      })
+      uploaded.latestVersion.originalFilename = originalFilename
       for (const [template, contentText, type, filename, content] of [
         [
           pasted,
@@ -618,11 +630,11 @@ test('templates with PostgreSQL and RustFS', async (t) => {
           'Reference agreement',
         ],
         [
-          pdf,
+          uploaded,
           null,
           'application/pdf',
-          'filename=page.html',
-          '%PDF-1.4 fixture',
+          'filename=page-1-.html.pdf',
+          pdf('fixture'),
         ],
       ] as const) {
         const view = await send('GET', org.id, `/${template.id}`, viewer.cookie)
@@ -724,8 +736,8 @@ test('templates with PostgreSQL and RustFS', async (t) => {
         expectedUpdatedAt: current.updatedAt,
         contentText: 'Second text',
       })
-      const third = await change(pdfChange(current.updatedAt, '%PDF-third'))
-      const fourth = await change(pdfChange(current.updatedAt, '%PDF-fourth'))
+      const third = await change(pdfChange(current.updatedAt, pdf('third')))
+      const fourth = await change(pdfChange(current.updatedAt, pdf('fourth')))
       assert(third && fourth)
       assert.equal(current.name, 'Renamed')
       const versions = await db.templateVersion.findMany({
@@ -749,15 +761,32 @@ test('templates with PostgreSQL and RustFS', async (t) => {
       )
       assert.equal(
         (await stored(org.id, third.id))?.body.toString(),
-        '%PDF-third',
+        pdf('third'),
       )
-      const download = await send(
-        'GET',
-        org.id,
-        `/${current.id}/download`,
-        owner.cookie,
-      )
-      assert.equal(await download.text(), '%PDF-fourth')
+      const download = (query: string) =>
+        send('GET', org.id, `/${current.id}/download${query}`, owner.cookie)
+      assert.equal(await (await download('')).text(), pdf('fourth'))
+      // A requested version is served even after newer ones replace it.
+      for (const [index, content] of [
+        text.contentText,
+        'Second text',
+        pdf('third'),
+        pdf('fourth'),
+      ].entries()) {
+        const response = await download(`?versionId=${versions[index].id}`)
+        assert.equal(response.status, 200)
+        assert.equal(await response.text(), content)
+      }
+      // A version must belong to the template in the path.
+      const other = await created(org.id, text)
+      assert(other.latestVersion)
+      for (const [query, status] of [
+        [`?versionId=${other.latestVersion.id}`, 404],
+        [`?versionId=${randomUUID()}`, 404],
+        ['?versionId=latest', 400],
+        ['?version=1', 400],
+      ] as const)
+        assert.equal((await download(query)).status, status, query)
     },
   )
 
@@ -778,7 +807,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
             org.id,
             `/${original.id}`,
             actor.cookie,
-            pdfChange(original.updatedAt, '%PDF-race'),
+            pdfChange(original.updatedAt, pdf('race')),
           ),
         ),
       )
@@ -855,7 +884,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
         assert.equal(response.status, 403)
       }
 
-      const both = pdfChange(target.updatedAt, '%PDF-')
+      const both = pdfChange(target.updatedAt, pdf('both'))
       both.set('contentText', 'Text')
       for (const body of [
         { name: 'No token' },

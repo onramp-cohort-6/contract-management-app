@@ -7,6 +7,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
   downloadName,
+  reloadDraft,
   templateChanges,
   templateDraft,
   templateRow,
@@ -119,20 +120,21 @@ test('template downloads return the file and report API errors', async () => {
   let response = new Response('%PDF-1.4', {
     headers: { 'Content-Type': 'application/pdf' },
   })
+  const { versionId } = templateRow(summary)
+  assert.equal(versionId, summary.latestVersion.id)
   const api = createApiClient('http://localhost:4001', async (url) => {
-    assert.equal(
-      new URL(String(url)).pathname,
-      `${path}/${summary.id}/download`,
-    )
+    const { pathname, search } = new URL(String(url))
+    assert.equal(pathname, `${path}/${summary.id}/download`)
+    assert.equal(search, `?versionId=${versionId}`)
     return response
   })
-  const file = await api.downloadTemplate(tenant, summary.id)
+  const file = await api.downloadTemplate(tenant, summary.id, versionId)
   assert.equal(file.type, 'application/pdf')
   assert.equal(await file.text(), '%PDF-1.4')
 
   response = Response.json({ error: 'Template not found' }, { status: 404 })
   await assert.rejects(
-    api.downloadTemplate(tenant, summary.id),
+    api.downloadTemplate(tenant, summary.id, versionId),
     (error: unknown) =>
       error instanceof ApiError &&
       error.status === 404 &&
@@ -224,13 +226,17 @@ test('a temporary refresh failure keeps the loaded library and any open draft', 
   }
 })
 
-test('a write is confirmed even when only the list refresh fails', async (t) => {
-  const { list, mutation, calls, idle, respondWith } = queryFixture(t)
+test('saved templates appear in the library even when its refresh fails', async (t) => {
+  const { client, list, mutation, calls, idle, respondWith } = queryFixture(t)
   await idle()
+  const other = templateListKey({ ...scope, organizationId: randomUUID() })
+  client.setQueryData(other, [summary])
+  const renamed = { ...summary, name: 'Renamed' }
+  const added = { ...textSummary, id: randomUUID(), name: 'Added' }
   respondWith((method) =>
     method === 'GET'
       ? Response.json({ error: 'Unavailable' }, { status: 500 })
-      : Response.json({ template: summary }),
+      : Response.json({ template: method === 'POST' ? added : renamed }),
   )
   await mutation.mutate({
     type: 'edit',
@@ -241,7 +247,39 @@ test('a write is confirmed even when only the list refresh fails', async (t) => 
   await idle()
   assert.deepEqual(calls, ['GET', 'PATCH', 'GET'])
   assert.ok(list.getCurrentResult().error)
-  assert.deepEqual(visibleTemplates(list.getCurrentResult()), [summary])
+  assert.deepEqual(visibleTemplates(list.getCurrentResult()), [renamed])
+
+  await mutation.mutate({
+    type: 'create',
+    changes: { name: 'Added', description: '', contentText: 'Terms' },
+  })
+  await idle()
+  assert.ok(list.getCurrentResult().error)
+  assert.deepEqual(visibleTemplates(list.getCurrentResult()), [added, renamed])
+  assert.deepEqual(client.getQueryData(other), [summary])
+})
+
+test('an open draft is replaced only after the latest version loads', async () => {
+  const detail = { template: textSummary, contentText: 'Latest' }
+  const replaced: unknown[] = []
+  const reload = (load: () => Promise<typeof detail>, current = true) =>
+    reloadDraft(
+      load,
+      () => current,
+      (draft) => replaced.push(draft),
+    )
+  const offline = new ApiError('Offline')
+  // The dialog keeps the draft and reports this error.
+  await assert.rejects(
+    reload(() => Promise.reject(offline)),
+    offline,
+  )
+  assert.deepEqual(replaced, [])
+  // A closed dialog must not reopen.
+  await reload(async () => detail, false)
+  assert.deepEqual(replaced, [])
+  await reload(async () => detail)
+  assert.deepEqual(replaced, [templateDraft(detail)])
 })
 
 test('a failed write is sent once and refreshes the list', async (t) => {
@@ -286,6 +324,10 @@ test('download names follow the type the API returned', () => {
   assert.equal(
     downloadName(templateRow(textSummary), 'application/pdf'),
     'Mutual NDA.pdf',
+  )
+  assert.equal(
+    downloadName({ name: 'NDA', fileName: 'a/b.html' }, 'application/pdf'),
+    'a-b.html.pdf',
   )
 })
 

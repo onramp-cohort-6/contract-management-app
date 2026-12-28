@@ -56,30 +56,39 @@ export function templateMutation(
     // Fail while offline instead of pausing with the dialog locked.
     networkMode: 'always' as const,
     mutationFn: (change: TemplateChange) =>
-      request(async (api) => {
+      request(async (api): Promise<TemplateSummary | undefined> => {
         const { organizationId } = scope
         switch (change.type) {
           case 'create':
-            await api.createTemplate(organizationId, change.changes)
-            break
+            return (await api.createTemplate(organizationId, change.changes))
+              .template
           case 'edit':
-            await api.updateTemplate(organizationId, change.id, {
-              ...change.changes,
-              expectedUpdatedAt: change.expectedUpdatedAt,
-            })
-            break
+            return (
+              await api.updateTemplate(organizationId, change.id, {
+                ...change.changes,
+                expectedUpdatedAt: change.expectedUpdatedAt,
+              })
+            ).template
           case 'delete':
             await api.deleteTemplate(organizationId, change.id)
-            break
+            return undefined
         }
       }),
-    onSuccess: async (_: void, change: TemplateChange) => {
-      if (change.type !== 'delete') return
-      // An older read must not restore the deleted row.
+    // Apply the confirmed change now because the refresh below can fail.
+    onSuccess: async (
+      saved: TemplateSummary | undefined,
+      change: TemplateChange,
+    ) => {
+      // An older read must not undo the change.
       await client.cancelQueries({ queryKey })
-      client.setQueryData<TemplateSummary[]>(queryKey, (templates) =>
-        templates?.filter(({ id }) => id !== change.id),
-      )
+      client.setQueryData<TemplateSummary[]>(queryKey, (templates) => {
+        if (!templates) return undefined
+        const changedId = saved?.id ?? (change.type !== 'create' && change.id)
+        const others = templates.filter(({ id }) => id !== changedId)
+        return saved
+          ? [...others, saved].sort((a, b) => a.name.localeCompare(b.name))
+          : others
+      })
     },
     // A failed response can hide a completed write, so refresh either way. The
     // outcome is reported without waiting because this refresh can also fail.

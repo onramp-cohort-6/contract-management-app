@@ -3,6 +3,7 @@ import { Router, type Request } from 'express'
 import {
   createTemplateRequestSchema,
   templateDetailResponseSchema,
+  templateDownloadQuerySchema,
   templateListResponseSchema,
   templateParamsSchema,
   updateTemplateRequestSchema,
@@ -94,14 +95,18 @@ export function createTemplateRouter(
     '/:organizationId/templates/:templateId/download',
     memberOnly,
     async (req, res) => {
+      const id = templateId(req.params)
+      const query = templateDownloadQuerySchema.safeParse(req.query)
+      if (!query.success) throw new HttpError(400, 'Invalid template version')
       const { organization, user } = res.locals
       const file = await templates.download(
         organization.id,
         user.id,
-        templateId(req.params),
+        id,
+        query.data.versionId,
       )
       // Set the type last because attachment() infers one from the filename.
-      res.attachment(file.filename.replace(/[/\\]/g, '-'))
+      res.attachment(file.filename)
       res.set('Content-Type', file.contentType)
       if (file.contentLength !== undefined)
         res.set('Content-Length', String(file.contentLength))

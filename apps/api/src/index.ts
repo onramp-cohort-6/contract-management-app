@@ -19,6 +19,18 @@ import { createTemplateService } from './templates/service.js'
 import { redisConnection } from './config/redis.js'
 import { installShutdown } from './shutdown.js'
 
+// Only PDF templates use storage, so the rest of the API starts without it.
+function openStorage() {
+  try {
+    return createStorage(readStorageEnv())
+  } catch (error) {
+    // The message lists setting names, never their values.
+    const reason = error instanceof Error ? error.message : 'Unknown error'
+    process.stderr.write(`PDF storage is not available. ${reason}\n`)
+    return undefined
+  }
+}
+
 const env = readEnv()
 const auth = readAuthEnv()
 const smtp = readSmtpEnv()
@@ -30,7 +42,7 @@ const registration = createRegistrationService(
 )
 const organizations = createOrganizationService(db)
 const invitations = createInvitationService(db, createMailer(smtp))
-const storage = createStorage(readStorageEnv())
+const storage = openStorage()
 const redis = new Redis({
   ...redisConnection(env.REDIS_URL),
   maxRetriesPerRequest: 1,
@@ -71,7 +83,7 @@ const shutdown = installShutdown(
   server,
   () => {
     redis.disconnect()
-    storage.close()
+    storage?.close()
   },
   () => db.$disconnect(),
 )

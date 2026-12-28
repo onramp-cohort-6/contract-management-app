@@ -51,7 +51,7 @@ export function TemplateDialog({
         file: File | undefined,
         isOpen: () => boolean,
       ) => void | Promise<void>
-      onReload?: () => void
+      onReload?: () => Promise<void>
       onDownload?: never
       loadPdf?: never
     }
@@ -60,6 +60,7 @@ export function TemplateDialog({
     [file, setFile] = useState<File>(),
     [error, setError] = useState(''),
     [saving, setSaving] = useState(false),
+    [reloading, setReloading] = useState(false),
     [preview, setPreview] = useState(false),
     [conflict, setConflict] = useState(false),
     [downloading, setDownloading] = useState(false)
@@ -106,6 +107,20 @@ export function TemplateDialog({
       if (form.isConnected) setSaving(false)
     }
   }
+  async function reload() {
+    if (!onReload) return
+    setError('')
+    setReloading(true)
+    try {
+      await onReload()
+    } catch (e) {
+      setError(
+        `${e instanceof Error ? e.message : 'Could not load the latest version.'} Your unsaved changes are still here.`,
+      )
+    } finally {
+      setReloading(false)
+    }
+  }
   async function download() {
     if (!onDownload) return
     setError('')
@@ -138,7 +153,7 @@ export function TemplateDialog({
       <form onSubmit={submit}>
         <div className={`${modalBodyClass}`}>
           <fieldset
-            disabled={saving}
+            disabled={saving || reloading}
             className="grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2 [&>*]:min-w-0"
           >
             <div className={`${fieldClass} col-span-full`}>
@@ -272,10 +287,10 @@ export function TemplateDialog({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={saving}
-                onClick={onReload}
+                disabled={saving || reloading}
+                onClick={() => void reload()}
               >
-                Load latest version
+                {reloading ? 'Loading…' : 'Load latest version'}
               </Button>
               <span>This discards your unsaved changes.</span>
             </div>
@@ -310,7 +325,7 @@ export function TemplateDialog({
               variant="default"
               size="default"
               type="submit"
-              disabled={saving}
+              disabled={saving || reloading}
             >
               {saving ? 'Saving…' : 'Save template'}
             </Button>

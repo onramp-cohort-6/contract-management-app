@@ -1,6 +1,7 @@
 import {
   createTemplateRequestSchema,
   templateDetailResponseSchema,
+  templateDownloadQuerySchema,
   templateListResponseSchema,
   templateParamsSchema,
   templateResponseSchema,
@@ -81,9 +82,16 @@ export function templatesEndpoints(request: Request, respond: Respond) {
         undefined,
         'DELETE',
       ),
-    downloadTemplate: async (organizationId: string, templateId: string) => {
+    downloadTemplate: async (
+      organizationId: string,
+      templateId: string,
+      versionId?: string,
+    ) => {
+      const query = new URLSearchParams(
+        input(templateDownloadQuerySchema, versionId ? { versionId } : {}),
+      )
       const response = await respond(
-        templatePath(organizationId, templateId) + '/download',
+        `${templatePath(organizationId, templateId)}/download?${query}`,
         'GET',
         undefined,
         fileTimeout,

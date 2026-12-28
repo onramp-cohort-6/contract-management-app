@@ -16,6 +16,7 @@ import { modalBodyClass } from '@/components/layout-classes'
 import { Modal } from '@/components/modal'
 import {
   downloadName,
+  reloadDraft,
   templateChanges,
   templateDraft,
   templateRow,
@@ -30,10 +31,11 @@ import { TemplatesPage } from './templates-page'
 import { TemplatesSkeleton } from './templates-skeleton'
 
 type Row = ReturnType<typeof templateRow>
+type Draft = ReturnType<typeof templateDraft>
 type Dialog =
   | { type: 'create' }
   | { type: 'loading'; name: string }
-  | { type: 'view' | 'edit'; template: Template }
+  | { type: 'view' | 'edit'; template: Draft }
   | { type: 'delete'; template: Row }
 
 export function AccountTemplates({
@@ -107,6 +109,22 @@ export function AccountTemplates({
     }
   }
 
+  // The dialog stays open with its draft and reports a failure itself.
+  async function reload(id: string) {
+    const version = opening.current
+    try {
+      await reloadDraft(
+        () => request((api) => api.template(organizationId, id)),
+        () => opening.current === version,
+        (template) => show({ type: 'edit', template }),
+      )
+    } catch (cause) {
+      // Refreshing the list also detects lost access.
+      void list.refetch()
+      throw cause
+    }
+  }
+
   async function save(draft: Template, file?: File, original?: Template) {
     const changes = templateChanges(draft, file, original)
     try {
@@ -138,10 +156,11 @@ export function AccountTemplates({
     report({ notice: 'Template saved' })
   }
 
+  const loadFile = ({ id, versionId }: Row) =>
+    request((api) => api.downloadTemplate(organizationId, id, versionId))
+
   async function download(template: Row) {
-    const file = await request((api) =>
-      api.downloadTemplate(organizationId, template.id),
-    )
+    const file = await loadFile(template)
     saveFile(file, downloadName(template, file.type))
   }
 
@@ -246,12 +265,8 @@ export function AccountTemplates({
           viewing
           template={dialog.template}
           onClose={close}
-          onDownload={download}
-          loadPdf={() =>
-            request((api) =>
-              api.downloadTemplate(organizationId, dialog.template.id),
-            )
-          }
+          onDownload={() => download(dialog.template)}
+          loadPdf={() => loadFile(dialog.template)}
         />
       )}
       {dialog?.type === 'create' && canEdit && (
@@ -265,12 +280,14 @@ export function AccountTemplates({
       )}
       {dialog?.type === 'edit' && canEdit && (
         <TemplateDialog
+          // A reloaded version starts a new draft.
+          key={dialog.template.updated}
           account
           template={dialog.template}
           existing
           onClose={close}
           onSave={(draft, file) => save(draft, file, dialog.template)}
-          onReload={() => void open('edit', dialog.template)}
+          onReload={() => reload(dialog.template.id)}
         />
       )}
       {dialog?.type === 'delete' && owner && (
