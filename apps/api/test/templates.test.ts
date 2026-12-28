@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { createServer } from 'node:http'
-import { test } from 'node:test'
+import { createServer, request } from 'node:http'
+import { test, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import express, { type ErrorRequestHandler } from 'express'
 import { templateFilename } from '@pactly/contracts'
@@ -11,6 +11,7 @@ import type { Database } from '@pactly/database'
 import { HttpError } from '../src/http-error.js'
 import { createTemplateService } from '../src/templates/service.js'
 import { readPdfUpload } from '../src/templates/upload.js'
+import { malformedPdf, pdf } from './pdf-fixture.js'
 
 test('template filenames are safe and keep the document extension', () => {
   for (const [name, extension, expected] of [
@@ -33,30 +34,116 @@ test('template filenames are safe and keep the document extension', () => {
     assert.equal(templateFilename(name, extension), expected)
 })
 
-test('uploads must be complete PDFs with a matching name and type', async (t) => {
+async function uploadServer(t: TestContext) {
   const app = express()
-  app.post('/', readPdfUpload, (_req, res) => {
-    res.sendStatus(204)
-  })
-  const handleError: ErrorRequestHandler = (error, _req, res, next) => {
+  app.post('/', readPdfUpload, (_req, res) => res.sendStatus(204))
+  const onError: ErrorRequestHandler = (error, _req, res, next) => {
     void next
     res.sendStatus(error instanceof HttpError ? error.status : 500)
   }
-  app.use(handleError)
+  app.use(onError)
   const server = app.listen(0, '127.0.0.1')
-  t.after(() => server.close())
+  t.after(() => {
+    server.closeAllConnections()
+    server.close()
+  })
   await once(server, 'listening')
   const address = server.address()
   assert(address && typeof address !== 'string')
+  return { server, url: `http://127.0.0.1:${address.port}/` }
+}
 
-  const url = `http://127.0.0.1:${address.port}`
+test(
+  'multipart deadlines and disconnects release both upload slots',
+  { timeout: 5000 },
+  async (t) => {
+    const { server, url } = await uploadServer(t)
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+
+    async function partialUpload() {
+      const received = once(server, 'request')
+      const client = request(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'multipart/form-data; boundary=test' },
+      })
+      client.on('error', () => {}) // Expected when the server closes the socket.
+      client.write(
+        '--test\r\nContent-Disposition: form-data; name="file"; filename="a.pdf"\r\n\r\n%PDF-',
+      )
+      const [incoming] = await received
+      return { client, incoming }
+    }
+    const stalled = await partialUpload()
+    const disconnected = await partialUpload()
+    async function submit() {
+      const body = new FormData()
+      body.set('name', 'Template')
+      return (await fetch(url, { method: 'POST', body })).status
+    }
+    assert.equal(await submit(), 503)
+    const closed = new Promise<void>((resolve) =>
+      stalled.client.once('close', resolve),
+    )
+    const aborted = once(disconnected.incoming, 'aborted')
+    disconnected.client.destroy()
+    await aborted
+    const invalid = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'multipart/form-data' },
+      body: 'missing boundary',
+    })
+    assert.equal(invalid.status, 400)
+    assert.equal(await submit(), 204)
+    t.mock.timers.tick(59_000)
+    const chunk = once(stalled.incoming, 'data')
+    stalled.client.write('1.7')
+    await chunk
+    t.mock.timers.tick(1_000)
+    await closed
+    const first = await partialUpload()
+    const second = await partialUpload()
+    assert.equal(await submit(), 503)
+    const cleanup = Promise.all([
+      once(first.incoming, 'aborted'),
+      once(second.incoming, 'aborted'),
+    ])
+    first.client.destroy()
+    second.client.destroy()
+    await cleanup
+  },
+)
+
+test('uploads must be complete PDFs with a matching name and type', async (t) => {
+  const { url } = await uploadServer(t)
   const trailer = 'startxref\n0\n%%EOF'
-  const valid = `%PDF-1.7\nbody\n${trailer}\n`
+  const valid = pdf('fixture')
   for (const [label, content, name, type, status] of [
     ['valid', valid, 'nda.pdf', 'application/pdf', 204],
     ['uppercase extension', valid, 'NDA.PDF', 'application/pdf', 204],
     ['unknown type', valid, 'nda.pdf', 'application/octet-stream', 204],
-    ['CRLF', valid.replaceAll('\n', '\r\n'), 'a.pdf', 'application/pdf', 204],
+    ['CRLF', pdf('fixture', '\r\n'), 'a.pdf', 'application/pdf', 204],
+    [
+      'xref stream',
+      pdf('fixture', '\n', true),
+      'a.pdf',
+      'application/pdf',
+      204,
+    ],
+    ['missing structure', malformedPdf, 'a.pdf', 'application/pdf', 400],
+    [
+      'invalid offset',
+      valid.replace(/startxref\n\d+/, 'startxref\n1'),
+      'a.pdf',
+      'application/pdf',
+      400,
+    ],
+    [
+      'missing catalog',
+      valid.replace('/Root 1 0 R', '/Root 9 0 R'),
+      'a.pdf',
+      'application/pdf',
+      400,
+    ],
     ['wrong extension', valid, 'page.html', 'application/pdf', 400],
     ['wrong type', valid, 'nda.pdf', 'text/html', 400],
     ['no version', `%PDF-\n${trailer}`, 'nda.pdf', 'application/pdf', 400],
@@ -107,7 +194,7 @@ test('without storage only PDF transfers are unavailable', async () => {
     templates.create(
       ...ids,
       { sourceType: 'pdf', name: 'NDA' },
-      { buffer: Buffer.from('%PDF-1.7'), originalname: 'nda.pdf' },
+      { buffer: Buffer.from(pdf('fixture')), originalname: 'nda.pdf' },
     ),
     unavailable,
   )

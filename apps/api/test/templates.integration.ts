@@ -23,6 +23,7 @@ import { createOrganizationService } from '../src/organizations/service.js'
 import { createStorage, storageKey } from '../src/storage/storage-service.js'
 import { createTemplateRouter } from '../src/templates/router.js'
 import { createTemplateService } from '../src/templates/service.js'
+import { malformedPdf, pdf } from './pdf-fixture.js'
 
 const url = process.env.TEST_DATABASE_URL
 assert(
@@ -31,8 +32,6 @@ assert(
 )
 const origin = 'https://app.example.com'
 const maxPdfBytes = 20 * 1024 * 1024
-const pdfTrailer = '\nstartxref\n0\n%%EOF\n'
-const pdf = (label: string) => `%PDF-1.4 ${label}${pdfTrailer}`
 // A new bucket name keeps the suite away from existing objects.
 const storageEnv = readStorageEnv({
   S3_ENDPOINT: process.env.TEST_S3_ENDPOINT,
@@ -428,9 +427,9 @@ test('templates with PostgreSQL and RustFS', async (t) => {
     'a PDF up to 20 MB is stored privately for its organization',
     async () => {
       const org = await workspace('pdf', { userId: editor.id, role: 'editor' })
-      const content = Buffer.alloc(maxPdfBytes)
-      content.write('%PDF-1.4')
-      content.write(pdfTrailer, maxPdfBytes - pdfTrailer.length)
+      const padding = maxPdfBytes - pdf('').length
+      const content = Buffer.from(pdf(' '.repeat(padding)))
+      assert.equal(content.length, maxPdfBytes)
       const response = await create(
         org.id,
         pdfForm(content, 'Accord Montréal.pdf'),
@@ -464,6 +463,16 @@ test('templates with PostgreSQL and RustFS', async (t) => {
         role: 'owner',
       })
       const put = c.mock.method(uploads, 'putObject')
+      const malformed = await create(
+        org.id,
+        pdfForm(Buffer.from(malformedPdf)),
+        owner.cookie,
+      )
+      assert.equal(malformed.status, 400)
+      assert.deepEqual(await malformed.json(), {
+        error: 'Upload a valid PDF file',
+      })
+      assert.equal(put.mock.callCount(), 0)
       const withoutFile = pdfForm()
       withoutFile.delete('file')
       const textWithFile = pdfForm()
@@ -592,7 +601,10 @@ test('templates with PostgreSQL and RustFS', async (t) => {
           org.id,
           owner.id,
           { sourceType: 'pdf', name: 'Committed' },
-          { buffer: Buffer.from('%PDF-1.4'), originalname: 'committed.pdf' },
+          {
+            buffer: Buffer.from(pdf('committed')),
+            originalname: 'committed.pdf',
+          },
         ),
         /Fixture connection loss/,
       )
@@ -893,6 +905,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
         { ...change, deletedAt: null },
         both,
         pdfChange(target.updatedAt, 'not a PDF'),
+        pdfChange(target.updatedAt, malformedPdf),
       ]) {
         const response = await send('PATCH', org.id, path, owner.cookie, body)
         assert.equal(response.status, 400)
