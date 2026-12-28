@@ -52,17 +52,21 @@ jobs:
       - run: pnpm db:validate
       - run: pnpm format:check
       - run: pnpm lint
-      - name: Authentication and organization integration tests
+      - name: Authentication, organization and contract integration tests
         env:
           TEST_DATABASE_URL: postgresql://pactly_test:pactly_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/pactly_auth_test
           TEST_SMTP_PORT: ${{ job.services.mailpit.ports['1025'] }}
           TEST_MAILPIT_URL: http://127.0.0.1:${{ job.services.mailpit.ports['8025'] }}
-          TEST_S3_ENDPOINT: http://127.0.0.1:${{ job.services.rustfs.ports['9000'] }}
-          TEST_S3_ACCESS_KEY_ID: pactly_test
-          TEST_S3_SECRET_ACCESS_KEY: pactly_test_secret
         run: |
           DATABASE_URL="$TEST_DATABASE_URL" pnpm db:deploy
           pnpm --filter @pactly/api test:auth
+      - name: Templates integration tests
+        env:
+          TEST_DATABASE_URL: postgresql://pactly_test:pactly_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/pactly_auth_test
+          TEST_S3_ENDPOINT: http://127.0.0.1:${{ job.services.rustfs.ports['9000'] }}
+          TEST_S3_ACCESS_KEY_ID: pactly_test
+          TEST_S3_SECRET_ACCESS_KEY: pactly_test_secret
+        run: pnpm --filter @pactly/api test:templates
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
