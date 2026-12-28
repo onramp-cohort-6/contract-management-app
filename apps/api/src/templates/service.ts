@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import {
+  templateFilename,
   templateResponseSchema,
   type CreateTemplateRequest,
   type MembershipRole,
@@ -76,16 +77,29 @@ function accessibleTemplates(tenantId: string, actorId: string) {
   } satisfies Prisma.TemplateWhereInput
 }
 
-export function createTemplateService(db: Database, storage: Storage) {
+// Text templates and metadata work without storage. Only PDF transfers need it.
+export function createTemplateService(
+  db: Database,
+  storage: Storage | undefined,
+) {
+  function pdfStorage() {
+    if (!storage) throw new HttpError(503, 'PDF storage is not available')
+    return storage
+  }
+
   // A lost connection can hide a successful commit, so delete the object only
   // after confirming that no version refers to it. Otherwise keep an orphan.
-  async function discardUpload(tenantId: string, versionId: string) {
+  async function discardUpload(
+    files: Storage,
+    tenantId: string,
+    versionId: string,
+  ) {
     try {
       const saved = await db.templateVersion.findUnique({
         where: { tenantId_id: { tenantId, id: versionId } },
         select: { id: true },
       })
-      if (!saved) await storage.deleteObject(tenantId, versionId)
+      if (!saved) await files.deleteObject(tenantId, versionId)
     } catch {
       process.stderr.write(
         JSON.stringify({
@@ -105,12 +119,13 @@ export function createTemplateService(db: Database, storage: Storage) {
   ): Promise<T> {
     // The version ID also identifies its stored object.
     const id = randomUUID()
+    const files = pdf && pdfStorage()
     try {
       // Upload before the transaction so a saved version always has its PDF
       // and the organization lock is not held during the transfer.
       const storageKey =
-        pdf &&
-        (await storage.putObject(tenantId, id, pdf.buffer, 'application/pdf'))
+        files &&
+        (await files.putObject(tenantId, id, pdf.buffer, 'application/pdf'))
       return await withOrganizationRole(
         db,
         tenantId,
@@ -130,15 +145,17 @@ export function createTemplateService(db: Database, storage: Storage) {
           }),
       )
     } catch (error) {
-      if (pdf) await discardUpload(tenantId, id)
+      if (files) await discardUpload(files, tenantId, id)
       throw error
     }
   }
 
-  async function findLatest(
+  // Finds the latest version unless a specific one is requested.
+  async function findVersion(
     tenantId: string,
     actorId: string,
     templateId: string,
+    versionId?: string,
   ) {
     const template = await db.template.findFirst({
       where: { id: templateId, ...accessibleTemplates(tenantId, actorId) },
@@ -146,6 +163,7 @@ export function createTemplateService(db: Database, storage: Storage) {
         ...templateSelect,
         versions: {
           ...templateSelect.versions,
+          where: { id: versionId },
           select: { ...templateSelect.versions.select, contentText: true },
         },
       },
@@ -169,32 +187,41 @@ export function createTemplateService(db: Database, storage: Storage) {
       actorId: string,
       templateId: string,
     ): Promise<TemplateDetail> {
-      const template = await findLatest(tenantId, actorId, templateId)
+      const template = await findVersion(tenantId, actorId, templateId)
       return {
         template: templateResponse(template),
         contentText: template.versions[0]?.contentText ?? null,
       }
     },
 
-    async download(tenantId: string, actorId: string, templateId: string) {
+    async download(
+      tenantId: string,
+      actorId: string,
+      templateId: string,
+      versionId?: string,
+    ) {
       const {
         name,
-        versions: [latest],
-      } = await findLatest(tenantId, actorId, templateId)
-      if (!latest) throw new HttpError(404, 'Template has no document')
-      if (latest.sourceType !== 'pdf') {
-        const text = Buffer.from(latest.contentText ?? '')
+        versions: [version],
+      } = await findVersion(tenantId, actorId, templateId, versionId)
+      if (!version)
+        throw new HttpError(
+          404,
+          versionId ? 'Template version not found' : 'Template has no document',
+        )
+      if (version.sourceType !== 'pdf') {
+        const text = Buffer.from(version.contentText ?? '')
         return {
-          filename: `${name}.txt`,
+          filename: templateFilename(name, 'txt'),
           contentType: 'text/plain; charset=utf-8',
           contentLength: text.length,
           body: Readable.from([text]),
         }
       }
-      const object = await storage.getObject(tenantId, latest.id)
+      const object = await pdfStorage().getObject(tenantId, version.id)
       if (!object) throw new Error('Stored template PDF is missing')
       return {
-        filename: latest.originalFilename ?? `${name}.pdf`,
+        filename: templateFilename(version.originalFilename ?? name, 'pdf'),
         contentType: 'application/pdf',
         contentLength: object.contentLength,
         body: object.body,

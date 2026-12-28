@@ -41,6 +41,10 @@ export const templateDetailResponseSchema = templateResponseSchema.extend({
 export const templateParamsSchema = organizationParamsSchema.extend({
   templateId: z.uuid(),
 })
+// Without a version, the download follows the latest one.
+export const templateDownloadQuerySchema = z.strictObject({
+  versionId: z.uuid().optional(),
+})
 const templateDetailsSchema = z.strictObject({
   name: persistedText.trim().min(1).max(250),
   description: createOrganizationRequestSchema.shape.description,
@@ -68,7 +72,31 @@ export const updateTemplateRequestSchema = templateDetailsSchema
     contentText: templateTextSchema.optional(),
     expectedUpdatedAt: z.iso.datetime(),
   })
-export const pdfFilenameSchema = persistedText.min(1).max(255)
+export const pdfFilenameSchema = persistedText
+  .min(1)
+  .max(255)
+  .regex(/\.pdf$/i)
+
+// Template names and uploaded filenames are user input. Remove characters that
+// can disguise a file or that file systems reject, and always set the extension
+// from the document type.
+export function templateFilename(name: string, extension: 'pdf' | 'txt') {
+  const cleaned = name
+    .replace(/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu, '')
+    .replace(/[<>:"/\\|?*]/g, '-')
+    .replace(/^[.\s]+|[.\s]+$/g, '')
+  const base = cleaned.toLowerCase().endsWith(`.${extension}`)
+    ? cleaned.slice(0, -extension.length - 1)
+    : cleaned
+  const stem =
+    [...base]
+      .slice(0, 200)
+      .join('')
+      .replace(/[.\s]+$/, '') || 'template'
+  // Windows reserves these device names with any extension.
+  const reserved = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(stem)
+  return `${reserved ? '_' : ''}${stem}.${extension}`
+}
 export type CreateTemplateRequest = z.infer<typeof createTemplateRequestSchema>
 export type UpdateTemplateRequest = z.infer<typeof updateTemplateRequestSchema>
 export type TemplateDetail = z.infer<typeof templateDetailResponseSchema>

@@ -1,4 +1,8 @@
-import type { TemplateDetail, TemplateSummary } from '@pactly/contracts'
+import {
+  templateFilename,
+  type TemplateDetail,
+  type TemplateSummary,
+} from '@pactly/contracts'
 import type { Template } from '@/lib/demo-models'
 
 // Adapts an API template to the shared library and dialog. PDF versions use
@@ -16,6 +20,8 @@ export function templateRow({
     name,
     description: description ?? '',
     updated: updatedAt,
+    // Previews and downloads request this version, even after a newer save.
+    versionId: latestVersion?.id,
     ...(latestVersion?.sourceType === 'pdf' && {
       documentKey: latestVersion.id,
       fileName: latestVersion.originalFilename ?? undefined,
@@ -23,10 +29,7 @@ export function templateRow({
   }
 }
 
-export function templateDraft({
-  template,
-  contentText,
-}: TemplateDetail): Template {
+export function templateDraft({ template, contentText }: TemplateDetail) {
   return { ...templateRow(template), text: contentText ?? '' }
 }
 
@@ -47,13 +50,24 @@ export function templateChanges(
   }
 }
 
-// Another member may have replaced the document since the list was loaded, so
-// the downloaded type decides the extension.
+// The downloaded type decides the extension, never the stored filename.
 export function downloadName(
   template: Pick<Template, 'name' | 'fileName'>,
   type: string,
 ) {
   return type === 'application/pdf'
-    ? template.fileName || `${template.name}.pdf`
-    : `${template.name}.txt`
+    ? templateFilename(template.fileName || template.name, 'pdf')
+    : templateFilename(template.name, 'txt')
+}
+
+// Loads the latest version after a conflict. The open draft is replaced only
+// once that succeeds, so a failure leaves it in place for another attempt.
+export async function reloadDraft(
+  load: () => Promise<TemplateDetail>,
+  isCurrent: () => boolean,
+  replace: (draft: ReturnType<typeof templateDraft>) => void,
+) {
+  const detail = await load()
+  // The dialog may have closed or opened another template meanwhile.
+  if (isCurrent()) replace(templateDraft(detail))
 }

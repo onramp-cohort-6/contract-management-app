@@ -19,7 +19,7 @@ Use the [local setup](../README.md#local-setup). For backend workflows, use a di
 - Drop a creation response after commit, reload the tab and retry the original request. Check that only one contract exists. Change the record in another tab and confirm that a stale edit retains the draft until explicit reload.
 - Create and revoke invitations. Read the code in Mailpit and check both acceptance paths. Verify that a mismatched account cannot redeem the code.
 - If an invitation creation response is lost, reload the tab and check the invitation list before resubmitting. Confirm that the existing record can be recovered without sending a second invitation.
-- Add a text template and a PDF template. Search, view, preview, download, edit, and delete them. Edit the same template in two tabs and verify that the second save reports a conflict. Go offline, save an edit, and verify that the draft stays open. Verify that Editors cannot delete and Viewers cannot add or edit.
+- Add a text template and a PDF template. Search, view, preview, download, edit, and delete them. Edit the same template in two tabs and verify that the second save reports a conflict. Go offline, choose **Load latest version**, and verify that the draft stays open. Go offline, save an edit, and verify that the draft stays open. Verify that Editors cannot delete and Viewers cannot add or edit.
 
 ### Demo workspace
 
