@@ -116,7 +116,7 @@ export function AccountContractForm({
       }
       className={
         writing
-          ? 'max-w-[980px] [@media(max-height:500px)]:[&>div:first-child]:py-2 [@media(max-height:360px)]:[&>form]:min-h-48'
+          ? 'max-w-[980px] [@media(max-height:500px)]:[&>div:first-child]:py-2 [@media(max-height:360px)]:[&>form]:flex-none'
           : undefined
       }
       description={
