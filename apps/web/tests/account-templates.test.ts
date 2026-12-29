@@ -18,6 +18,10 @@ import {
   templateMutation,
   visibleTemplates,
 } from '../features/templates/account-queries'
+import {
+  templateFormSchema,
+  templateFileError,
+} from '../features/templates/template-form'
 import type { AccountRequest } from '../features/auth/session-client'
 import { createAccountQueryClient } from '../components/account-query-provider'
 import { TemplatesPage } from '../features/templates/components/templates-page'
@@ -364,4 +368,65 @@ test('the shared library searches rows, respects roles and offers comparison onl
   const found = render({ search: 'nda' })
   assert.match(found, /Mutual NDA/)
   assert.doesNotMatch(found, /Services/)
+})
+
+test('the account form accepts retained PDFs and validates new text and metadata', () => {
+  const create = templateFormSchema(true, false)
+  const editPdf = templateFormSchema(true, true)
+  const values = { name: ' NDA ', description: ' Terms ', text: '  ' }
+  assert.equal(create.safeParse(values).success, false)
+  assert.deepEqual(editPdf.parse(values), {
+    name: 'NDA',
+    description: 'Terms',
+    text: '',
+  })
+  for (const invalid of [
+    { name: ' ' },
+    { name: 'x'.repeat(251) },
+    { description: 'x'.repeat(2001) },
+    { text: 'x'.repeat(200001) },
+    { text: 'invalid\0text' },
+  ]) {
+    assert.equal(editPdf.safeParse({ ...values, ...invalid }).success, false)
+  }
+  const replacement = editPdf.parse({ ...values, text: ' New terms ' })
+  assert.equal(replacement.text, 'New terms')
+  assert.equal(
+    create.safeParse({ ...values, text: 'x'.repeat(200000) }).success,
+    true,
+  )
+})
+
+test('a selected PDF takes precedence without losing text on removal or in demo mode', () => {
+  const file = new File(['%PDF-1.4'], 'nda.pdf', { type: 'application/pdf' })
+  const values = { name: 'NDA', description: '', text: 'Terms', file }
+  const account = templateFormSchema(true, false)
+  const selected = account.parse(values)
+  assert.equal(selected.file, file)
+  assert.deepEqual(
+    templateChanges(
+      {
+        ...templateDraft({ template: textSummary, contentText: 'Old' }),
+        ...selected,
+      },
+      selected.file,
+    ),
+    { name: values.name, description: values.description, file },
+  )
+  assert.equal(account.parse({ ...selected, file: undefined }).text, 'Terms')
+  assert.equal(templateFormSchema(false, false).parse(values).text, 'Terms')
+  assert.equal(
+    account.safeParse({ ...values, text: 'x'.repeat(200001) }).success,
+    true,
+  )
+})
+
+test('native PDF checks reject invalid files and apply the filename limit only to accounts', () => {
+  const pdf = new File(['%PDF-1.4'], 'nda.PDF', { type: 'application/pdf' })
+  assert.equal(templateFileError(pdf, true), '')
+  assert.ok(templateFileError(new File([], 'empty.pdf'), false))
+  assert.ok(templateFileError(new File(['text'], 'nda.txt'), true))
+  const longName = new File(['PDF'], 'x'.repeat(252) + '.pdf')
+  assert.ok(templateFileError(longName, true))
+  assert.equal(templateFileError(longName, false), '')
 })
