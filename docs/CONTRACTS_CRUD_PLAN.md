@@ -66,7 +66,7 @@ All routes sit under `/organizations/:organizationId` and reuse `requireAuth` an
 
 - **List query:** `search`, `status`, `tag` (repeatable), `expiryFrom`, `expiryTo`, `sort`, `direction`, `page`, `pageSize` (default 8, maximum 100).
 - **Create body:** `title`, `counterparty`, `status`, `effectiveDate`, `expiryDate`, `value`, `currency`, `paymentTerms`, `renewalTerms`, `notes`, `tags`. The optional document contains validated rich-text JSON. Account clients also send a UUID `requestId` for safe replay. Older callers may omit it.
-- **Update body:** any metadata field or the optional rich-text document plus the required `version`. `null` clears an optional field.
+- **Update body:** send the required `version` and at least one metadata field or a rich-text `document`. The document is optional and cannot be `null`. Omitting it preserves the existing agreement. Clearing an agreement is currently unsupported. Use `null` only to clear nullable metadata fields.
 - **Delete body:** `{ version }` from the last read.
 - **Formats:** dates are `YYYY-MM-DD`. Money is a decimal string, which avoids rounding in JavaScript.
 - **Errors:** `400` invalid input, `401` signed out, `403` wrong role, `404` missing, deleted, or in another tenant, `409` with code `contract_version_conflict` for a stale edit or deletion.
