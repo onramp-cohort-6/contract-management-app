@@ -76,6 +76,31 @@ test('marked line breaks accept distinct marks and reject duplicates', () => {
   )
 })
 
+test('agreement text accepts the UTF-16 limit and reports a readable error above it', () => {
+  const atLimit = 'x'.repeat(60_000)
+  const agreement = (text: string) => ({
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+  })
+  assert.equal(atLimit.length, 60_000)
+  assert.deepEqual(richTextSchema.parse(agreement(atLimit)), agreement(atLimit))
+  assert.equal(
+    richTextSchema.safeParse(agreement('\u{1F600}'.repeat(30_000))).success,
+    true,
+  )
+  assert.equal(
+    richTextSchema.safeParse(agreement(atLimit.slice(1) + '\u{1F600}')).success,
+    false,
+  )
+
+  const oversized = richTextSchema.safeParse(agreement(atLimit + 'x'))
+  assert.equal(oversized.success, false)
+  assert.equal(
+    oversized.error.issues[0]?.message,
+    'Keep the agreement to 60,000 characters or fewer.',
+  )
+})
+
 test('reject unsafe nodes, attributes, unsupported marks, empty documents and excessive nesting', () => {
   const nested = (child: object) => ({
     type: 'bulletList',
@@ -103,7 +128,6 @@ test('reject unsafe nodes, attributes, unsupported marks, empty documents and ex
     { type: 'paragraph', content: [{ type: 'text', text: '  ' }] },
     { type: 'paragraph', content: [{ type: 'text', text: 'a\u0000b' }] },
     { type: 'paragraph', content: [{ type: 'text', text: '\ud800' }] },
-    { type: 'paragraph', content: [{ type: 'text', text: 'x'.repeat(60001) }] },
     nested(nested(list)),
   ])
     assert.equal(
