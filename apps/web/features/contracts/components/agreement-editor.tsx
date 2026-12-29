@@ -47,11 +47,13 @@ export function AgreementEditor({
   onChange,
   onInvalid,
   disabled = false,
+  error,
 }: {
   content?: JSONContent
   onChange?: (document: JSONContent) => void
   onInvalid?: (message: string) => void
   disabled?: boolean
+  error?: string
 }) {
   const editable = Boolean(onChange) && !disabled
   const editorExtensions = useMemo(() => {
@@ -72,6 +74,10 @@ export function AgreementEditor({
     editorProps: {
       attributes: {
         'aria-label': 'Agreement text',
+        ...(error && {
+          'aria-invalid': 'true',
+          'aria-describedby': 'agreement-error',
+        }),
         role: onChange ? 'textbox' : 'document',
         ...(onChange ? {} : { tabindex: '0' }),
         ...(onChange && { 'aria-multiline': 'true' }),
@@ -92,7 +98,7 @@ export function AgreementEditor({
   }, [editor, editable])
   if (!editor) return <p role="status">Loading agreement…</p>
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border border-border bg-card has-[.tiptap:focus-visible]:border-ring has-[.tiptap:focus-visible]:ring-2 has-[.tiptap:focus-visible]:ring-ring/20">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border border-border bg-card has-[.tiptap:focus-visible]:border-ring has-[.tiptap[aria-invalid=true]]:border-destructive has-[.tiptap[aria-invalid=true]]:ring-destructive/15 has-[.tiptap:focus-visible]:ring-2 has-[.tiptap:focus-visible]:ring-ring/20">
       {onChange && <AgreementToolbar editor={editor} disabled={disabled} />}
       <EditorContent
         editor={editor}

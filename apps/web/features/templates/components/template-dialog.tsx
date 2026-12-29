@@ -1,5 +1,10 @@
 'use client'
 import {
+  FieldError,
+  fieldErrorProps,
+  focusFirstInvalid,
+} from '@/components/field-error'
+import {
   modalBodyClass,
   fieldClass,
   modalFooterClass,
@@ -83,13 +88,7 @@ export function TemplateDialog({
   })
   const { errors, isSubmitting: saving, isDirty, isSubmitted } = formState
   const file = watch('file')
-  const error =
-    errors.file?.message ??
-    (errors.name && 'Enter a valid template name.') ??
-    (errors.description &&
-      'Enter a valid description up to 2,000 characters.') ??
-    errors.text?.message ??
-    errors.root?.message
+  const error = errors.root?.message
 
   function selectFile(chosen?: File) {
     const issue = chosen && templateFileError(chosen, account)
@@ -108,19 +107,26 @@ export function TemplateDialog({
     const form = event.currentTarget
     savingRef.current = true
     try {
-      await handleSubmit(async ({ file, ...values }) => {
-        setConflict(false)
-        try {
-          await onSave({ ...template, ...values }, file, () => form.isConnected)
-        } catch (e) {
-          if (!form.isConnected) return
-          setConflict(e instanceof ApiError && e.status === 409)
-          setError('root', {
-            message:
-              e instanceof Error ? e.message : 'Could not save template.',
-          })
-        }
-      })(event)
+      await handleSubmit(
+        async ({ file, ...values }) => {
+          setConflict(false)
+          try {
+            await onSave(
+              { ...template, ...values },
+              file,
+              () => form.isConnected,
+            )
+          } catch (e) {
+            if (!form.isConnected) return
+            setConflict(e instanceof ApiError && e.status === 409)
+            setError('root', {
+              message:
+                e instanceof Error ? e.message : 'Could not save template.',
+            })
+          }
+        },
+        () => focusFirstInvalid(form),
+      )(event)
     } finally {
       savingRef.current = false
     }
@@ -179,22 +185,32 @@ export function TemplateDialog({
             <div className={`${fieldClass} col-span-full`}>
               <Label htmlFor="template-name">Template name</Label>
               <Input
+                {...fieldErrorProps('template-name', errors.name?.message)}
                 id="template-name"
                 {...register('name')}
-                aria-invalid={Boolean(errors.name)}
+
                 readOnly={viewing}
                 required={!viewing}
                 maxLength={account ? 250 : undefined}
               />
+              <FieldError id="template-name" message={errors.name?.message} />
             </div>
             <div className={`${fieldClass} col-span-full`}>
               <Label htmlFor="template-description">Description</Label>
               <Input
+                {...fieldErrorProps(
+                  'template-description',
+                  errors.description?.message,
+                )}
                 id="template-description"
                 {...register('description')}
-                aria-invalid={Boolean(errors.description)}
+
                 readOnly={viewing}
                 maxLength={account ? 2000 : undefined}
+              />
+              <FieldError
+                id="template-description"
+                message={errors.description?.message}
               />
             </div>
             {!viewing && (
@@ -202,10 +218,11 @@ export function TemplateDialog({
                 <Label htmlFor="template-file">Reference PDF (optional)</Label>
                 <input
                   ref={fileInput}
+                  {...fieldErrorProps('template-file', errors.file?.message)}
                   id="template-file"
-                  aria-invalid={Boolean(errors.file)}
+
                   type="file"
-                  className="h-auto min-h-10 w-full min-w-0 rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-foreground transition-colors focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/15 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-accent file:px-3 file:py-1.5 file:font-medium file:text-primary"
+                  className="h-auto min-h-10 w-full min-w-0 rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-foreground transition-colors aria-invalid:border-destructive aria-invalid:focus-visible:border-destructive focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/15 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-accent file:px-3 file:py-1.5 file:font-medium file:text-primary"
                   accept="application/pdf,.pdf"
                   onChange={(e) => {
                     const chosen = e.target.files?.[0]
@@ -213,6 +230,7 @@ export function TemplateDialog({
                     selectFile(chosen)
                   }}
                 />
+                <FieldError id="template-file" message={errors.file?.message} />
                 <small>
                   {file?.name ||
                     template.fileName ||
@@ -270,15 +288,20 @@ export function TemplateDialog({
                 <Label htmlFor="template-text">Reference text</Label>
                 <Textarea
                   className="min-h-[150px]"
+                  {...fieldErrorProps(
+                    'template-text',
+                    errors.text?.message,
+                    'template-text-help',
+                  )}
                   id="template-text"
                   {...register('text')}
-                  aria-invalid={Boolean(errors.text)}
+
                   readOnly={viewing}
                   disabled={account && Boolean(file)}
 
-                  aria-describedby="template-text-help"
                   placeholder="Paste the reference agreement text..."
                 />
+                <FieldError id="template-text" message={errors.text?.message} />
                 <small id="template-text-help">
                   {account
                     ? accountTextHelp
@@ -290,7 +313,10 @@ export function TemplateDialog({
             )}
           </fieldset>
           {error && (
-            <p role="alert" className="mt-3 text-sm text-rose-700">
+            <p
+              role="alert"
+              className="mt-3 rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive"
+            >
               {error}
             </p>
           )}

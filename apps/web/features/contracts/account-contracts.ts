@@ -79,7 +79,10 @@ export function accountListFilters(query: ContractQuery, now = new Date()) {
     expiryFrom: query.from || undefined,
     expiryTo: query.to || undefined,
   })
-  if (!validation.success) return { error: validation.error.issues[0].message }
+  if (!validation.success) {
+    const issue = validation.error.issues[0]
+    return { error: issue.message, field: issue.path[0] }
+  }
   const empty = Boolean(
     request.expiryFrom &&
     request.expiryTo &&

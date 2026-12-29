@@ -74,22 +74,16 @@ export function AccountContracts({
     if (current && query.page > lastPage)
       changeContractQuery({ page: lastPage }, true, organizationId)
   }, [current, query.page, lastPage, organizationId])
-  const failure = validation.error ? (
-    <p role="alert" className="mb-4 text-sm text-destructive">
-      {validation.error}
-    </p>
-  ) : (
-    error && (
-      <LoadFailure
-        message={errorMessage(error)}
-        onRetry={() => {
-          if (list.error) void list.refetch()
-          if (tags.error) void tags.refetch()
-        }}
-      />
-    )
+  const failure = error && (
+    <LoadFailure
+      message={errorMessage(error)}
+      onRetry={() => {
+        if (list.error) void list.refetch()
+        if (tags.error) void tags.refetch()
+      }}
+    />
   )
-  const loading = !current && !failure
+  const loading = !current && !failure && !validation.error
   const showSkeleton =
     initialLoading && loading && !hasContractFilters(query) && query.page === 1
   useEffect(() => {
@@ -106,7 +100,12 @@ export function AccountContracts({
       tags={error ? [] : (tags.data ?? [])}
       query={query}
       message={failure}
-      unavailable={Boolean(failure)}
+      filterError={
+        validation.error
+          ? { field: validation.field, message: validation.error }
+          : undefined
+      }
+      unavailable={Boolean(failure || validation.error)}
       loading={loading}
       onChange={(patch, replace) =>
         changeContractQuery(patch, replace, organizationId)
