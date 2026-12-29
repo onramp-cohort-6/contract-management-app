@@ -40,10 +40,10 @@ export type TemplateChange =
   | {
       type: 'edit'
       id: string
-      expectedUpdatedAt: string
+      version: number
       changes: TemplateChanges
     }
-  | { type: 'delete'; id: string }
+  | { type: 'delete'; id: string; version: number }
 
 export function templateMutation(
   scope: WorkspaceScope,
@@ -66,11 +66,11 @@ export function templateMutation(
             return (
               await api.updateTemplate(organizationId, change.id, {
                 ...change.changes,
-                expectedUpdatedAt: change.expectedUpdatedAt,
+                version: change.version,
               })
             ).template
           case 'delete':
-            await api.deleteTemplate(organizationId, change.id)
+            await api.deleteTemplate(organizationId, change.id, change.version)
             return undefined
         }
       }),

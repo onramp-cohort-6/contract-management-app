@@ -6,13 +6,13 @@ import {
 import type { Template } from '@/lib/demo-models'
 
 // Adapts an API template to the shared library and dialog. PDF versions use
-// their version ID as the document key, and `updated` keeps the exact API
-// timestamp because updates send it back to detect conflicts.
+// their version ID as the document key. The record version guards writes.
 export function templateRow({
   id,
   name,
   description,
   updatedAt,
+  version,
   latestVersion,
 }: TemplateSummary) {
   return {
@@ -20,6 +20,7 @@ export function templateRow({
     name,
     description: description ?? '',
     updated: updatedAt,
+    version,
     // Previews and downloads request this version, even after a newer save.
     versionId: latestVersion?.id,
     ...(latestVersion?.sourceType === 'pdf' && {

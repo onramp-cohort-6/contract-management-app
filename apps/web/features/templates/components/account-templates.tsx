@@ -125,7 +125,7 @@ export function AccountTemplates({
     }
   }
 
-  async function save(draft: Template, file?: File, original?: Template) {
+  async function save(draft: Template, file?: File, original?: Draft) {
     const changes = templateChanges(draft, file, original)
     try {
       await mutation.mutateAsync(
@@ -133,7 +133,7 @@ export function AccountTemplates({
           ? {
               type: 'edit',
               id: original.id,
-              expectedUpdatedAt: original.updated,
+              version: original.version,
               changes,
             }
           : { type: 'create', changes },
@@ -164,11 +164,11 @@ export function AccountTemplates({
     saveFile(file, downloadName(template, file.type))
   }
 
-  async function remove(id: string) {
+  async function remove({ id, version }: Row) {
     close()
     report({ notice: 'Deleting template…' })
     try {
-      await mutation.mutateAsync({ type: 'delete', id })
+      await mutation.mutateAsync({ type: 'delete', id, version })
       report({ notice: 'Template deleted' })
     } catch (cause) {
       await fail(cause)
@@ -281,7 +281,7 @@ export function AccountTemplates({
       {dialog?.type === 'edit' && canEdit && (
         <TemplateDialog
           // A reloaded version starts a new draft.
-          key={dialog.template.updated}
+          key={dialog.template.version}
           account
           template={dialog.template}
           existing
@@ -297,7 +297,7 @@ export function AccountTemplates({
           confirmLabel="Delete template"
           destructive
           onClose={close}
-          onConfirm={() => void remove(dialog.template.id)}
+          onConfirm={() => void remove(dialog.template)}
         >
           Delete {dialog.template.name} from the template library?
         </ConfirmationDialog>
