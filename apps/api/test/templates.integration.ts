@@ -73,7 +73,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
     try {
       const ids = { in: organizationIds }
       await db.$transaction([
-        db.templateVersion.deleteMany({ where: { tenantId: ids } }),
+        db.templateDocumentVersion.deleteMany({ where: { tenantId: ids } }),
         db.template.deleteMany({ where: { tenantId: ids } }),
         db.membership.deleteMany({ where: { tenantId: ids } }),
         db.organization.deleteMany({ where: { id: ids } }),
@@ -131,9 +131,9 @@ test('templates with PostgreSQL and RustFS', async (t) => {
     tenantId: string,
     templateId: string,
     versionNumber: number,
-    data: Partial<Prisma.TemplateVersionUncheckedCreateInput> = {},
+    data: Partial<Prisma.TemplateDocumentVersionUncheckedCreateInput> = {},
   ) {
-    return db.templateVersion.create({
+    return db.templateDocumentVersion.create({
       data: {
         tenantId,
         templateId,
@@ -371,7 +371,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
         assert.equal(template.name, 'Reference text')
         assert.equal(template.createdById, actor.id)
         assert(template.latestVersion)
-        const saved = await db.templateVersion.findUniqueOrThrow({
+        const saved = await db.templateDocumentVersion.findUniqueOrThrow({
           where: { id: template.latestVersion.id },
         })
         assert.equal(saved.tenantId, org.id)
@@ -448,7 +448,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
       assert(version)
       assert.equal(version.originalFilename, 'Accord Montréal.pdf')
       assert.equal(version.processingStatus, 'pending')
-      const saved = await db.templateVersion.findUniqueOrThrow({
+      const saved = await db.templateDocumentVersion.findUniqueOrThrow({
         where: { id: version.id },
       })
       assert.equal(saved.storageKey, storageKey(org.id, version.id))
@@ -612,7 +612,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
         ),
         /Fixture connection loss/,
       )
-      const saved = await db.templateVersion.findFirstOrThrow({
+      const saved = await db.templateDocumentVersion.findFirstOrThrow({
         where: { tenantId: org.id },
       })
       assert(await stored(org.id, saved.id))
@@ -632,7 +632,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
       // Names saved before uploads required a PDF extension may be unsafe.
       assert(uploaded.latestVersion)
       const originalFilename = 'page<1>.html'
-      await db.templateVersion.update({
+      await db.templateDocumentVersion.update({
         where: { id: uploaded.latestVersion.id },
         data: { originalFilename },
       })
@@ -760,7 +760,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
       assert.equal(current.version, 5)
       assert.equal(fourth.versionNumber, 4)
       assert.equal(current.name, 'Renamed')
-      const versions = await db.templateVersion.findMany({
+      const versions = await db.templateDocumentVersion.findMany({
         where: { templateId: current.id },
         orderBy: { versionNumber: 'asc' },
       })
@@ -863,7 +863,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
         2,
       )
 
-      const versions = await db.templateVersion.findMany({
+      const versions = await db.templateDocumentVersion.findMany({
         where: { templateId: original.id },
         orderBy: { versionNumber: 'asc' },
       })
@@ -986,11 +986,11 @@ test('templates with PostgreSQL and RustFS', async (t) => {
       assert.deepEqual(await names(org.id, owner.cookie), [])
       const saved = await db.template.findUniqueOrThrow({
         where: { id: target.id },
-        include: { versions: true },
+        include: { documentVersions: true },
       })
       assert(saved.deletedAt)
       assert.equal(saved.version, target.version + 1)
-      assert.equal(saved.versions.length, 1)
+      assert.equal(saved.documentVersions.length, 1)
       assert(await stored(org.id, target.latestVersion.id))
     },
   )

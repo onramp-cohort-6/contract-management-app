@@ -46,22 +46,22 @@ enum ContractStatus {
 }
 
 model User {
-  id                      String                  @id @default(uuid()) @db.Uuid
-  email                   String                  @unique @db.VarChar(320)
-  name                    String                  @db.VarChar(200)
-  passwordHash            String                  @map("password_hash")
-  emailVerifiedAt         DateTime?               @map("email_verified_at") @db.Timestamptz(6)
-  createdAt               DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt               DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
-  memberships             Membership[]
-  sessions                Session[]
-  invitationsSent         Invitation[]
-  organizationCreations   OrganizationCreation[]
-  contractsCreated        Contract[]
-  contractStatusChanges   ContractStatusHistory[]
-  templatesCreated        Template[]
-  templateVersionsCreated TemplateVersion[]
-  contractDocuments       ContractDocument[]
+  id                              String                    @id @default(uuid()) @db.Uuid
+  email                           String                    @unique @db.VarChar(320)
+  name                            String                    @db.VarChar(200)
+  passwordHash                    String                    @map("password_hash")
+  emailVerifiedAt                 DateTime?                 @map("email_verified_at") @db.Timestamptz(6)
+  createdAt                       DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                       DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  memberships                     Membership[]
+  sessions                        Session[]
+  invitationsSent                 Invitation[]
+  organizationCreations           OrganizationCreation[]
+  contractsCreated                Contract[]
+  contractStatusChanges           ContractStatusHistory[]
+  templatesCreated                Template[]
+  templateDocumentVersionsCreated TemplateDocumentVersion[]
+  contractDocumentVersions        ContractDocumentVersion[]
 
   @@map("users")
 }
@@ -101,22 +101,22 @@ model RefreshToken {
 }
 
 model Organization {
-  id                    String                  @id @default(uuid()) @db.Uuid
-  name                  String                  @db.VarChar(200)
-  description           String?
-  createdAt             DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt             DateTime?               @map("deleted_at") @db.Timestamptz(6)
-  memberships           Membership[]
-  invitations           Invitation[]
-  creation              OrganizationCreation?
-  contracts             Contract[]
-  contractDocuments     ContractDocument[]
-  tags                  Tag[]
-  contractTags          ContractTag[]
-  contractStatusHistory ContractStatusHistory[]
-  templates             Template[]
-  templateVersions      TemplateVersion[]
+  id                       String                    @id @default(uuid()) @db.Uuid
+  name                     String                    @db.VarChar(200)
+  description              String?
+  createdAt                DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt                DateTime?                 @map("deleted_at") @db.Timestamptz(6)
+  memberships              Membership[]
+  invitations              Invitation[]
+  creation                 OrganizationCreation?
+  contracts                Contract[]
+  contractDocumentVersions ContractDocumentVersion[]
+  tags                     Tag[]
+  contractTags             ContractTag[]
+  contractStatusHistory    ContractStatusHistory[]
+  templates                Template[]
+  templateDocumentVersions TemplateDocumentVersion[]
 
   @@map("organizations")
 }
@@ -171,25 +171,25 @@ model Membership {
 
 // Reference agreements for comparison. Deletion is soft, through deletedAt.
 model Template {
-  id           String            @id @default(uuid()) @db.Uuid
-  tenantId     String            @map("tenant_id") @db.Uuid
-  name         String            @db.VarChar(250)
-  description  String?
-  version      Int               @default(1)
-  createdById  String            @map("created_by") @db.Uuid
-  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt    DateTime?         @map("deleted_at") @db.Timestamptz(6)
-  organization Organization      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  createdBy    User              @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  versions     TemplateVersion[]
+  id               String                    @id @default(uuid()) @db.Uuid
+  tenantId         String                    @map("tenant_id") @db.Uuid
+  name             String                    @db.VarChar(250)
+  description      String?
+  version          Int                       @default(1)
+  createdById      String                    @map("created_by") @db.Uuid
+  createdAt        DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt        DateTime?                 @map("deleted_at") @db.Timestamptz(6)
+  organization     Organization              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  createdBy        User                      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  documentVersions TemplateDocumentVersion[]
 
   @@unique([tenantId, id])
   @@map("templates")
 }
 
 // Content is immutable per version. Processing fields can change. The highest version is current.
-model TemplateVersion {
+model TemplateDocumentVersion {
   id               String           @id @default(uuid()) @db.Uuid
   tenantId         String           @map("tenant_id") @db.Uuid
   templateId       String           @map("template_id") @db.Uuid
@@ -215,31 +215,31 @@ model TemplateVersion {
 
 // Date order, value and currency checks are defined in the migration SQL.
 model Contract {
-  id                String                  @id @default(uuid()) @db.Uuid
-  tenantId          String                  @map("tenant_id") @db.Uuid
-  title             String                  @db.VarChar(250)
-  counterparty      String                  @db.VarChar(250)
-  status            ContractStatus          @default(draft)
-  effectiveDate     DateTime?               @map("effective_date") @db.Date
-  expiryDate        DateTime?               @map("expiry_date") @db.Date
-  value             Decimal?                @map("contract_value") @db.Decimal(19, 4)
-  currency          String?                 @db.Char(3)
-  paymentTerms      String?                 @map("payment_terms")
-  renewalTerms      String?                 @map("renewal_terms")
+  id                String                    @id @default(uuid()) @db.Uuid
+  tenantId          String                    @map("tenant_id") @db.Uuid
+  title             String                    @db.VarChar(250)
+  counterparty      String                    @db.VarChar(250)
+  status            ContractStatus            @default(draft)
+  effectiveDate     DateTime?                 @map("effective_date") @db.Date
+  expiryDate        DateTime?                 @map("expiry_date") @db.Date
+  value             Decimal?                  @map("contract_value") @db.Decimal(19, 4)
+  currency          String?                   @db.Char(3)
+  paymentTerms      String?                   @map("payment_terms")
+  renewalTerms      String?                   @map("renewal_terms")
   notes             String?
   // Incremented by every update so stale edits can be rejected.
-  version           Int                     @default(1)
-  createdById       String                  @map("created_by") @db.Uuid
-  creationRequestId String?                 @map("creation_request_id") @db.Uuid
-  creationDigest    String?                 @map("creation_digest") @db.Char(64)
-  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt         DateTime?               @map("deleted_at") @db.Timestamptz(6)
-  organization      Organization            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  createdBy         User                    @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  version           Int                       @default(1)
+  createdById       String                    @map("created_by") @db.Uuid
+  creationRequestId String?                   @map("creation_request_id") @db.Uuid
+  creationDigest    String?                   @map("creation_digest") @db.Char(64)
+  createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime?                 @map("deleted_at") @db.Timestamptz(6)
+  organization      Organization              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  createdBy         User                      @relation(fields: [createdById], references: [id], onDelete: Restrict)
   tags              ContractTag[]
   statusHistory     ContractStatusHistory[]
-  documents         ContractDocument[]
+  documentVersions  ContractDocumentVersion[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, createdById, creationRequestId], map: "contracts_creation_intent_key")
@@ -297,7 +297,7 @@ model ContractStatusHistory {
   @@map("contract_status_history")
 }
 
-model ContractDocument {
+model ContractDocumentVersion {
   id               String           @id @default(uuid()) @db.Uuid
   tenantId         String           @map("tenant_id") @db.Uuid
   contractId       String           @map("contract_id") @db.Uuid

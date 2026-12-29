@@ -102,6 +102,12 @@ The account workspace checks the session revision under its existing cross-tab l
 
 Demoting or removing an Owner revokes every pending invitation they issued in that organization within the same locked transaction. Other issuers and organizations keep their invitations. Accepted, expired, and previously revoked records retain their history, and restoring the Owner role leaves prior revocations in effect. If redemption commits before offboarding takes the lock, the resulting membership remains in place and can be managed separately. If offboarding commits first, the former Owner loses issuance authority and affected tokens can no longer be redeemed. A mail delivery already in progress may still arrive with a revoked token.
 
+## Record revisions and document versions
+
+`Contract.version` and `Template.version` guard writes to the parent records. Metadata edits and soft deletion advance the record revision without adding a document. Each parent has its own sequence of immutable document content versions. The latest document has the highest `versionNumber`, which can differ from the record revision.
+
+Prisma maps `ContractDocumentVersion` to `contract_documents` and `TemplateDocumentVersion` to `template_versions`. Both parents expose `documentVersions`. The model names are internal. The API still returns the current agreement or template document metadata and uses the document version ID for template downloads.
+
 ## API templates
 
 `GET /organizations/:organizationId/templates` lists the organization's non-deleted templates by name for any current member. Each template includes metadata for its highest version number, or `latestVersion: null` when it has no versions. Storage keys, document content, and processing errors are omitted. Missing, deleted, and inaccessible organizations return the same `404`.

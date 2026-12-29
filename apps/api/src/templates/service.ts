@@ -23,7 +23,7 @@ type Storage = Pick<
 >
 type PdfUpload = { buffer: Uint8Array; originalname: string }
 type NewVersion = Omit<
-  Prisma.TemplateVersionUncheckedCreateWithoutTemplateInput,
+  Prisma.TemplateDocumentVersionUncheckedCreateWithoutTemplateInput,
   'versionNumber'
 >
 
@@ -36,7 +36,7 @@ const templateSelect = {
   createdAt: true,
   updatedAt: true,
   version: true,
-  versions: {
+  documentVersions: {
     orderBy: { versionNumber: 'desc' },
     take: 1,
     select: {
@@ -52,7 +52,7 @@ const templateSelect = {
 } as const satisfies Prisma.TemplateSelect
 
 function templateResponse({
-  versions: [latest],
+  documentVersions: [latest],
   ...template
 }: Prisma.TemplateGetPayload<{
   select: typeof templateSelect
@@ -117,7 +117,7 @@ export function createTemplateService(
     versionId: string,
   ) {
     try {
-      const saved = await db.templateVersion.findUnique({
+      const saved = await db.templateDocumentVersion.findUnique({
         where: { tenantId_id: { tenantId, id: versionId } },
         select: { id: true },
       })
@@ -182,10 +182,13 @@ export function createTemplateService(
       where: { id: templateId, ...accessibleTemplates(tenantId, actorId) },
       select: {
         ...templateSelect,
-        versions: {
-          ...templateSelect.versions,
+        documentVersions: {
+          ...templateSelect.documentVersions,
           where: { id: versionId },
-          select: { ...templateSelect.versions.select, contentText: true },
+          select: {
+            ...templateSelect.documentVersions.select,
+            contentText: true,
+          },
         },
       },
     })
@@ -211,7 +214,7 @@ export function createTemplateService(
       const template = await findVersion(tenantId, actorId, templateId)
       return {
         template: templateResponse(template),
-        contentText: template.versions[0]?.contentText ?? null,
+        contentText: template.documentVersions[0]?.contentText ?? null,
       }
     },
 
@@ -223,7 +226,7 @@ export function createTemplateService(
     ) {
       const {
         name,
-        versions: [version],
+        documentVersions: [version],
       } = await findVersion(tenantId, actorId, templateId, versionId)
       if (!version)
         throw new HttpError(
@@ -269,7 +272,7 @@ export function createTemplateService(
               name: input.name,
               description: input.description,
               createdById: actorId,
-              versions: { create: { ...version, versionNumber: 1 } },
+              documentVersions: { create: { ...version, versionNumber: 1 } },
             },
             select: templateSelect,
           })
@@ -300,7 +303,7 @@ export function createTemplateService(
             templateId,
             expectedVersion,
           )
-          const latest = await tx.templateVersion.findFirst({
+          const latest = await tx.templateDocumentVersion.findFirst({
             where: { tenantId, templateId },
             orderBy: { versionNumber: 'desc' },
             select: { versionNumber: true, contentText: true },
@@ -317,7 +320,7 @@ export function createTemplateService(
               updatedAt: new Date(
                 Math.max(Date.now(), current.updatedAt.getTime() + 1),
               ),
-              versions: contentChanged
+              documentVersions: contentChanged
                 ? {
                     create: {
                       ...version,

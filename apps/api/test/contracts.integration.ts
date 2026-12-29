@@ -67,7 +67,7 @@ test('contracts with PostgreSQL', async (t) => {
     try {
       const where = { tenantId: { in: organizationIds } }
       await db.$transaction([
-        db.contractDocument.deleteMany({ where }),
+        db.contractDocumentVersion.deleteMany({ where }),
         db.contractStatusHistory.deleteMany({ where }),
         db.contractTag.deleteMany({ where }),
         db.tag.deleteMany({ where }),
@@ -311,7 +311,7 @@ test('contracts with PostgreSQL', async (t) => {
         contractVersion: current.version,
         document: { versionNumber: 2, content: changed(current.notes!) },
       })
-      const versions = await db.contractDocument.findMany({
+      const versions = await db.contractDocumentVersion.findMany({
         where: { tenantId: org, contractId: created.id },
         orderBy: { versionNumber: 'asc' },
       })
