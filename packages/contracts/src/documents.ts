@@ -1,6 +1,9 @@
 import { z } from 'zod'
 import { persistedText } from './common.js'
 
+const maxTextLength = 60_000
+const textLimitMessage = 'Keep the agreement to 60,000 characters or fewer.'
+
 const mark = z.strictObject({ type: z.enum(['bold', 'italic', 'underline']) })
 const marks = z
   .array(mark)
@@ -12,7 +15,7 @@ const inline = z.discriminatedUnion('type', [
     type: z.literal('text'),
     text: persistedText
       .min(1)
-      .max(60000)
+      .max(maxTextLength, textLimitMessage)
       .refine((value) => !/[\uD800-\uDFFF]/u.test(value)),
     marks,
   }),
@@ -99,10 +102,10 @@ export const richTextSchema = document.superRefine((value, ctx) => {
       code: 'custom',
       message: 'Write some agreement text first.',
     })
-  if (text.length > 60000)
+  if (text.length > maxTextLength)
     ctx.addIssue({
       code: 'custom',
-      message: 'Keep the agreement under 60,000 characters.',
+      message: textLimitMessage,
     })
 })
 
