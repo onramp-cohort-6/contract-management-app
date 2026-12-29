@@ -3,7 +3,11 @@ export const normalizedEmailSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .pipe(z.email().max(320))
+  .pipe(
+    z
+      .email('Enter a valid email address.')
+      .max(320, 'Email address must be at most 320 characters.'),
+  )
 const apiErrorCodeSchema = z.enum([
   'contract_version_conflict',
   'contract_creation_conflict',
@@ -21,5 +25,5 @@ export const apiErrorSchema = z.object({
 export const persistedText = z
   .string()
   .refine((value) => !value.includes('\u0000'), {
-    message: 'Text cannot contain a NUL character',
+    message: 'Remove unsupported characters.',
   })

@@ -2,7 +2,10 @@ import { z } from 'zod'
 import { normalizedEmailSchema } from './common.js'
 export const loginRequestSchema = z.strictObject({
   email: normalizedEmailSchema,
-  password: z.string().min(1).max(1024),
+  password: z
+    .string()
+    .min(1, 'Enter your password.')
+    .max(1024, 'Password must be at most 1,024 characters.'),
 })
 export const authUserSchema = z.object({
   id: z.uuid(),

@@ -78,7 +78,10 @@ test('tenant operations use the scoped paths, shared validation and credentialed
     api.updateOrganization(tenant, { name: '  Renamed  ', description: null }),
     /unexpected response/,
   )
-  assert.throws(() => api.removeMember(tenant, '../members'), /Invalid UUID/)
+  assert.throws(
+    () => api.removeMember(tenant, '../members'),
+    /This link or record is invalid/,
+  )
   assert.deepEqual(requests, [
     {
       path: `/organizations/${tenant}/members`,
@@ -198,6 +201,6 @@ test('invitation redemption sends only proof and credentials appropriate to each
   )
   assert.throws(
     () => api.acceptInvitation({ token, role: 'owner' }),
-    /Unrecognized/,
+    /unsupported fields/,
   )
 })

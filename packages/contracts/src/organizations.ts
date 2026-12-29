@@ -2,8 +2,14 @@ import { z } from 'zod'
 import { persistedText } from './common.js'
 export const organizationParamsSchema = z.object({ organizationId: z.uuid() })
 export const createOrganizationRequestSchema = z.strictObject({
-  name: persistedText.trim().min(1).max(200),
-  description: persistedText.trim().max(2000).optional(),
+  name: persistedText
+    .trim()
+    .min(1, 'Enter an organization name.')
+    .max(200, 'Organization name must be at most 200 characters.'),
+  description: persistedText
+    .trim()
+    .max(2000, 'Description must be at most 2,000 characters.')
+    .optional(),
 })
 export const createOrganizationIntentSchema =
   createOrganizationRequestSchema.extend({

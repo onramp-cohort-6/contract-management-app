@@ -117,7 +117,10 @@ test('template writes send scoped multipart requests and keep the conflict token
     },
     { method: 'DELETE', path: `${path}/${summary.id}`, body: undefined },
   ])
-  assert.throws(() => api.template(tenant, '../members'), /Invalid UUID/)
+  assert.throws(
+    () => api.template(tenant, '../members'),
+    /This link or record is invalid/,
+  )
 })
 
 test('template downloads return the file and report API errors', async () => {
