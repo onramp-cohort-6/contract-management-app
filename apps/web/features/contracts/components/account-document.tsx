@@ -2,7 +2,7 @@
 import { useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { ContractRecord } from '@pactly/contracts'
-import { Card } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ApiError, errorMessage } from '@/lib/api-client'
 import type { AccountRequest } from '@/features/auth/session-client'
@@ -58,32 +58,39 @@ export function AccountDocument({
     )
   const { document } = query.data
   return (
-    <Card className="space-y-4 p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-semibold">
-          {document
-            ? 'Agreement · Version ' + document.versionNumber
-            : 'No agreement yet'}
-        </h2>
+    <section
+      aria-label="Agreement"
+      className="min-w-0 rounded-xl border border-border bg-muted/60"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-t-xl border-b border-border bg-card px-4 py-3 sm:px-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="font-semibold">
+            {document ? 'Agreement' : 'No agreement yet'}
+          </h2>
+          {document && <Badge>Version {document.versionNumber}</Badge>}
+        </div>
         {edit && (
           <Button
             variant="outline"
+            size="sm"
             onClick={() => edit(contract, document?.content ?? null)}
           >
             {document ? 'Edit agreement' : 'Write agreement'}
           </Button>
         )}
       </div>
-      {document ? (
-        <AgreementEditor
-          key={document.versionNumber}
-          content={document.content}
-        />
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          This contract contains tracking details only.
-        </p>
-      )}
-    </Card>
+      <div className="px-2 py-3 sm:px-6 sm:py-6">
+        {document ? (
+          <AgreementEditor
+            key={document.versionNumber}
+            content={document.content}
+          />
+        ) : (
+          <p className="px-1 text-sm text-muted-foreground">
+            This contract contains tracking details only.
+          </p>
+        )}
+      </div>
+    </section>
   )
 }
