@@ -145,6 +145,7 @@ export function AccountContractForm({
             <>
               <AgreementEditor
                 content={document}
+                onInvalid={pending ? undefined : setDocumentError}
                 disabled={isSubmitting || Boolean(pending)}
                 onChange={
                   pending
