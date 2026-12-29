@@ -86,7 +86,7 @@ export function AgreementEditor({
         ...(onChange && { 'aria-multiline': 'true' }),
         class: [
           writing && 'min-h-[21rem] [@media(max-height:500px)]:min-h-36',
-          'rounded-lg px-4 py-4 font-sans text-base leading-6 text-foreground caret-primary outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40 aria-invalid:focus-visible:ring-destructive/40 sm:px-8 sm:py-6',
+          'rounded-lg px-4 py-4 font-sans text-base leading-6 text-foreground caret-primary outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-invalid:focus-visible:ring-destructive sm:px-8 sm:py-6',
           '[&_p]:m-0 [&>p+p]:mt-1 [&_h1]:text-[22px] sm:[&_h1]:text-2xl [&_h2]:text-xl [&_h3]:text-lg',
           '[&_:is(h1,h2,h3)]:mt-4 [&_:is(h1,h2,h3)]:mb-1.5 [&_:is(h1,h2,h3)]:leading-snug [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-tight [&>:first-child]:mt-0',
           '[&_p:has(>br.ProseMirror-trailingBreak:only-child)+:is(h1,h2,h3)]:mt-0',
@@ -113,7 +113,7 @@ export function AgreementEditor({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {onChange && <AgreementToolbar editor={editor} disabled={disabled} />}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-muted/60 px-3 py-3 sm:px-6 sm:py-5 [@media(max-height:500px)]:py-2">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-muted/60 [@media(max-height:360px)]:flex-none [@media(max-height:360px)]:overflow-visible px-3 py-3 sm:px-6 sm:py-5 [@media(max-height:500px)]:py-2">
         {surface}
       </div>
     </div>
