@@ -35,6 +35,7 @@ const templateSelect = {
   createdById: true,
   createdAt: true,
   updatedAt: true,
+  version: true,
   versions: {
     orderBy: { versionNumber: 'desc' },
     take: 1,
@@ -75,6 +76,27 @@ function accessibleTemplates(tenantId: string, actorId: string) {
       memberships: { some: { userId: actorId } },
     },
   } satisfies Prisma.TemplateWhereInput
+}
+
+// Called under the exclusive organization lock shared by all template writes.
+async function checkTemplateVersion(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  templateId: string,
+  version: number,
+) {
+  const current = await tx.template.findFirst({
+    where: { id: templateId, tenantId, deletedAt: null },
+    select: { version: true, updatedAt: true },
+  })
+  if (!current) throw new HttpError(404, 'Template not found')
+  if (current.version !== version)
+    throw new HttpError(
+      409,
+      'This template has changed. Reload it before continuing.',
+      'template_version_conflict',
+    )
+  return current
 }
 
 // Text templates and metadata work without storage. Only PDF transfers need it.
@@ -130,7 +152,6 @@ export function createTemplateService(
         db,
         tenantId,
         actorId,
-        // Exclusive, so version numbers and the updatedAt check stay serialized.
         { roles: templateWriters, lock: 'update' },
         (tx) =>
           save(tx, {
@@ -266,34 +287,24 @@ export function createTemplateService(
       input: UpdateTemplateRequest,
       pdf?: PdfUpload,
     ): Promise<{ template: TemplateSummary }> {
-      const { name, description, contentText, expectedUpdatedAt } = input
+      const { name, description, contentText, version: expectedVersion } = input
       return saveVersion(
         tenantId,
         actorId,
         contentText,
         pdf,
         async (tx, version) => {
-          // The organization lock serializes this check with other writes.
-          const current = await tx.template.findFirst({
-            where: { id: templateId, tenantId, deletedAt: null },
-            select: {
-              updatedAt: true,
-              versions: {
-                orderBy: { versionNumber: 'desc' },
-                take: 1,
-                select: { versionNumber: true, contentText: true },
-              },
-            },
+          const current = await checkTemplateVersion(
+            tx,
+            tenantId,
+            templateId,
+            expectedVersion,
+          )
+          const latest = await tx.templateVersion.findFirst({
+            where: { tenantId, templateId },
+            orderBy: { versionNumber: 'desc' },
+            select: { versionNumber: true, contentText: true },
           })
-          if (!current) throw new HttpError(404, 'Template not found')
-          const previous = current.updatedAt.getTime()
-          if (previous !== Date.parse(expectedUpdatedAt))
-            throw new HttpError(
-              409,
-              'This template has changed. Reload it before saving.',
-            )
-
-          const [latest] = current.versions
           const contentChanged =
             pdf ||
             (contentText !== undefined && contentText !== latest?.contentText)
@@ -302,8 +313,10 @@ export function createTemplateService(
             data: {
               name,
               description,
-              // Always advance, even within one millisecond or after clock skew.
-              updatedAt: new Date(Math.max(Date.now(), previous + 1)),
+              version: { increment: 1 },
+              updatedAt: new Date(
+                Math.max(Date.now(), current.updatedAt.getTime() + 1),
+              ),
               versions: contentChanged
                 ? {
                     create: {
@@ -327,6 +340,7 @@ export function createTemplateService(
       tenantId: string,
       actorId: string,
       templateId: string,
+      version: number,
     ): Promise<void> {
       return withOrganizationRole(
         db,
@@ -334,11 +348,11 @@ export function createTemplateService(
         actorId,
         { roles: templateRemovers, lock: 'update' },
         async (tx) => {
-          const { count } = await tx.template.updateMany({
-            where: { id: templateId, tenantId, deletedAt: null },
-            data: { deletedAt: new Date() },
+          await checkTemplateVersion(tx, tenantId, templateId, version)
+          await tx.template.update({
+            where: { tenantId_id: { tenantId, id: templateId } },
+            data: { deletedAt: new Date(), version: { increment: 1 } },
           })
-          if (!count) throw new HttpError(404, 'Template not found')
         },
       )
     },

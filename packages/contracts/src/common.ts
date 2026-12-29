@@ -10,6 +10,7 @@ export const normalizedEmailSchema = z
   )
 const apiErrorCodeSchema = z.enum([
   'contract_version_conflict',
+  'template_version_conflict',
   'contract_creation_conflict',
   'contract_creation_unavailable',
   'logout_session_mismatch',
