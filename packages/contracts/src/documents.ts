@@ -2,6 +2,11 @@ import { z } from 'zod'
 import { persistedText } from './common.js'
 
 const mark = z.strictObject({ type: z.enum(['bold', 'italic', 'underline']) })
+const marks = z
+  .array(mark)
+  .max(3)
+  .refine((marks) => new Set(marks.map((m) => m.type)).size === marks.length)
+  .optional()
 const inline = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('text'),
@@ -9,17 +14,11 @@ const inline = z.discriminatedUnion('type', [
       .min(1)
       .max(60000)
       .refine((value) => !/[\uD800-\uDFFF]/u.test(value)),
-    marks: z
-      .array(mark)
-      .max(3)
-      .refine(
-        (marks) => new Set(marks.map((m) => m.type)).size === marks.length,
-      )
-      .optional(),
+    marks,
   }),
   z.strictObject({
     type: z.literal('hardBreak'),
-    marks: z.array(mark).max(3).optional(),
+    marks,
   }),
 ])
 const content = z.array(inline).max(2000).optional()
