@@ -56,6 +56,10 @@ export function AccountContractForm({
   const { isDirty, isSubmitting, errors, isSubmitted } = formState
   const document = watch('document')
   const review = () => {
+    if (document === undefined) {
+      setDocumentError('Write some agreement text first.')
+      return
+    }
     const draft = richTextSchema.safeParse(document)
     if (!draft.success) {
       setDocumentError(
