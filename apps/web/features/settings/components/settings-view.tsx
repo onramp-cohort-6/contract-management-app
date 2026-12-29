@@ -8,6 +8,7 @@ import {
 import type { DemoSession } from '@/features/workspace/demo-session'
 import {
   managedWorkspace,
+  profileEmailConflict,
   saveOrganizationSettings,
   saveProfileSettings,
 } from '@/features/workspace/workspace-management'
@@ -59,6 +60,7 @@ export function SettingsView() {
           ),
         )
       }
+      profileEmailConflict={(email) => profileEmailConflict(session, email)}
       onSaveProfile={(name, email) =>
         save((current) =>
           saveProfileSettings(

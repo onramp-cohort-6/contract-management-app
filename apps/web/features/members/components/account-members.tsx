@@ -60,6 +60,7 @@ export function AccountMembers({
     refreshInvitations,
     mutate,
     saveAttempt,
+    emailConflict,
     sendInvitation,
     checkAttempt,
   } = useAccountMembers({
@@ -247,6 +248,7 @@ export function AccountMembers({
         <InviteDialog
           account
           onClose={() => setDialog(null)}
+          emailConflict={emailConflict}
           onSubmit={sendInvitation}
         />
       )}

@@ -1,4 +1,5 @@
 'use client'
+import { FieldError, fieldErrorProps } from '@/components/field-error'
 
 import {
   useAccountSignIn,
@@ -31,8 +32,10 @@ export function AccountSignIn({
     message,
     error,
     changeStage,
+    validation,
     submit,
   } = useAccountSignIn({ api, onLogin, onRegisterInvitation })
+  const showPasswordHelp = choosingPassword && !validation.errors.password
   return (
     <AuthCard
       title={
@@ -79,12 +82,18 @@ export function AccountSignIn({
           Retry sign out
         </Button>
       )}
-      <form key={stage} onSubmit={submit}>
+      <form
+        key={stage}
+        noValidate
+        onChange={validation.revalidate}
+        onSubmit={submit}
+      >
         <fieldset disabled={busy} className="grid min-w-0 gap-4">
           {!choosingPassword ? (
             <div className={fieldClass}>
               <Label htmlFor="account-email">Email address</Label>
               <Input
+                {...fieldErrorProps('account-email', validation.errors.email)}
                 id="account-email"
                 name="email"
                 type="email"
@@ -93,6 +102,10 @@ export function AccountSignIn({
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 placeholder="you@company.com"
+              />
+              <FieldError
+                id="account-email"
+                message={validation.errors.email}
               />
             </div>
           ) : (
@@ -109,6 +122,7 @@ export function AccountSignIn({
                     : 'Verification code'}
                 </Label>
                 <Input
+                  {...fieldErrorProps('account-token', validation.errors.token)}
                   id="account-token"
                   name="token"
                   autoComplete="one-time-code"
@@ -117,15 +131,24 @@ export function AccountSignIn({
                   maxLength={64}
                   required
                 />
+                <FieldError
+                  id="account-token"
+                  message={validation.errors.token}
+                />
               </div>
               <div className={fieldClass}>
                 <Label htmlFor="account-name">Full name</Label>
                 <Input
+                  {...fieldErrorProps('account-name', validation.errors.name)}
                   id="account-name"
                   name="name"
                   autoComplete="name"
                   required
                   maxLength={200}
+                />
+                <FieldError
+                  id="account-name"
+                  message={validation.errors.name}
                 />
               </div>
               {stage === 'verify' && (
@@ -134,10 +157,18 @@ export function AccountSignIn({
                     Organization name
                   </Label>
                   <Input
+                    {...fieldErrorProps(
+                      'account-organization',
+                      validation.errors.organization,
+                    )}
                     id="account-organization"
                     name="organization"
                     required
                     maxLength={200}
+                  />
+                  <FieldError
+                    id="account-organization"
+                    message={validation.errors.organization}
                   />
                 </div>
               )}
@@ -147,6 +178,11 @@ export function AccountSignIn({
             <div className={fieldClass}>
               <Label htmlFor="account-password">Password</Label>
               <PasswordInput
+                {...fieldErrorProps(
+                  'account-password',
+                  validation.errors.password,
+                  showPasswordHelp ? 'account-password-help' : undefined,
+                )}
                 id="account-password"
                 name="password"
                 visible={show}
@@ -160,8 +196,15 @@ export function AccountSignIn({
                 maxLength={1024}
                 onChange={(event) => setPassword(event.target.value)}
               />
-              {choosingPassword && (
-                <p className="text-xs text-muted-foreground">
+              <FieldError
+                id="account-password"
+                message={validation.errors.password}
+              />
+              {showPasswordHelp && (
+                <p
+                  id="account-password-help"
+                  className="text-xs text-muted-foreground"
+                >
                   Use at least 15 characters.
                 </p>
               )}
@@ -171,11 +214,19 @@ export function AccountSignIn({
             <div className={fieldClass}>
               <Label htmlFor="account-confirm">Confirm password</Label>
               <Input
+                {...fieldErrorProps(
+                  'account-confirm',
+                  validation.errors.confirm,
+                )}
                 id="account-confirm"
                 name="confirm"
                 type="password"
                 autoComplete="new-password"
                 required
+              />
+              <FieldError
+                id="account-confirm"
+                message={validation.errors.confirm}
               />
             </div>
           )}

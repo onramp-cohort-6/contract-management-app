@@ -24,8 +24,7 @@ export function organizationSettingsMutation(
           description: changes.description.trim() || null,
         }),
       })
-      if (!parsed.success)
-        return parsed.error.issues[0]?.message ?? 'Check your settings.'
+      if (!parsed.success) return 'Check your settings.'
       try {
         const { organization: updated } = await request((api) =>
           api.updateOrganization(organization.id, parsed.data),

@@ -16,22 +16,26 @@ export function DatePicker({
   id,
   label,
   disabled = false,
+  ...accessibility
 }: {
   value: string
   onChange: (value: string) => void
   id?: string
   label?: string
   disabled?: boolean
+  'aria-invalid'?: boolean
+  'aria-describedby'?: string
 }) {
   const [open, setOpen] = useState(false)
   const selected = value ? new Date(`${value}T12:00:00`) : undefined
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
+        {...accessibility}
         id={id}
         aria-label={label}
         disabled={disabled}
-        className="inline-flex min-h-10 min-w-0 max-w-full items-center gap-2 rounded-lg border border-border bg-card px-3 text-left text-[13px] font-medium text-foreground transition-colors hover:border-[#aeb8d0] hover:bg-[#fafbff] data-popup-open:border-[#aeb8d0] data-popup-open:bg-[#fafbff] w-full justify-start [&_svg]:text-muted-foreground"
+        className="inline-flex min-h-10 min-w-0 max-w-full items-center gap-2 rounded-lg border border-border bg-card px-3 text-left text-[13px] font-medium text-foreground transition-colors aria-invalid:border-destructive hover:border-[#aeb8d0] aria-invalid:hover:border-destructive aria-invalid:data-popup-open:border-destructive hover:bg-[#fafbff] data-popup-open:border-[#aeb8d0] data-popup-open:bg-[#fafbff] w-full justify-start [&_svg]:text-muted-foreground"
         type="button"
       >
         <CalendarDays size={16} />

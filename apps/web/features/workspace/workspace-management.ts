@@ -52,6 +52,19 @@ function pendingInvite(
   return invite.status === 'Pending' && invite.expiry >= date
 }
 
+export function invitationEmailConflict(org: Organization, normalized: string) {
+  if (org.members.some((member) => emailKey(member.email) === normalized))
+    return 'This person is already a workspace member.'
+  const date = today()
+  if (
+    org.invitations.some(
+      (invite) =>
+        emailKey(invite.email) === normalized && pendingInvite(invite, date),
+    )
+  )
+    return 'This email address already has a pending invitation.'
+}
+
 export function createWorkspaceInvitation(
   session: DemoSession,
   orgId: string,
@@ -60,16 +73,8 @@ export function createWorkspaceInvitation(
 ): DemoSession {
   const org = requireWorkspace(session, orgId, true)
   const normalized = validatedEmail(email)
-  if (org.members.some((member) => emailKey(member.email) === normalized))
-    throw new Error('This person is already a workspace member.')
-  const date = today()
-  if (
-    org.invitations.some(
-      (invite) =>
-        emailKey(invite.email) === normalized && pendingInvite(invite, date),
-    )
-  )
-    throw new Error('This email address already has a pending invitation.')
+  const conflict = invitationEmailConflict(org, normalized)
+  if (conflict) throw new Error(conflict)
   return replaceWorkspace(session, {
     ...org,
     invitations: [
@@ -198,6 +203,26 @@ export function saveOrganizationSettings(
   return replaceWorkspace(session, { ...org, name: name.trim(), description })
 }
 
+export function profileEmailConflict(session: DemoSession, email: string) {
+  const previous = emailKey(session.profileEmail)
+  const profileEmail = emailKey(email)
+  if (previous === profileEmail) return
+  if (findDemoMemberships(session.organizations, profileEmail).length) {
+    return 'This email address already belongs to another demo account.'
+  }
+  const date = today()
+  const conflict = findDemoMemberships(session.organizations, previous).some(
+    ({ org }) =>
+      org.invitations.some(
+        (invite) =>
+          emailKey(invite.email) === profileEmail &&
+          pendingInvite(invite, date),
+      ),
+  )
+  if (conflict)
+    return 'This email address has a pending invitation in one of your workspaces.'
+}
+
 export function saveProfileSettings(
   session: DemoSession,
   orgId: string,
@@ -212,29 +237,8 @@ export function saveProfileSettings(
   const profileName = name.trim()
   if (!profileName) throw new Error('Enter your name.')
   const profileEmail = validatedEmail(email)
-  if (
-    previous !== profileEmail &&
-    findDemoMemberships(session.organizations, profileEmail).length
-  ) {
-    throw new Error(
-      'This email address already belongs to another demo account.',
-    )
-  }
-  if (previous !== profileEmail) {
-    const date = today()
-    const conflict = findDemoMemberships(session.organizations, previous).some(
-      ({ org }) =>
-        org.invitations.some(
-          (invite) =>
-            emailKey(invite.email) === profileEmail &&
-            pendingInvite(invite, date),
-        ),
-    )
-    if (conflict)
-      throw new Error(
-        'This email address has a pending invitation in one of your workspaces.',
-      )
-  }
+  const emailConflict = profileEmailConflict(session, profileEmail)
+  if (emailConflict) throw new Error(emailConflict)
   return {
     ...session,
     profileName,

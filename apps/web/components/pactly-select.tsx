@@ -15,6 +15,8 @@ type PactlySelectProps<Value extends string> = {
   onValueChange: (value: Value) => void
   id?: string
   'aria-label'?: string
+  'aria-invalid'?: boolean
+  'aria-describedby'?: string
   className?: string
   disabled?: boolean
 }
@@ -27,6 +29,7 @@ export function PactlySelect<Value extends string>({
   'aria-label': ariaLabel,
   className,
   disabled,
+  ...accessibility
 }: PactlySelectProps<Value>) {
   const options = items.map((option) =>
     typeof option === 'string'
@@ -43,7 +46,12 @@ export function PactlySelect<Value extends string>({
         if (next !== null) onValueChange(next)
       }}
     >
-      <SelectTrigger id={id} aria-label={ariaLabel} className={className}>
+      <SelectTrigger
+        {...accessibility}
+        id={id}
+        aria-label={ariaLabel}
+        className={className}
+      >
         <SelectValue className="min-w-0 flex-1 truncate" />
       </SelectTrigger>
       <SelectContent>
