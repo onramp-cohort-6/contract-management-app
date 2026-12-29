@@ -41,6 +41,7 @@ const summary = {
   createdById: randomUUID(),
   createdAt: updatedAt,
   updatedAt,
+  version: 7,
   latestVersion: {
     id: randomUUID(),
     versionNumber: 2,
@@ -68,7 +69,10 @@ test('template writes send scoped multipart requests and keep the conflict token
     assert.equal(request?.credentials, 'include')
     assert.equal(headers.get('X-Pactly-CSRF'), '1')
     // The browser must add the multipart boundary itself.
-    assert.equal(headers.get('Content-Type'), null)
+    assert.equal(
+      headers.get('Content-Type'),
+      request?.method === 'DELETE' ? 'application/json' : null,
+    )
     requests.push({
       method: request?.method,
       path: new URL(String(url)).pathname,
@@ -91,9 +95,9 @@ test('template writes send scoped multipart requests and keep the conflict token
   await api.updateTemplate(tenant, summary.id, {
     name: 'Renamed',
     description: '',
-    expectedUpdatedAt: updatedAt,
+    version: summary.version,
   })
-  await api.deleteTemplate(tenant, summary.id)
+  await api.deleteTemplate(tenant, summary.id, summary.version)
   assert.deepEqual(requests, [
     {
       method: 'POST',
@@ -113,9 +117,13 @@ test('template writes send scoped multipart requests and keep the conflict token
     {
       method: 'PATCH',
       path: `${path}/${summary.id}`,
-      body: { name: 'Renamed', description: '', expectedUpdatedAt: updatedAt },
+      body: { name: 'Renamed', description: '', version: '7' },
     },
-    { method: 'DELETE', path: `${path}/${summary.id}`, body: undefined },
+    {
+      method: 'DELETE',
+      path: `${path}/${summary.id}`,
+      body: JSON.stringify({ version: 7 }),
+    },
   ])
   assert.throws(
     () => api.template(tenant, '../members'),
@@ -155,6 +163,7 @@ test('saving sends document content only when it changed', () => {
     contentText: 'Original',
   })
   assert.equal(original.updated, updatedAt)
+  assert.equal(original.version, 7)
   const details = { name: 'Renamed', description: '' }
   const renamed = { ...original, name: 'Renamed' }
   assert.deepEqual(templateChanges(renamed, undefined, original), details)
@@ -238,7 +247,7 @@ test('saved templates appear in the library even when its refresh fails', async 
   await idle()
   const other = templateListKey({ ...scope, organizationId: randomUUID() })
   client.setQueryData(other, [summary])
-  const renamed = { ...summary, name: 'Renamed' }
+  const renamed = { ...summary, name: 'Renamed', version: 8 }
   const added = { ...textSummary, id: randomUUID(), name: 'Added' }
   respondWith((method) =>
     method === 'GET'
@@ -248,7 +257,7 @@ test('saved templates appear in the library even when its refresh fails', async 
   await mutation.mutate({
     type: 'edit',
     id: summary.id,
-    expectedUpdatedAt: updatedAt,
+    version: summary.version,
     changes: { name: 'Renamed', description: '' },
   })
   await idle()
@@ -267,7 +276,10 @@ test('saved templates appear in the library even when its refresh fails', async 
 })
 
 test('an open draft is replaced only after the latest version loads', async () => {
-  const detail = { template: textSummary, contentText: 'Latest' }
+  const detail = {
+    template: { ...textSummary, version: 8 },
+    contentText: 'Latest',
+  }
   const replaced: unknown[] = []
   const reload = (load: () => Promise<typeof detail>, current = true) =>
     reloadDraft(
@@ -287,6 +299,37 @@ test('an open draft is replaced only after the latest version loads', async () =
   assert.deepEqual(replaced, [])
   await reload(async () => detail)
   assert.deepEqual(replaced, [templateDraft(detail)])
+})
+
+test('a stale edit keeps its reviewed version when the list refreshes', async (t) => {
+  const { mutation, list, calls, idle, respondWith } = queryFixture(t)
+  await idle()
+  const newer = { ...summary, version: 8 }
+  const draft = templateDraft({ template: summary, contentText: null })
+  respondWith((method) =>
+    method === 'PATCH'
+      ? Response.json(
+          { error: 'Reload', code: 'template_version_conflict' },
+          { status: 409 },
+        )
+      : Response.json({ templates: [newer] }),
+  )
+  await assert.rejects(
+    mutation.mutate({
+      type: 'edit',
+      id: draft.id,
+      version: draft.version,
+      changes: { name: 'Unsaved', description: '' },
+    }),
+    (error: unknown) =>
+      error instanceof ApiError &&
+      error.status === 409 &&
+      error.code === 'template_version_conflict',
+  )
+  await idle()
+  assert.deepEqual(calls, ['GET', 'PATCH', 'GET'])
+  assert.deepEqual(visibleTemplates(list.getCurrentResult()), [newer])
+  assert.equal(draft.version, 7)
 })
 
 test('a failed write is sent once and refreshes the list', async (t) => {
@@ -317,7 +360,11 @@ test('a deleted template stays hidden when the list refresh fails', async (t) =>
       ? new Response(null, { status: 204 })
       : Response.json({ error: 'Unavailable' }, { status: 500 }),
   )
-  await mutation.mutate({ type: 'delete', id: summary.id })
+  await mutation.mutate({
+    type: 'delete',
+    id: summary.id,
+    version: summary.version,
+  })
   await idle()
   assert.deepEqual(visibleTemplates(list.getCurrentResult()), [])
   assert.deepEqual(client.getQueryData(other), [summary])
