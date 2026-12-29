@@ -103,7 +103,7 @@ export function TemplateDialog({
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (viewing || savingRef.current || reloading) return
+    if (viewing || savingRef.current || reloading || conflict) return
     const form = event.currentTarget
     savingRef.current = true
     try {
@@ -364,7 +364,7 @@ export function TemplateDialog({
               variant="default"
               size="default"
               type="submit"
-              disabled={saving || reloading}
+              disabled={saving || reloading || conflict}
             >
               {saving ? 'Saving…' : 'Save template'}
             </Button>

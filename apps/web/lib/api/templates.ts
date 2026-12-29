@@ -1,5 +1,6 @@
 import {
   createTemplateRequestSchema,
+  deleteTemplateRequestSchema,
   templateDetailResponseSchema,
   templateDownloadQuerySchema,
   templateListResponseSchema,
@@ -25,7 +26,8 @@ function templatePath(organizationId: string, templateId: string) {
 function templateForm(fields: Record<string, unknown>, file?: File) {
   const form = new FormData()
   for (const [key, value] of Object.entries(fields))
-    if (typeof value === 'string') form.set(key, value)
+    if (typeof value === 'string' || typeof value === 'number')
+      form.set(key, String(value))
   if (file) form.set('file', file)
   return form
 }
@@ -67,7 +69,7 @@ export function templatesEndpoints(request: Request, respond: Respond) {
     updateTemplate: (
       organizationId: string,
       templateId: string,
-      { file, ...fields }: TemplateChanges & { expectedUpdatedAt: string },
+      { file, ...fields }: TemplateChanges & { version: number },
     ) =>
       request(
         templatePath(organizationId, templateId),
@@ -75,11 +77,15 @@ export function templatesEndpoints(request: Request, respond: Respond) {
         templateForm(input(updateTemplateRequestSchema, fields), file),
         'PATCH',
       ),
-    deleteTemplate: (organizationId: string, templateId: string) =>
+    deleteTemplate: (
+      organizationId: string,
+      templateId: string,
+      version: number,
+    ) =>
       request(
         templatePath(organizationId, templateId),
         noContent,
-        undefined,
+        input(deleteTemplateRequestSchema, { version }),
         'DELETE',
       ),
     downloadTemplate: async (
