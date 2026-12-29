@@ -103,10 +103,20 @@ export function AccountContractForm({
     )
   return (
     <Modal
-      title={initial ? 'Edit contract' : 'Add a contract'}
+      title={
+        writing
+          ? pending
+            ? 'Review agreement'
+            : initialDocument
+              ? 'Edit agreement'
+              : 'Write agreement'
+          : initial
+            ? 'Edit contract'
+            : 'Add a contract'
+      }
       className={
         writing
-          ? 'h-[min(900px,calc(100dvh-32px))] max-w-[1100px] [&>form]:min-h-64 max-[520px]:h-[calc(100dvh-20px)] [@media(max-height:500px)]:[&>div:first-child]:py-2'
+          ? 'max-w-[980px] [@media(max-height:500px)]:[&>div:first-child]:py-2 [@media(max-height:360px)]:[&>form]:min-h-48'
           : undefined
       }
       description={
@@ -140,14 +150,17 @@ export function AccountContractForm({
         }}
       >
         <div
-          className={
-            writing
-              ? 'flex min-h-0 flex-1 flex-col overflow-y-auto bg-background p-3 sm:p-5 [@media(max-height:500px)]:py-2'
-              : modalBodyClass
-          }
+          className={writing ? 'flex min-h-0 flex-1 flex-col' : modalBodyClass}
         >
           {pending && (
-            <p role="status" className="mb-4 text-sm text-muted-foreground">
+            <p
+              role="status"
+              className={
+                writing
+                  ? 'shrink-0 px-4 py-2 text-sm text-muted-foreground sm:px-5'
+                  : 'mb-4 text-sm text-muted-foreground'
+              }
+            >
               Creation is unconfirmed. Retry the original request to recover the
               contract without creating a duplicate.
             </p>
@@ -155,6 +168,7 @@ export function AccountContractForm({
           {writing ? (
             <>
               <AgreementEditor
+                writing
                 content={document}
                 onInvalid={pending ? undefined : setDocumentError}
                 error={documentError}
@@ -169,7 +183,7 @@ export function AccountContractForm({
                 }
               />
               {documentError && (
-                <div className="mt-2">
+                <div className="shrink-0 px-4 py-2 sm:px-5">
                   <FieldError id="agreement" message={documentError} />
                 </div>
               )}
@@ -211,7 +225,7 @@ export function AccountContractForm({
           {error && (
             <p
               role="alert"
-              className="mt-4 rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive"
+              className={`rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive ${writing ? 'mx-4 mb-3 shrink-0 sm:mx-5' : 'mt-4'}`}
             >
               {error}
               {conflict && ' Reloading discards your unsaved changes.'}
