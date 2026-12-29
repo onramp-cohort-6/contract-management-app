@@ -57,6 +57,25 @@ test('manual documents preserve formatting and derive readable text from the val
     false,
   )
 })
+test('marked line breaks accept distinct marks and reject duplicates', () => {
+  const withBreak = (marks: typeof text.marks) => ({
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [text, { type: 'hardBreak', marks }, text],
+      },
+    ],
+  })
+  const valid = withBreak(text.marks)
+  assert.deepEqual(richTextSchema.parse(valid), valid)
+  assert.equal(
+    richTextSchema.safeParse(withBreak([{ type: 'bold' }, { type: 'bold' }]))
+      .success,
+    false,
+  )
+})
+
 test('reject unsafe nodes, attributes, unsupported marks, empty documents and excessive nesting', () => {
   const nested = (child: object) => ({
     type: 'bulletList',
