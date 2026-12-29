@@ -60,6 +60,7 @@ export function ContractLibraryView<Row extends ContractRow>({
   query,
   organizationId,
   message,
+  filterError,
   unavailable = false,
   loading = false,
   onChange,
@@ -78,6 +79,7 @@ export function ContractLibraryView<Row extends ContractRow>({
   query: ContractQuery
   organizationId?: string
   message?: ReactNode
+  filterError?: { field: PropertyKey | undefined; message: string }
   // The rows could not be loaded, which differs from having none.
   unavailable?: boolean
   loading?: boolean
@@ -174,6 +176,7 @@ export function ContractLibraryView<Row extends ContractRow>({
               : query
           }
           account={Boolean(organizationId)}
+          filterError={filterError}
           tags={tags}
           onChange={onChange}
           onClear={onClear}

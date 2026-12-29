@@ -19,7 +19,9 @@ export function templateFileError(file: File, account: boolean) {
 export function templateFormSchema(account: boolean, hasPdf: boolean) {
   return z
     .object({
-      name: account ? pdfRequest.shape.name : z.string().trim().min(1),
+      name: account
+        ? pdfRequest.shape.name
+        : z.string().trim().min(1, 'Enter a template name.'),
       description: account ? pdfRequest.shape.description.unwrap() : z.string(),
       text: z.string().trim(),
       file: z.file().optional(),
@@ -39,7 +41,7 @@ export function templateFormSchema(account: boolean, hasPdf: boolean) {
           ctx.addIssue({
             code: 'custom',
             path: ['text'],
-            message: 'Use valid reference text up to 200,000 characters.',
+            message: result.error.issues[0].message,
           })
         }
       }

@@ -1,4 +1,5 @@
 'use client'
+import { FieldError, focusFirstInvalid } from '@/components/field-error'
 
 import { useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
@@ -46,7 +47,7 @@ export function AccountContractForm({
   const [documentError, setDocumentError] = useState('')
   const [discard, setDiscard] = useState<'agreement' | 'contract'>()
   const saving = useRef(false)
-  const { watch, setValue, handleSubmit, formState } = useForm({
+  const { watch, setValue, handleSubmit, trigger, formState } = useForm({
     resolver: zodResolver(accountFormSchema),
     defaultValues: {
       ...(pending ? intentDefaults(pending) : contractDefaults(initial)),
@@ -55,9 +56,10 @@ export function AccountContractForm({
   })
   const { isDirty, isSubmitting, errors, isSubmitted } = formState
   const document = watch('document')
-  const review = () => {
+  const review = (form: HTMLFormElement) => {
     if (document === undefined) {
       setDocumentError('Write some agreement text first.')
+      focusFirstInvalid(form)
       return
     }
     const draft = richTextSchema.safeParse(document)
@@ -65,6 +67,7 @@ export function AccountContractForm({
       setDocumentError(
         draft.error.issues[0]?.message ?? 'Check the agreement text.',
       )
+      focusFirstInvalid(form)
       return
     }
     setDocumentError('')
@@ -115,22 +118,26 @@ export function AccountContractForm({
     >
       <form
         noValidate
-        onSubmit={
-          writing
-            ? (event) => {
-                event.preventDefault()
-                review()
+        onSubmit={(event) => {
+          const form = event.currentTarget
+          if (writing) {
+            event.preventDefault()
+            review(form)
+            return
+          }
+          return handleSubmit(
+            async (values) => {
+              if (saving.current || conflict) return
+              saving.current = true
+              try {
+                await onSave(values)
+              } finally {
+                saving.current = false
               }
-            : handleSubmit(async (values) => {
-                if (saving.current || conflict) return
-                saving.current = true
-                try {
-                  await onSave(values)
-                } finally {
-                  saving.current = false
-                }
-              })
-        }
+            },
+            () => focusFirstInvalid(form),
+          )(event)
+        }}
       >
         <div
           className={
@@ -150,6 +157,7 @@ export function AccountContractForm({
               <AgreementEditor
                 content={document}
                 onInvalid={pending ? undefined : setDocumentError}
+                error={documentError}
                 disabled={isSubmitting || Boolean(pending)}
                 onChange={
                   pending
@@ -161,9 +169,9 @@ export function AccountContractForm({
                 }
               />
               {documentError && (
-                <p role="alert" className="mt-2 text-sm text-destructive">
-                  {documentError}
-                </p>
+                <div className="mt-2">
+                  <FieldError id="agreement" message={documentError} />
+                </div>
               )}
             </>
           ) : (
@@ -183,12 +191,14 @@ export function AccountContractForm({
                 contract={watch()}
                 errors={errors}
                 disabled={isSubmitting || Boolean(pending)}
-                onFieldChange={(key, value) =>
+                onFieldChange={(key, value) => {
                   setValue(key, value, {
                     shouldDirty: true,
                     shouldValidate: isSubmitted,
                   })
-                }
+                  if (isSubmitted && key === 'effective') void trigger('expiry')
+                  if (isSubmitted && key === 'value') void trigger('currency')
+                }}
                 onCurrencyChange={(currency) =>
                   setValue('currency', currency, {
                     shouldDirty: true,
@@ -201,7 +211,7 @@ export function AccountContractForm({
           {error && (
             <p
               role="alert"
-              className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700"
+              className="mt-4 rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive"
             >
               {error}
               {conflict && ' Reloading discards your unsaved changes.'}

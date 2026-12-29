@@ -1,4 +1,5 @@
 'use client'
+import { focusFirstInvalid } from '@/components/field-error'
 import { modalBodyClass, modalFooterClass } from '@/components/layout-classes'
 import { Button } from '@/components/ui/button'
 import { useRef, useState } from 'react'
@@ -53,6 +54,20 @@ export function ContractForm({
   const [text, setText] = useState(initial?.text || '')
   const [extracted, setExtracted] = useState<ExtractedFields>({})
   const [currencyEdited, setCurrencyEdited] = useState(false)
+  const [sourceError, setSourceError] = useState('')
+  const [attempted, setAttempted] = useState(false)
+  const errors = {
+    title: !c.title.trim() ? { message: 'Enter a contract title.' } : undefined,
+    counterparty: !c.counterparty.trim()
+      ? { message: 'Enter a counterparty.' }
+      : undefined,
+    expiry:
+      c.expiry && c.effective && c.expiry < c.effective
+        ? {
+            message: 'Expiry date must not be earlier than the effective date.',
+          }
+        : undefined,
+  }
   const [error, setError] = useState(''),
     [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
@@ -63,25 +78,27 @@ export function ContractForm({
     if (!f) return
     const issue = validatePdf(f)
     if (issue) {
-      setError(issue)
+      setSourceError(issue)
       return
     }
-    setError('')
+    setSourceError('')
     setFile(f)
     setText('')
     setExtracted({})
   }
   const changeMethod = (next: typeof method) => {
     setMethod(next)
-    setError('')
+    setSourceError('')
   }
-  const review = () => {
+  const review = (form: HTMLFormElement) => {
     if (method === 'upload' && !file && !initial?.fileName) {
-      setError('Choose a PDF, paste text, or continue with manual entry.')
+      setSourceError('Choose a PDF, paste text, or continue with manual entry.')
+      focusFirstInvalid(form)
       return
     }
     if (method === 'paste' && !text.trim()) {
-      setError('Paste the contract text first.')
+      setSourceError('Paste the contract text first.')
+      focusFirstInvalid(form)
       return
     }
     const values = method === 'manual' ? {} : extractFields(text)
@@ -97,7 +114,8 @@ export function ContractForm({
       }
       return next
     })
-    setError('')
+    setSourceError('')
+    setAttempted(false)
     setStep('review')
   }
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -105,15 +123,12 @@ export function ContractForm({
     const form = event.currentTarget
     if (savingRef.current) return
     if (step === 'document') {
-      review()
+      review(form)
       return
     }
-    if (!c.title.trim() || !c.counterparty.trim()) {
-      setError('Contract title and counterparty are required.')
-      return
-    }
-    if (c.expiry && c.effective && c.expiry < c.effective) {
-      setError('Expiry date must not be earlier than the effective date.')
+    if (Object.values(errors).some(Boolean)) {
+      setAttempted(true)
+      focusFirstInvalid(form)
       return
     }
     savingRef.current = true
@@ -192,7 +207,7 @@ export function ContractForm({
         if (!savingRef.current) onClose()
       }}
     >
-      <form onSubmit={submit}>
+      <form noValidate onSubmit={submit}>
         <div className={`${modalBodyClass}`}>
           <div className="mb-5 flex flex-wrap items-center gap-2 text-xs font-semibold">
             <span
@@ -214,12 +229,16 @@ export function ContractForm({
               fileName={file?.name ?? initial?.fileName}
               chooseFile={chooseFile}
               text={text}
-              onTextChange={setText}
+              error={sourceError}
+              onTextChange={(text) => {
+                setText(text)
+                if (method === 'paste' && text.trim()) setSourceError('')
+              }}
               onUseSample={() => {
                 setMethod('paste')
                 setText(SAMPLE_TEXT)
                 setFile(undefined)
-                setError('')
+                setSourceError('')
               }}
             />
           ) : (
@@ -252,6 +271,7 @@ export function ContractForm({
               </div>
               <ContractMetadataFields
                 contract={c}
+                errors={attempted ? errors : undefined}
                 disabled={saving}
                 onFieldChange={set}
                 onCurrencyChange={(currency) => {
@@ -264,7 +284,7 @@ export function ContractForm({
           )}
           {error && (
             <p
-              className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700"
+              className="mt-4 rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive"
               role="alert"
             >
               {error}

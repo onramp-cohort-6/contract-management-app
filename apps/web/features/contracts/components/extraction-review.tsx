@@ -1,4 +1,5 @@
 'use client'
+import { FieldError, fieldErrorProps } from '@/components/field-error'
 import { badgeClass } from '@/components/ui/badge'
 import { emptyClass } from '@/components/layout-classes'
 import { Label } from '@/components/ui/label'
@@ -81,6 +82,9 @@ export function ExtractionReview({
                 (s.key === 'expiry' &&
                   contract.effective &&
                   value < contract.effective)
+              const dateError = invalid
+                ? 'Expiry must not be earlier than the effective date.'
+                : undefined
               const originallySame =
                 s.value.trim().toLocaleLowerCase() ===
                 current.trim().toLocaleLowerCase()
@@ -118,6 +122,7 @@ export function ExtractionReview({
                     {canEdit ? (
                       isDate ? (
                         <DatePicker
+                          {...fieldErrorProps(`suggested-${s.key}`, dateError)}
                           id={`suggested-${s.key}`}
                           label={`Suggested ${s.label}`}
                           value={value}
@@ -144,11 +149,7 @@ export function ExtractionReview({
                     ) : (
                       <p>{isDate ? formatDate(value) : value}</p>
                     )}
-                    {invalid && (
-                      <p className="mt-2 text-xs text-rose-700" role="alert">
-                        Expiry must not be earlier than the effective date.
-                      </p>
-                    )}
+                    <FieldError id={`suggested-${s.key}`} message={dateError} />
                   </div>
                 </div>
               )

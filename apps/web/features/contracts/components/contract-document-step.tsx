@@ -1,3 +1,4 @@
+import { FieldError, fieldErrorProps } from '@/components/field-error'
 import { calloutClass, fieldClass } from '@/components/layout-classes'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -10,6 +11,7 @@ export function ContractDocumentStep({
   method,
   changeMethod,
   fileName,
+  error,
   chooseFile,
   text,
   onTextChange,
@@ -18,6 +20,7 @@ export function ContractDocumentStep({
   method: DocumentMethod
   changeMethod: (method: DocumentMethod) => void
   fileName?: string
+  error: string
   chooseFile: (file?: File) => void
   text: string
   onTextChange: (text: string) => void
@@ -67,11 +70,14 @@ export function ContractDocumentStep({
             <p className="mt-1">{fileName || 'PDF up to 20 MB'}</p>
             <input
               type="file"
-              className="h-auto min-h-10 w-full min-w-0 rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-foreground transition-colors focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/15 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-accent file:px-3 file:py-1.5 file:font-medium file:text-primary mx-auto mt-3 max-w-sm"
+              {...fieldErrorProps('contract-file', error)}
+              id="contract-file"
+              className="h-auto min-h-10 w-full min-w-0 rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-foreground transition-colors aria-invalid:border-destructive aria-invalid:focus-visible:border-destructive focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/15 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-accent file:px-3 file:py-1.5 file:font-medium file:text-primary mx-auto mt-3 max-w-sm"
               accept="application/pdf,.pdf"
               aria-label="Choose PDF document"
               onChange={(e) => chooseFile(e.target.files?.[0])}
             />
+            <FieldError id="contract-file" message={error} />
           </div>
           <p className={`${calloutClass}`}>
             <Sparkles size={16} />
@@ -89,11 +95,19 @@ export function ContractDocumentStep({
           </Label>
           <Textarea
             className="min-h-[150px]"
+            {...fieldErrorProps(
+              'contract-source-text',
+              method === 'paste' ? error : undefined,
+            )}
             id="contract-source-text"
             aria-label="Contract text"
             value={text}
             onChange={(event) => onTextChange(event.target.value)}
             placeholder="Paste the actual agreement text here..."
+          />
+          <FieldError
+            id="contract-source-text"
+            message={method === 'paste' ? error : undefined}
           />
           <Button
             type="button"
