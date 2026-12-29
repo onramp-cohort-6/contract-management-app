@@ -1,4 +1,9 @@
 'use client'
+import {
+  FieldError,
+  fieldErrorProps,
+  useFieldValidation,
+} from '@/components/field-error'
 
 import { useRef, useState } from 'react'
 import { Modal } from '@/components/modal'
@@ -24,6 +29,12 @@ export function AccountInvitationDialog({
 }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const validation = useFieldValidation((data) => {
+    const parsed = acceptInvitationRequestSchema.safeParse({
+      token: String(data.get('token') ?? '').trim(),
+    })
+    return parsed.success ? {} : { token: parsed.error.issues[0].message }
+  })
   const submitting = useRef(false)
   const codeInput = useRef<HTMLInputElement>(null)
   const close = () => {
@@ -38,16 +49,15 @@ export function AccountInvitationDialog({
       initialFocus={codeInput}
     >
       <form
+        noValidate
+        onChange={validation.revalidate}
         onSubmit={async (event) => {
           event.preventDefault()
-          if (submitting.current) return
+          if (submitting.current || !validation.check(event.currentTarget))
+            return
           const token = String(
             new FormData(event.currentTarget).get('token') ?? '',
           ).trim()
-          if (!acceptInvitationRequestSchema.safeParse({ token }).success) {
-            setError('Enter the invitation code from your email.')
-            return
-          }
           submitting.current = true
           setBusy(true)
           setError('')
@@ -72,6 +82,10 @@ export function AccountInvitationDialog({
           <div className={fieldClass}>
             <Label htmlFor="accept-invitation-code">Invitation code</Label>
             <Input
+              {...fieldErrorProps(
+                'accept-invitation-code',
+                validation.errors.token,
+              )}
               id="accept-invitation-code"
               ref={codeInput}
               name="token"
@@ -81,6 +95,10 @@ export function AccountInvitationDialog({
               autoCapitalize="none"
               spellCheck={false}
               disabled={busy}
+            />
+            <FieldError
+              id="accept-invitation-code"
+              message={validation.errors.token}
             />
           </div>
           {error && (

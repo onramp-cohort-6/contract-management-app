@@ -157,6 +157,15 @@ export function useAccountMembers({
     }
   }
 
+  function emailConflict(email: string) {
+    if (
+      invitations?.some(
+        (invite) => invite.email === email && invite.status === 'pending',
+      )
+    )
+      return 'This email already has a pending invitation.'
+  }
+
   async function sendInvitation(email: string, role: Role) {
     if (!canUpdatePage()) return
     const stored = readInvitationAttempt(attemptKey)
@@ -173,13 +182,8 @@ export function useAccountMembers({
     })
     if (!parsed.success) return 'Enter a valid email address.'
     const input = parsed.data
-    if (
-      invitations.some(
-        (invitation) =>
-          invitation.email === input.email && invitation.status === 'pending',
-      )
-    )
-      return 'This email already has a pending invitation.'
+    const conflict = emailConflict(input.email)
+    if (conflict) return conflict
     setMutationError('')
     setNotice('')
     const next = {
@@ -279,6 +283,7 @@ export function useAccountMembers({
     refreshInvitations,
     mutate,
     saveAttempt,
+    emailConflict,
     sendInvitation,
     checkAttempt,
   }

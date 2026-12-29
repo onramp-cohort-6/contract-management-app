@@ -1,4 +1,10 @@
 'use client'
+import { demoSignInErrors } from '../sign-in-validation'
+import {
+  FieldError,
+  fieldErrorProps,
+  useFieldValidation,
+} from '@/components/field-error'
 import { fieldClass, calloutClass } from '@/components/layout-classes'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
@@ -29,6 +35,7 @@ export function AuthScreen({
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState('')
+  const validation = useFieldValidation((data) => demoSignInErrors(mode, data))
   const [selected, setSelected] = useState('')
   const invitations = organizations.flatMap((o) =>
     o.invitations.map((i) => ({ organization: o, invitation: i })),
@@ -68,8 +75,11 @@ export function AuthScreen({
     >
       {mode === 'invite' ? (
         <form
+          noValidate
+          onChange={validation.revalidate}
           onSubmit={(e) => {
             e.preventDefault()
+            if (!validation.check(e.currentTarget)) return
             if (
               chosen &&
               onAccept(
@@ -113,12 +123,15 @@ export function AuthScreen({
           <div className={`${fieldClass}`}>
             <Label htmlFor="invite-name">Your name</Label>
             <Input
+              {...fieldErrorProps('invite-name', validation.errors.name)}
               id="invite-name"
+              name="name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
               placeholder="Your name"
             />
+            <FieldError id="invite-name" message={validation.errors.name} />
           </div>
           {error && (
             <p
@@ -132,7 +145,7 @@ export function AuthScreen({
             variant="default"
             size="default"
             type="submit"
-            disabled={!valid || !name.trim()}
+            disabled={!valid}
           >
             Accept invitation &amp; sign in
           </Button>
@@ -141,6 +154,7 @@ export function AuthScreen({
             variant="outline"
             size="default"
             onClick={() => {
+              validation.clear()
               setMode('register')
               setError('')
             }}
@@ -153,6 +167,7 @@ export function AuthScreen({
               variant="link"
               size="default"
               onClick={() => {
+                validation.clear()
                 setMode('login')
                 setError('')
               }}
@@ -163,20 +178,11 @@ export function AuthScreen({
         </form>
       ) : (
         <form
+          noValidate
+          onChange={validation.revalidate}
           onSubmit={(e) => {
             e.preventDefault()
-            if (mode === 'register' && password !== confirm) {
-              setError('Passwords do not match.')
-              return
-            }
-            if (password.length < 6) {
-              setError('Password must be at least 6 characters.')
-              return
-            }
-            if (mode === 'register' && (!name.trim() || !org.trim())) {
-              setError('Enter your name and workspace name.')
-              return
-            }
+            if (!validation.check(e.currentTarget)) return
             setError('')
             if (mode === 'login') {
               const issue = onLogin(email)
@@ -190,17 +196,21 @@ export function AuthScreen({
             <div className={`${fieldClass}`}>
               <Label htmlFor="name">Full name</Label>
               <Input
+                {...fieldErrorProps('name', validation.errors.name)}
                 id="name"
+                name="name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
                 placeholder="Your name"
               />
+              <FieldError id="name" message={validation.errors.name} />
             </div>
           )}
           <div className={`${fieldClass}`}>
             <Label htmlFor="email">Email address</Label>
             <Input
+              {...fieldErrorProps('email', validation.errors.email)}
               id="email"
               name="email"
               autoComplete="username"
@@ -210,10 +220,12 @@ export function AuthScreen({
               required
               placeholder="you@company.com"
             />
+            <FieldError id="email" message={validation.errors.email} />
           </div>
           <div className={`${fieldClass}`}>
             <Label htmlFor="password">Password</Label>
             <PasswordInput
+              {...fieldErrorProps('password', validation.errors.password)}
               id="password"
               name="password"
               visible={show}
@@ -226,12 +238,14 @@ export function AuthScreen({
               required
               placeholder="Enter your password"
             />
+            <FieldError id="password" message={validation.errors.password} />
           </div>
           {mode === 'register' && (
             <>
               <div className={`${fieldClass}`}>
                 <Label htmlFor="confirm">Confirm password</Label>
                 <Input
+                  {...fieldErrorProps('confirm', validation.errors.confirm)}
                   id="confirm"
                   name="confirm"
                   type="password"
@@ -240,15 +254,25 @@ export function AuthScreen({
                   onChange={(e) => setConfirm(e.target.value)}
                   required
                 />
+                <FieldError id="confirm" message={validation.errors.confirm} />
               </div>
               <div className={`${fieldClass}`}>
                 <Label htmlFor="organization">Organization name</Label>
                 <Input
+                  {...fieldErrorProps(
+                    'organization',
+                    validation.errors.organization,
+                  )}
                   id="organization"
+                  name="organization"
                   value={org}
                   onChange={(e) => setOrg(e.target.value)}
                   required
                   placeholder="Your organization"
+                />
+                <FieldError
+                  id="organization"
+                  message={validation.errors.organization}
                 />
               </div>
             </>
@@ -273,6 +297,7 @@ export function AuthScreen({
                   variant="link"
                   size="default"
                   onClick={() => {
+                    validation.clear()
                     setMode('register')
                     setError('')
                   }}
@@ -288,6 +313,7 @@ export function AuthScreen({
                   variant="link"
                   size="default"
                   onClick={() => {
+                    validation.clear()
                     setMode('login')
                     setError('')
                   }}
@@ -303,6 +329,7 @@ export function AuthScreen({
               variant="link"
               size="default"
               onClick={() => {
+                validation.clear()
                 setMode('invite')
                 setError('')
               }}

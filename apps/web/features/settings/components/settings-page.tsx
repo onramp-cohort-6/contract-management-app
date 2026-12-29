@@ -1,4 +1,11 @@
 'use client'
+import { updateOrganizationRequestSchema } from '@pactly/contracts'
+import { z } from 'zod'
+import {
+  FieldError,
+  fieldErrorProps,
+  useFieldValidation,
+} from '@/components/field-error'
 import { pageHeadingClass, fieldClass } from '@/components/layout-classes'
 import { Card } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
@@ -27,6 +34,7 @@ export function SettingsPage({
   onTabChange,
   onSaveOrganization,
   onSaveProfile,
+  profileEmailConflict,
 }: {
   org: Pick<Organization, 'name' | 'description'> & {
     members?: readonly unknown[]
@@ -39,6 +47,7 @@ export function SettingsPage({
   onSaveOrganization: (
     changes: OrganizationDraft,
   ) => string | undefined | Promise<string | undefined>
+  profileEmailConflict?: (email: string) => string | undefined
   onSaveProfile?: (name: string, email: string) => string | undefined
 }) {
   const [draft, setDraft] = useState<OrganizationDraft>({})
@@ -56,6 +65,35 @@ export function SettingsPage({
     ? changes.name !== undefined || changes.description !== undefined
     : name !== profileName || email !== profileEmail
   const editable = organization ? role === 'Owner' : Boolean(onSaveProfile)
+  const validation = useFieldValidation((data) => {
+    const errors: Record<string, string | undefined> = {}
+    const name = String(data.get('name') ?? '')
+    if (organization && !onSaveProfile) {
+      const parsed = updateOrganizationRequestSchema.safeParse(
+        organizationChanges(org, {
+          name,
+          description: String(data.get('description') ?? ''),
+        }),
+      )
+      if (!parsed.success)
+        for (const issue of parsed.error.issues) {
+          const key = String(issue.path[0])
+          if (issue.path.length) errors[key] ??= issue.message
+        }
+    } else {
+      if (!name.trim())
+        errors.name = organization
+          ? 'Enter an organization name.'
+          : 'Enter your full name.'
+      if (!organization) {
+        const email = String(data.get('email') ?? '').trim()
+        errors.email = z.email().safeParse(email).success
+          ? profileEmailConflict?.(email)
+          : 'Enter a valid email address.'
+      }
+    }
+    return errors
+  })
   const identity = organization ? org.name : profileName
   const initials = identity
     .split(' ')
@@ -65,6 +103,7 @@ export function SettingsPage({
     .join('')
     .toUpperCase()
   const reset = () => {
+    validation.clear()
     if (organization) {
       setDraft({})
     } else {
@@ -75,6 +114,7 @@ export function SettingsPage({
     setError('')
   }
   const changeTab = (next: SettingsTab) => {
+    validation.clear()
     onTabChange(next)
     setSaved(false)
     setError('')
@@ -133,9 +173,12 @@ export function SettingsPage({
               </span>
             </div>
             <form
+              noValidate
+              onChange={validation.revalidate}
               onSubmit={async (event) => {
                 event.preventDefault()
                 if (!editable || !dirty || submitting.current) return
+                if (!validation.check(event.currentTarget)) return
                 submitting.current = true
                 setBusy(true)
                 let issue
@@ -203,6 +246,11 @@ export function SettingsPage({
                     </Label>
                     <Input
                       id={organization ? 'org-name' : 'profile-name'}
+                      name="name"
+                      {...fieldErrorProps(
+                        organization ? 'org-name' : 'profile-name',
+                        validation.errors.name,
+                      )}
                       value={organization ? orgName : name}
                       readOnly={!editable}
                       disabled={busy}
@@ -221,13 +269,22 @@ export function SettingsPage({
                         }
                       }}
                     />
+                    <FieldError
+                      id={organization ? 'org-name' : 'profile-name'}
+                      message={validation.errors.name}
+                    />
                   </div>
                   <div className={`${fieldClass}`}>
                     {organization ? (
                       <>
                         <Label htmlFor="org-desc">Description</Label>
                         <Textarea
+                          {...fieldErrorProps(
+                            'org-desc',
+                            validation.errors.description,
+                          )}
                           id="org-desc"
+                          name="description"
                           rows={3}
                           value={description}
                           readOnly={!editable}
@@ -243,12 +300,21 @@ export function SettingsPage({
                             setError('')
                           }}
                         />
+                        <FieldError
+                          id="org-desc"
+                          message={validation.errors.description}
+                        />
                       </>
                     ) : (
                       <>
                         <Label htmlFor="profile-email">Email address</Label>
                         <Input
+                          {...fieldErrorProps(
+                            'profile-email',
+                            validation.errors.email,
+                          )}
                           id="profile-email"
+                          name="email"
                           type="email"
                           value={email}
                           required
@@ -259,6 +325,10 @@ export function SettingsPage({
                             setSaved(false)
                             setError('')
                           }}
+                        />
+                        <FieldError
+                          id="profile-email"
+                          message={validation.errors.email}
                         />
                       </>
                     )}
@@ -310,12 +380,7 @@ export function SettingsPage({
                       variant="default"
                       size="default"
                       type="submit"
-                      disabled={
-                        !editable ||
-                        busy ||
-                        !dirty ||
-                        !(organization ? orgName.trim() : name.trim())
-                      }
+                      disabled={!editable || busy || !dirty}
                     >
                       {busy ? 'Saving…' : 'Save changes'}
                     </Button>

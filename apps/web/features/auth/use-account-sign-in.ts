@@ -1,3 +1,5 @@
+import { accountSignInErrors } from './sign-in-validation'
+import { useFieldValidation } from '@/components/field-error'
 import { useState, useRef, type FormEvent } from 'react'
 import { ApiError, errorMessage, type createApiClient } from '@/lib/api-client'
 
@@ -27,9 +29,13 @@ export function useAccountSignIn({
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const validation = useFieldValidation((data) =>
+    accountSignInErrors(stage, data, email),
+  )
   const submitting = useRef(false)
 
   function changeStage(next: typeof stage) {
+    validation.clear()
     setStage(next)
     setError('')
     setMessage('')
@@ -40,6 +46,7 @@ export function useAccountSignIn({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (submitting.current) return
+    if (!validation.check(event.currentTarget)) return
     const data = new FormData(event.currentTarget)
     const submittedEmail = String(data.get('email') ?? email)
     const submittedPassword = String(data.get('password') ?? '')
@@ -60,10 +67,6 @@ export function useAccountSignIn({
           'If this address is eligible, a verification code is on its way.',
         )
       } else {
-        if (data.get('confirm') !== submittedPassword) {
-          setError('Passwords do not match.')
-          return
-        }
         if (stage === 'invitation') {
           const { user } = await onRegisterInvitation({
             token: String(data.get('token') ?? '').trim(),
@@ -112,6 +115,7 @@ export function useAccountSignIn({
     message,
     error,
     changeStage,
+    validation,
     submit,
   }
 }

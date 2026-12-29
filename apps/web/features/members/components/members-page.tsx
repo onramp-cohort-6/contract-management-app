@@ -10,6 +10,7 @@ import type { DemoSession } from '@/features/workspace/demo-session'
 import {
   changeWorkspaceMember,
   createWorkspaceInvitation,
+  invitationEmailConflict,
   managedWorkspace,
   revokeWorkspaceInvitation,
 } from '@/features/workspace/workspace-management'
@@ -85,6 +86,7 @@ export function MembersPage() {
       />
       {owner && dialog?.type === 'invite' && (
         <InviteDialog
+          emailConflict={(email) => invitationEmailConflict(workspace, email)}
           onClose={close}
           onSubmit={(email, role) => {
             try {

@@ -16,7 +16,7 @@ export function SelectTrigger({
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       className={cn(
-        'pactly-select-trigger group/select inline-flex min-h-10 min-w-0 max-w-full items-center gap-2 rounded-lg border border-border bg-card px-3 text-left text-[13px] font-medium text-foreground transition-colors hover:border-[#aeb8d0] hover:bg-[#fafbff] data-popup-open:border-[#aeb8d0] data-popup-open:bg-[#fafbff] justify-between [&>:first-child]:min-w-0 [&>:first-child]:truncate',
+        'pactly-select-trigger group/select inline-flex min-h-10 min-w-0 max-w-full items-center gap-2 rounded-lg border border-border bg-card px-3 text-left text-[13px] font-medium text-foreground transition-colors aria-invalid:border-destructive hover:border-[#aeb8d0] aria-invalid:hover:border-destructive aria-invalid:data-popup-open:border-destructive hover:bg-[#fafbff] data-popup-open:border-[#aeb8d0] data-popup-open:bg-[#fafbff] justify-between [&>:first-child]:min-w-0 [&>:first-child]:truncate',
         className,
       )}
       {...props}

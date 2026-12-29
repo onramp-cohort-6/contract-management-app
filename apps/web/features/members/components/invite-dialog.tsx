@@ -1,4 +1,11 @@
 'use client'
+import { normalizedEmailSchema } from '@pactly/contracts'
+import { z } from 'zod'
+import {
+  fieldErrorProps,
+  FieldError,
+  useFieldValidation,
+} from '@/components/field-error'
 import {
   modalBodyClass,
   fieldClass,
@@ -16,9 +23,11 @@ import { roleSchema, type Role } from '@/lib/demo-models'
 export function InviteDialog({
   onClose,
   onSubmit,
+  emailConflict,
   account,
 }: {
   onClose: () => void
+  emailConflict: (email: string) => string | undefined
   onSubmit: (
     email: string,
     role: Role,
@@ -29,6 +38,17 @@ export function InviteDialog({
   const [role, setRole] = useState<Role>('Editor')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const validation = useFieldValidation((data) => {
+    const value = String(data.get('email') ?? '')
+      .trim()
+      .toLowerCase()
+    const parsed = (
+      account ? normalizedEmailSchema : z.email('Enter a valid email address.')
+    ).safeParse(value)
+    if (!parsed.success) return { email: parsed.error.issues[0].message }
+    const issue = emailConflict(parsed.data)
+    return issue ? { email: issue } : {}
+  })
   const submitting = useRef(false)
   const emailInput = useRef<HTMLInputElement>(null)
 
@@ -43,9 +63,12 @@ export function InviteDialog({
       }}
     >
       <form
+        noValidate
+        onChange={validation.revalidate}
         onSubmit={async (event) => {
           event.preventDefault()
-          if (submitting.current) return
+          if (submitting.current || !validation.check(event.currentTarget))
+            return
           submitting.current = true
           setBusy(true)
           try {
@@ -62,7 +85,9 @@ export function InviteDialog({
             <div className={`${fieldClass} col-span-full`}>
               <Label htmlFor="invite-email">Email address</Label>
               <Input
+                {...fieldErrorProps('invite-email', validation.errors.email)}
                 id="invite-email"
+                name="email"
                 ref={emailInput}
                 type="email"
                 required
@@ -74,6 +99,7 @@ export function InviteDialog({
                 }}
                 placeholder="teammate@company.com"
               />
+              <FieldError id="invite-email" message={validation.errors.email} />
             </div>
             <div className={`${fieldClass} col-span-full`}>
               <Label htmlFor="invite-role">Role</Label>

@@ -1,7 +1,15 @@
 'use client'
+import {
+  FieldError,
+  fieldErrorProps,
+  useFieldValidation,
+} from '@/components/field-error'
 
 import { useRef, useState } from 'react'
-import type { CreateOrganizationIntent } from '@pactly/contracts'
+import {
+  createOrganizationRequestSchema,
+  type CreateOrganizationIntent,
+} from '@pactly/contracts'
 import { Modal } from '@/components/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -24,6 +32,12 @@ export function OrganizationDialog({
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const validation = useFieldValidation((data) => {
+    const parsed = createOrganizationRequestSchema.safeParse({
+      name: String(data.get('name') ?? '').trim(),
+    })
+    return parsed.success ? {} : { name: parsed.error.issues[0].message }
+  })
   const submitting = useRef(false)
   const nameInput = useRef<HTMLInputElement>(null)
   const close = () => {
@@ -38,9 +52,12 @@ export function OrganizationDialog({
       initialFocus={nameInput}
     >
       <form
+        noValidate
+        onChange={validation.revalidate}
         onSubmit={async (event) => {
           event.preventDefault()
-          if (submitting.current) return
+          if (submitting.current || !validation.check(event.currentTarget))
+            return
           const name = String(
             new FormData(event.currentTarget).get('name') ?? '',
           )
@@ -63,12 +80,17 @@ export function OrganizationDialog({
             <Input
               name="name"
               ref={nameInput}
+              {...fieldErrorProps('new-organization', validation.errors.name)}
               id="new-organization"
               required
               maxLength={200}
               disabled={busy}
               defaultValue={pending?.name}
               readOnly={Boolean(pending)}
+            />
+            <FieldError
+              id="new-organization"
+              message={validation.errors.name}
             />
           </div>
           {pending && !busy && (
