@@ -166,6 +166,7 @@ Table templates {
   tenant_id uuid [not null]
   name varchar(250) [not null]
   description text
+  version integer [not null, default: 1, note: 'Positive record version incremented on updates and soft deletion, independent of document versions']
   created_by uuid [not null]
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
