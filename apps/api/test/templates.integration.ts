@@ -177,9 +177,9 @@ test('templates with PostgreSQL and RustFS', async (t) => {
     assert.equal(response.status, 201)
     return templateResponseSchema.parse(await response.json()).template
   }
-  function pdfChange(expectedUpdatedAt: string, content: string) {
+  function pdfChange(version: number, content: string) {
     const form = new FormData()
-    form.set('expectedUpdatedAt', expectedUpdatedAt)
+    form.set('version', String(version))
     form.set('file', new Blob([content]), 'revised.pdf')
     return form
   }
@@ -242,6 +242,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
               description: 'Mutual NDA',
               createdById: owner.id,
               createdAt: nda.createdAt.toISOString(),
+              version: 1,
               updatedAt: nda.updatedAt.toISOString(),
               latestVersion: {
                 id: latest.id,
@@ -259,6 +260,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
               description: null,
               createdById: owner.id,
               createdAt: services.createdAt.toISOString(),
+              version: 1,
               updatedAt: services.updatedAt.toISOString(),
               latestVersion: null,
             },
@@ -406,7 +408,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
 
       // Sending the same text again adds no version.
       const same = new FormData()
-      same.set('expectedUpdatedAt', target.updatedAt)
+      same.set('version', String(target.version))
       same.set('contentText', entered)
       const response = await send(
         'PATCH',
@@ -416,7 +418,9 @@ test('templates with PostgreSQL and RustFS', async (t) => {
         same,
       )
       assert.equal(response.status, 200)
-      assert.equal((await content()).template.latestVersion?.versionNumber, 1)
+      const unchanged = (await content()).template
+      assert.equal(unchanged.version, target.version + 1)
+      assert.equal(unchanged.latestVersion?.versionNumber, 1)
 
       form.set('contentText', entered + 'a')
       assert.equal((await create(org.id, form, owner.cookie)).status, 400)
@@ -726,15 +730,17 @@ test('templates with PostgreSQL and RustFS', async (t) => {
         const next = templateResponseSchema.parse(
           await response.json(),
         ).template
+        assert.equal(next.version, current.version + 1)
         assert(next.updatedAt > current.updatedAt)
         current = next
         return next.latestVersion
       }
+      assert.equal(current.version, 1)
       const first = current.latestVersion
       // Metadata and unchanged text keep the current version.
       assert.deepEqual(
         await change({
-          expectedUpdatedAt: current.updatedAt,
+          version: current.version,
           name: 'Renamed',
           description: null,
           contentText: text.contentText,
@@ -745,12 +751,14 @@ test('templates with PostgreSQL and RustFS', async (t) => {
       assert.equal(current.description, null)
 
       await change({
-        expectedUpdatedAt: current.updatedAt,
+        version: current.version,
         contentText: 'Second text',
       })
-      const third = await change(pdfChange(current.updatedAt, pdf('third')))
-      const fourth = await change(pdfChange(current.updatedAt, pdf('fourth')))
+      const third = await change(pdfChange(current.version, pdf('third')))
+      const fourth = await change(pdfChange(current.version, pdf('fourth')))
       assert(third && fourth)
+      assert.equal(current.version, 5)
+      assert.equal(fourth.versionNumber, 4)
       assert.equal(current.name, 'Renamed')
       const versions = await db.templateVersion.findMany({
         where: { templateId: current.id },
@@ -819,7 +827,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
             org.id,
             `/${original.id}`,
             actor.cookie,
-            pdfChange(original.updatedAt, pdf('race')),
+            pdfChange(original.version, pdf('race')),
           ),
         ),
       )
@@ -830,11 +838,30 @@ test('templates with PostgreSQL and RustFS', async (t) => {
         `/${original.id}`,
         owner.cookie,
         {
-          expectedUpdatedAt: original.updatedAt,
+          version: original.version,
           name: 'Stale',
         },
       )
       assert.equal(stale.status, 409)
+      assert.equal((await stale.json()).code, 'template_version_conflict')
+      const path = `/${original.id}`
+      for (const [method, body] of [
+        [
+          'PATCH',
+          { version: original.version, contentText: 'Stale replacement' },
+        ],
+        ['DELETE', { version: original.version }],
+      ] as const) {
+        const response = await send(method, org.id, path, owner.cookie, body)
+        assert.equal(response.status, 409)
+        assert.equal((await response.json()).code, 'template_version_conflict')
+      }
+      const detail = await send('GET', org.id, path, owner.cookie)
+      assert.equal(
+        templateDetailResponseSchema.parse(await detail.json()).template
+          .version,
+        2,
+      )
 
       const versions = await db.templateVersion.findMany({
         where: { templateId: original.id },
@@ -869,12 +896,12 @@ test('templates with PostgreSQL and RustFS', async (t) => {
       })
       const target = await created(org.id, text)
       const path = `/${target.id}`
-      const change = { expectedUpdatedAt: target.updatedAt, name: 'Changed' }
+      const change = { version: target.version, name: 'Changed' }
       const operations = [
         ['GET', path, undefined],
         ['GET', `${path}/download`, undefined],
         ['PATCH', path, change],
-        ['DELETE', path, undefined],
+        ['DELETE', path, { version: target.version }],
       ] as const
       for (const [method, url, body] of operations) {
         for (const [tenantId, cookie, status] of [
@@ -896,22 +923,34 @@ test('templates with PostgreSQL and RustFS', async (t) => {
         assert.equal(response.status, 403)
       }
 
-      const both = pdfChange(target.updatedAt, pdf('both'))
+      const invalid = new FormData()
+      invalid.set('version', '1e0')
+      invalid.set('name', 'Invalid version')
+      assert.equal(
+        (await send('PATCH', org.id, path, owner.cookie, invalid)).status,
+        400,
+      )
+      const both = pdfChange(target.version, pdf('both'))
       both.set('contentText', 'Text')
       for (const body of [
         { name: 'No token' },
-        { expectedUpdatedAt: target.updatedAt },
+        { name: 'Legacy', expectedUpdatedAt: target.updatedAt },
+        { version: target.version },
         { ...change, name: ' ' },
         { ...change, deletedAt: null },
         both,
-        pdfChange(target.updatedAt, 'not a PDF'),
-        pdfChange(target.updatedAt, malformedPdf),
+        pdfChange(target.version, 'not a PDF'),
+        pdfChange(target.version, malformedPdf),
       ]) {
         const response = await send('PATCH', org.id, path, owner.cookie, body)
         assert.equal(response.status, 400)
       }
       assert.equal(
         (await send('GET', org.id, '/not-a-uuid', owner.cookie)).status,
+        400,
+      )
+      assert.equal(
+        (await send('DELETE', org.id, path, owner.cookie)).status,
         400,
       )
       const view = await send('GET', org.id, path, owner.cookie)
@@ -928,14 +967,18 @@ test('templates with PostgreSQL and RustFS', async (t) => {
       const path = `/${target.id}`
       assert(target.latestVersion)
       assert.equal(
-        (await send('DELETE', org.id, path, owner.cookie)).status,
+        (
+          await send('DELETE', org.id, path, owner.cookie, {
+            version: target.version,
+          })
+        ).status,
         204,
       )
       for (const [method, url, body] of [
         ['GET', path, undefined],
         ['GET', `${path}/download`, undefined],
-        ['PATCH', path, { expectedUpdatedAt: target.updatedAt, name: 'Back' }],
-        ['DELETE', path, undefined],
+        ['PATCH', path, { version: target.version, name: 'Back' }],
+        ['DELETE', path, { version: target.version }],
       ] as const) {
         const response = await send(method, org.id, url, owner.cookie, body)
         assert.equal(response.status, 404)
@@ -946,6 +989,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
         include: { versions: true },
       })
       assert(saved.deletedAt)
+      assert.equal(saved.version, target.version + 1)
       assert.equal(saved.versions.length, 1)
       assert(await stored(org.id, target.latestVersion.id))
     },

@@ -6,12 +6,41 @@ import { createServer, request } from 'node:http'
 import { test, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import express, { type ErrorRequestHandler } from 'express'
-import { templateFilename } from '@pactly/contracts'
+import {
+  deleteTemplateRequestSchema,
+  templateFilename,
+  updateTemplateRequestSchema,
+} from '@pactly/contracts'
 import type { Database } from '@pactly/database'
 import { HttpError } from '../src/http-error.js'
 import { createTemplateService } from '../src/templates/service.js'
 import { readPdfUpload } from '../src/templates/upload.js'
 import { malformedPdf, pdf } from './pdf-fixture.js'
+
+test('template writes require a positive numeric record version', () => {
+  for (const version of [undefined, null, 0, -1, 1.5, '1', true]) {
+    assert.equal(
+      updateTemplateRequestSchema.safeParse({ name: 'NDA', version }).success,
+      false,
+    )
+    assert.equal(
+      deleteTemplateRequestSchema.safeParse({ version }).success,
+      false,
+    )
+  }
+  assert.equal(
+    deleteTemplateRequestSchema.safeParse({ version: 1, name: 'NDA' }).success,
+    false,
+  )
+  assert.equal(
+    updateTemplateRequestSchema.safeParse({
+      version: 1,
+      name: 'NDA',
+      expectedUpdatedAt: new Date().toISOString(),
+    }).success,
+    false,
+  )
+})
 
 test('template filenames are safe and keep the document extension', () => {
   for (const [name, extension, expected] of [
