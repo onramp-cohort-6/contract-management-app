@@ -46,7 +46,10 @@ export const templateDownloadQuerySchema = z.strictObject({
   versionId: z.uuid().optional(),
 })
 const templateDetailsSchema = z.strictObject({
-  name: persistedText.trim().min(1).max(250),
+  name: persistedText
+    .trim()
+    .min(1, 'Enter a template name.')
+    .max(250, 'Template name must be at most 250 characters.'),
   description: createOrganizationRequestSchema.shape.description,
 })
 // Browsers send multipart line breaks as CRLF, which would count twice toward
@@ -54,8 +57,8 @@ const templateDetailsSchema = z.strictObject({
 const templateTextSchema = persistedText
   .overwrite((value) => value.replace(/\r\n?/g, '\n'))
   .trim()
-  .min(1)
-  .max(200_000)
+  .min(1, 'Enter reference text.')
+  .max(200_000, 'Reference text must be at most 200,000 characters.')
 // PDF requests also carry a multipart file.
 export const createTemplateRequestSchema = z.discriminatedUnion('sourceType', [
   templateDetailsSchema.extend({ sourceType: z.literal('pdf') }),

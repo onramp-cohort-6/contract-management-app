@@ -99,7 +99,7 @@ test('a contract is read from its own organization path', async () => {
   })
   assert.throws(
     () => api.contract(organizationId, '../members'),
-    /Invalid UUID/,
+    /This link or record is invalid/,
   )
   assert.deepEqual(paths, [
     `/organizations/${organizationId}/contracts/${record.id}`,

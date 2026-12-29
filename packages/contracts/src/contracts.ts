@@ -14,7 +14,7 @@ export const contractParamsSchema = organizationParamsSchema.extend({
 
 // ISO dates compare correctly as strings.
 const contractDateSchema = z.iso
-  .date()
+  .date('Choose a valid date.')
   .refine((value) => value >= '1900-01-01', {
     message: 'Dates must be in 1900 or later',
   })
@@ -46,25 +46,37 @@ const contractTagsSchema = z
       return !seen.has(key) && Boolean(seen.add(key))
     })
   })
-const optionalContractText = (max: number) =>
+const optionalContractText = (label: string, max: number) =>
   persistedText
     .trim()
-    .max(max)
+    .max(
+      max,
+      label +
+        ' must be at most ' +
+        max.toLocaleString('en-US') +
+        ' characters.',
+    )
     .transform((value) => value || null)
     .nullable()
     .optional()
 
 const contractFields = {
   document: richTextSchema.optional(),
-  title: persistedText.trim().min(1).max(250),
-  counterparty: persistedText.trim().min(1).max(250),
+  title: persistedText
+    .trim()
+    .min(1, 'Enter a contract title.')
+    .max(250, 'Contract title must be at most 250 characters.'),
+  counterparty: persistedText
+    .trim()
+    .min(1, 'Enter a counterparty.')
+    .max(250, 'Counterparty must be at most 250 characters.'),
   effectiveDate: contractDateSchema.nullable().optional(),
   expiryDate: contractDateSchema.nullable().optional(),
   value: contractValueSchema.nullable().optional(),
   currency: currencySchema.nullable().optional(),
-  paymentTerms: optionalContractText(5000),
-  renewalTerms: optionalContractText(5000),
-  notes: optionalContractText(10_000),
+  paymentTerms: optionalContractText('Payment terms', 5000),
+  renewalTerms: optionalContractText('Renewal terms', 5000),
+  notes: optionalContractText('Internal notes', 10_000),
 }
 
 export function contractDatesInOrder({
@@ -145,7 +157,12 @@ export const contractListQuerySchema = z
     expiryTo: contractDateSchema.optional(),
     sort: contractSortSchema.default('updated'),
     direction: z.enum(['asc', 'desc']).default('desc'),
-    page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+    page: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(1_000_000, 'Choose a page between 1 and 1,000,000.')
+      .default(1),
     pageSize: z.coerce.number().int().min(1).max(100).default(8),
   })
   .refine(

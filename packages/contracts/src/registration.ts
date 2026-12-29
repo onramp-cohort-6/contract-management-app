@@ -13,9 +13,15 @@ export const registrationEmailResponseSchema = z.object({
 })
 export const registerRequestSchema = z.strictObject({
   email: normalizedEmailSchema,
-  token: z.string().regex(/^[a-f0-9]{64}$/),
-  password: z.string().min(15).max(1024),
-  name: persistedText.trim().min(1).max(200),
+  token: z.string().regex(/^[a-f0-9]{64}$/, 'Enter the code from your email.'),
+  password: z
+    .string()
+    .min(15, 'Use at least 15 characters.')
+    .max(1024, 'Password must be at most 1,024 characters.'),
+  name: persistedText
+    .trim()
+    .min(1, 'Enter your full name.')
+    .max(200, 'Full name must be at most 200 characters.'),
   organization: createOrganizationRequestSchema,
 })
 export const registerResponseSchema = authResponseSchema.extend(

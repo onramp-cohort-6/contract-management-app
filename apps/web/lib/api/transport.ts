@@ -10,8 +10,16 @@ export const organizationPath = (organizationId: string) =>
 
 export function input<T>(schema: ZodType<T>, value: unknown) {
   const parsed = schema.safeParse(value)
-  if (!parsed.success)
-    throw new ApiError(parsed.error.issues[0]?.message ?? 'Check your entries.')
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    if (issue?.code === 'invalid_format' && issue.format === 'uuid')
+      throw new ApiError(
+        'This link or record is invalid. Please reopen it and try again.',
+      )
+    if (issue?.code === 'unrecognized_keys')
+      throw new ApiError('This request contains unsupported fields.')
+    throw new ApiError('Check your entries and try again.')
+  }
   return parsed.data
 }
 
