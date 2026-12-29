@@ -12,16 +12,15 @@ import { useRef, useState } from 'react'
 import { Download, FileText } from 'lucide-react'
 import { Modal } from '@/components/modal'
 import { PdfPreview } from '@/components/pdf-preview'
-import { validatePdf } from '@/lib/demo-documents'
-import type { Template } from '@/lib/demo-data'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { templateFileError, templateFormSchema } from '../template-form'
+import type { Template } from '@/lib/demo-models'
 import { ApiError } from '@/lib/api-client'
-
-const missingTemplateDetails =
-  'Provide a template name and a PDF or reference text.'
 
 export function TemplateDialog({
   template,
-  account,
+  account = false,
   viewing,
   existing,
   onClose,
@@ -56,79 +55,100 @@ export function TemplateDialog({
       loadPdf?: never
     }
 )) {
-  const [draft, setDraft] = useState(template),
-    [file, setFile] = useState<File>(),
-    [error, setError] = useState(''),
-    [saving, setSaving] = useState(false),
-    [reloading, setReloading] = useState(false),
-    [preview, setPreview] = useState(false),
-    [conflict, setConflict] = useState(false),
-    [downloading, setDownloading] = useState(false)
+  const [reloading, setReloading] = useState(false)
+  const [preview, setPreview] = useState(false)
+  const [conflict, setConflict] = useState(false)
+  const [downloading, setDownloading] = useState(false)
   const savingRef = useRef(false)
   const fileInput = useRef<HTMLInputElement>(null)
-  function changeField(field: 'name' | 'description' | 'text', value: string) {
-    setDraft((current) => ({ ...current, [field]: value }))
-    if (field !== 'description') {
-      setError((current) => (current === missingTemplateDetails ? '' : current))
+  const {
+    register,
+    watch,
+    setValue,
+    trigger,
+    handleSubmit,
+    setError,
+    clearErrors,
+    formState,
+  } = useForm({
+    resolver: zodResolver(
+      templateFormSchema(account, Boolean(template.documentKey)),
+    ),
+    defaultValues: {
+      name: template.name,
+      description: template.description,
+      text: template.text,
+      file: undefined,
+    },
+  })
+  const { errors, isSubmitting: saving, isDirty, isSubmitted } = formState
+  const file = watch('file')
+  const error =
+    errors.file?.message ??
+    (errors.name && 'Enter a valid template name.') ??
+    (errors.description &&
+      'Enter a valid description up to 2,000 characters.') ??
+    errors.text?.message ??
+    errors.root?.message
+
+  function selectFile(chosen?: File) {
+    const issue = chosen && templateFileError(chosen, account)
+    if (!chosen || issue) {
+      if (fileInput.current) fileInput.current.value = ''
     }
+    setValue('file', issue ? undefined : chosen, { shouldDirty: true })
+    if (isSubmitted) void trigger('text')
+    if (issue) setError('file', { message: issue })
+    else clearErrors('file')
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (viewing || savingRef.current || reloading) return
     const form = event.currentTarget
-    if (viewing || savingRef.current) return
-    if (
-      !draft.name.trim() ||
-      (!draft.text.trim() && !file && !draft.documentKey)
-    ) {
-      setError(missingTemplateDetails)
-      return
-    }
-    if (account && !file && draft.text.trim().length > 200_000) {
-      setError('Reference text can be up to 200,000 characters.')
-      return
-    }
     savingRef.current = true
-    setSaving(true)
-    setError('')
-    setConflict(false)
     try {
-      await onSave(
-        { ...draft, name: draft.name.trim(), text: draft.text.trim() },
-        file,
-        () => form.isConnected,
-      )
-    } catch (e) {
-      if (!form.isConnected) return
-      setConflict(e instanceof ApiError && e.status === 409)
-      setError(e instanceof Error ? e.message : 'Could not save template.')
+      await handleSubmit(async ({ file, ...values }) => {
+        setConflict(false)
+        try {
+          await onSave({ ...template, ...values }, file, () => form.isConnected)
+        } catch (e) {
+          if (!form.isConnected) return
+          setConflict(e instanceof ApiError && e.status === 409)
+          setError('root', {
+            message:
+              e instanceof Error ? e.message : 'Could not save template.',
+          })
+        }
+      })(event)
     } finally {
       savingRef.current = false
-      if (form.isConnected) setSaving(false)
     }
   }
   async function reload() {
     if (!onReload) return
-    setError('')
+    clearErrors('root')
     setReloading(true)
     try {
       await onReload()
     } catch (e) {
-      setError(
-        `${e instanceof Error ? e.message : 'Could not load the latest version.'} Your unsaved changes are still here.`,
-      )
+      setError('root', {
+        message: `${e instanceof Error ? e.message : 'Could not load the latest version.'} Your unsaved changes are still here.`,
+      })
     } finally {
       setReloading(false)
     }
   }
   async function download() {
     if (!onDownload) return
-    setError('')
+    clearErrors('root')
     setDownloading(true)
     try {
-      await onDownload(draft)
+      await onDownload(template)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Download failed')
+      setError('root', {
+        message: e instanceof Error ? e.message : 'Download failed',
+      })
     } finally {
       setDownloading(false)
     }
@@ -137,7 +157,7 @@ export function TemplateDialog({
     ? 'Comparison is not available in account workspaces yet.'
     : file
       ? 'The selected PDF will be saved instead of this text.'
-      : draft.documentKey
+      : template.documentKey
         ? 'Paste text to replace the current PDF.'
         : 'Paste text here or choose a PDF above.'
   return (
@@ -150,7 +170,7 @@ export function TemplateDialog({
         if (!savingRef.current) onClose()
       }}
     >
-      <form onSubmit={submit}>
+      <form noValidate onSubmit={submit}>
         <div className={`${modalBodyClass}`}>
           <fieldset
             disabled={saving || reloading}
@@ -160,21 +180,21 @@ export function TemplateDialog({
               <Label htmlFor="template-name">Template name</Label>
               <Input
                 id="template-name"
-                value={draft.name}
+                {...register('name')}
+                aria-invalid={Boolean(errors.name)}
                 readOnly={viewing}
                 required={!viewing}
                 maxLength={account ? 250 : undefined}
-                onChange={(e) => changeField('name', e.target.value)}
               />
             </div>
             <div className={`${fieldClass} col-span-full`}>
               <Label htmlFor="template-description">Description</Label>
               <Input
                 id="template-description"
-                value={draft.description}
+                {...register('description')}
+                aria-invalid={Boolean(errors.description)}
                 readOnly={viewing}
                 maxLength={account ? 2000 : undefined}
-                onChange={(e) => changeField('description', e.target.value)}
               />
             </div>
             {!viewing && (
@@ -183,26 +203,19 @@ export function TemplateDialog({
                 <input
                   ref={fileInput}
                   id="template-file"
+                  aria-invalid={Boolean(errors.file)}
                   type="file"
                   className="h-auto min-h-10 w-full min-w-0 rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-foreground transition-colors focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/15 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-accent file:px-3 file:py-1.5 file:font-medium file:text-primary"
                   accept="application/pdf,.pdf"
                   onChange={(e) => {
                     const chosen = e.target.files?.[0]
                     if (!chosen) return
-                    const issue = validatePdf(chosen)
-                    if (issue) {
-                      setFile(undefined)
-                      e.target.value = ''
-                      setError(issue)
-                      return
-                    }
-                    setFile(chosen)
-                    setError('')
+                    selectFile(chosen)
                   }}
                 />
                 <small>
                   {file?.name ||
-                    draft.fileName ||
+                    template.fileName ||
                     (account
                       ? 'PDFs up to 20 MB.'
                       : 'Sample PDFs up to 20 MB. Stored locally in this prototype.')}
@@ -214,8 +227,7 @@ export function TemplateDialog({
                     size="sm"
                     className="justify-self-start"
                     onClick={() => {
-                      setFile(undefined)
-                      if (fileInput.current) fileInput.current.value = ''
+                      selectFile()
                       fileInput.current?.focus()
                     }}
                   >
@@ -224,12 +236,12 @@ export function TemplateDialog({
                 )}
               </div>
             )}
-            {viewing && draft.documentKey && (
+            {viewing && template.documentKey && (
               <div className={`${fieldClass} col-span-full`}>
                 <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-3">
                   <FileText size={18} className="text-primary" />
                   <span className="min-w-0 flex-1 break-words text-sm">
-                    {draft.fileName || 'Template PDF'}
+                    {template.fileName || 'Template PDF'}
                   </span>
                   <Button
                     type="button"
@@ -242,8 +254,8 @@ export function TemplateDialog({
                 </div>
                 {preview && (
                   <PdfPreview
-                    documentKey={draft.documentKey}
-                    title={draft.name}
+                    documentKey={template.documentKey}
+                    title={template.name}
                     {...(loadPdf && {
                       load: loadPdf,
                       unavailable:
@@ -253,16 +265,17 @@ export function TemplateDialog({
                 )}
               </div>
             )}
-            {!(account && viewing && draft.documentKey) && (
+            {!(account && viewing && template.documentKey) && (
               <div className={`${fieldClass} col-span-full`}>
                 <Label htmlFor="template-text">Reference text</Label>
                 <Textarea
                   className="min-h-[150px]"
                   id="template-text"
-                  value={draft.text}
+                  {...register('text')}
+                  aria-invalid={Boolean(errors.text)}
                   readOnly={viewing}
                   disabled={account && Boolean(file)}
-                  onChange={(e) => changeField('text', e.target.value)}
+
                   aria-describedby="template-text-help"
                   placeholder="Paste the reference agreement text..."
                 />
@@ -292,7 +305,7 @@ export function TemplateDialog({
               >
                 {reloading ? 'Loading…' : 'Load latest version'}
               </Button>
-              <span>This discards your unsaved changes.</span>
+              {isDirty && <span>This discards your unsaved changes.</span>}
             </div>
           )}
         </div>
@@ -303,12 +316,12 @@ export function TemplateDialog({
               variant="outline"
               size="default"
               disabled={
-                downloading || (!draft.documentKey && !draft.text.trim())
+                downloading || (!template.documentKey && !template.text.trim())
               }
               onClick={() => void download()}
             >
               <Download size={15} />{' '}
-              {draft.documentKey ? 'Download PDF' : 'Download text'}
+              {template.documentKey ? 'Download PDF' : 'Download text'}
             </Button>
           )}
           <Button
