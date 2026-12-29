@@ -213,7 +213,7 @@ test('without storage only PDF transfers are unavailable', async () => {
   // Any other database access would throw.
   const db = {
     template: {
-      findFirst: async () => ({ name: 'NDA', versions: [version] }),
+      findFirst: async () => ({ name: 'NDA', documentVersions: [version] }),
     },
   } as unknown as Database
   const templates = createTemplateService(db, undefined)

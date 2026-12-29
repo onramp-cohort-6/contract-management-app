@@ -195,7 +195,7 @@ Table contract_documents {
     (tenant_id, id) [unique]
     (tenant_id, contract_id, version_number) [unique]
   }
-  Note: 'Immutable content per version; processing fields can change. Highest version is current. PDF source retains private object key; pasted text is stored in content_text. Manual rich_text stores validated editor JSON and server-derived plain text. Only changed content creates a new version.'
+  Note: 'Prisma ContractDocumentVersion. The version_number tracks content independently of contracts.version. Immutable content per version; processing fields can change. Highest version is current. PDF source retains private object key; pasted text is stored in content_text. Manual rich_text stores validated editor JSON and server-derived plain text. Only changed content creates a new version.'
 }
 
 Table template_versions {
@@ -216,7 +216,7 @@ Table template_versions {
     (tenant_id, id) [unique]
     (tenant_id, template_id, version_number) [unique]
   }
-  Note: 'Versioned reference document so saved comparisons stay reproducible. Highest version is current. Same source rules as contract documents.'
+  Note: 'Prisma TemplateDocumentVersion. The version_number tracks content independently of templates.version. Versioned reference document so saved comparisons stay reproducible. Highest version is current. Same source rules as contract documents.'
 }
 
 Table document_chunks {

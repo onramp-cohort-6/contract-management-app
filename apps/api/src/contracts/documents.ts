@@ -19,7 +19,7 @@ export async function currentDocument(
         where: { ...visibleContracts(tenantId), id: contractId },
         select: {
           version: true,
-          documents: {
+          documentVersions: {
             orderBy: { versionNumber: 'desc' },
             take: 1,
             select: { contentJson: true, versionNumber: true },
@@ -29,7 +29,7 @@ export async function currentDocument(
     { isolationLevel: 'RepeatableRead' },
   )
   if (!contract) throw new HttpError(404, 'Contract not found')
-  const [latest] = contract.documents
+  const [latest] = contract.documentVersions
   return contractDocumentResponseSchema.parse({
     contractVersion: contract.version,
     document: latest
@@ -46,13 +46,13 @@ export async function appendDocument(
   actorId: string,
   content: RichText,
 ) {
-  const latest = await tx.contractDocument.findFirst({
+  const latest = await tx.contractDocumentVersion.findFirst({
     where: { tenantId, contractId },
     orderBy: { versionNumber: 'desc' },
     select: { contentJson: true, versionNumber: true },
   })
   if (latest && isDeepStrictEqual(latest.contentJson, content)) return
-  await tx.contractDocument.create({
+  await tx.contractDocumentVersion.create({
     data: {
       tenantId,
       contractId,
