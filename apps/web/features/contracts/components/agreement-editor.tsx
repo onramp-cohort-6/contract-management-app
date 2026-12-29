@@ -1,8 +1,9 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import {
   EditorContent,
+  Extension,
   useEditor,
   useEditorState,
   type Editor,
@@ -24,6 +25,7 @@ import {
   Heading3,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { agreementStructure } from '../agreement-structure'
 
 const columnPadding = 'sm:px-[max(40px,calc((100%-780px)/2))]'
 
@@ -43,15 +45,27 @@ const extensions = [
 export function AgreementEditor({
   content,
   onChange,
+  onInvalid,
   disabled = false,
 }: {
   content?: JSONContent
   onChange?: (document: JSONContent) => void
+  onInvalid?: (message: string) => void
   disabled?: boolean
 }) {
   const editable = Boolean(onChange) && !disabled
+  const editorExtensions = useMemo(() => {
+    if (!onInvalid) return extensions
+    return [
+      ...extensions,
+      Extension.create({
+        name: 'agreementStructure',
+        addProseMirrorPlugins: () => [agreementStructure(onInvalid)],
+      }),
+    ]
+  }, [onInvalid])
   const editor = useEditor({
-    extensions,
+    extensions: editorExtensions,
     content,
     editable,
     immediatelyRender: false,

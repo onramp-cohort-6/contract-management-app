@@ -3,6 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import type { CreateContractIntent } from '@pactly/contracts'
 import { zodResolver } from '@hookform/resolvers/zod'
+import { getSchema } from '@tiptap/react'
+import StarterKit from '@tiptap/starter-kit'
+import { EditorState, TextSelection } from '@tiptap/pm/state'
+import { sinkListItem } from '@tiptap/pm/schema-list'
+import { agreementStructure } from '../features/contracts/agreement-structure'
 import {
   formatAccountTags,
   parseAccountTags,
@@ -452,6 +457,62 @@ test('the rolling expiry query changes at UTC midnight without changing ordinary
     listOptions(scope, request, query, before).queryKey,
     listOptions(scope, request, query, after).queryKey,
   )
+})
+
+test('agreement transactions preserve the draft when a command creates an unsupported list', () => {
+  const schema = getSchema([StarterKit])
+  const paragraph = (text: string) =>
+    schema.node('paragraph', null, schema.text(text))
+  const item = (text: string) => schema.node('listItem', null, paragraph(text))
+  const list = schema.node('bulletList', null, [
+    item('A'),
+    item('B'),
+    item('C'),
+  ])
+  const errors: string[] = []
+  let state = EditorState.create({
+    doc: schema.node('doc', null, list),
+    plugins: [agreementStructure((message) => errors.push(message))],
+  })
+  const indent = (text: string) => {
+    state.doc.descendants((node, pos) => {
+      if (node.text === text)
+        state = state.apply(
+          state.tr.setSelection(TextSelection.create(state.doc, pos)),
+        )
+    })
+    sinkListItem(schema.nodes.listItem)(state, (tr) => {
+      state = state.apply(tr)
+    })
+  }
+  indent('B')
+  indent('C')
+  assert.equal(errors.length, 0)
+  const valid = state.doc
+  indent('C')
+  assert.equal(state.doc, valid)
+  assert.match(errors[0], /two list levels/)
+
+  const heading = schema.node('heading', { level: 2 }, schema.text('Terms'))
+  const invalid = schema.node('orderedList', null, [
+    schema.node('listItem', null, [paragraph('A'), heading]),
+  ])
+  state = state.apply(
+    state.tr.replaceWith(0, valid.content.size, invalid).setMeta('paste', true),
+  )
+  assert.equal(state.doc, valid)
+  assert.match(errors[1], /Paste blocked/)
+})
+
+test('agreement editing allows empty paragraphs before submission', () => {
+  const schema = getSchema([StarterKit])
+  const state = EditorState.create({
+    schema,
+    plugins: [agreementStructure(() => assert.fail('Unexpected rejection'))],
+  })
+  const empty = schema.node('paragraph')
+  const next = state.apply(state.tr.insert(state.doc.content.size, empty))
+  assert.equal(next.doc.childCount, 2)
 })
 
 test('document creation retries preserve the exact formatting and request ID', async (t) => {
