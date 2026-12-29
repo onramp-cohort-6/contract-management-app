@@ -2,6 +2,7 @@ import { pipeline } from 'node:stream/promises'
 import { Router, type Request } from 'express'
 import {
   createTemplateRequestSchema,
+  deleteTemplateRequestSchema,
   templateDetailResponseSchema,
   templateDownloadQuerySchema,
   templateListResponseSchema,
@@ -136,7 +137,18 @@ export function createTemplateRouter(
     readPdfUpload,
     async (req, res) => {
       const id = templateId(req.params)
-      const body = updateTemplateRequestSchema.safeParse(req.body)
+      // Multipart fields arrive as strings. Keep JSON versions strictly numeric.
+      const fields = req.body
+      if (
+        req.is('multipart/form-data') &&
+        fields &&
+        typeof fields === 'object' &&
+        'version' in fields &&
+        typeof fields.version === 'string' &&
+        /^[1-9]\d*$/.test(fields.version)
+      )
+        fields.version = Number(fields.version)
+      const body = updateTemplateRequestSchema.safeParse(fields)
       if (!body.success) throw new HttpError(400, 'Invalid template input')
       const { name, description, contentText } = body.data
       if (
@@ -171,7 +183,14 @@ export function createTemplateRouter(
     requireOrganizationRole(...templateRemovers),
     async (req, res) => {
       const { organization, user } = res.locals
-      await templates.remove(organization.id, user.id, templateId(req.params))
+      const body = deleteTemplateRequestSchema.safeParse(req.body)
+      if (!body.success) throw new HttpError(400, 'Invalid template input')
+      await templates.remove(
+        organization.id,
+        user.id,
+        templateId(req.params),
+        body.data.version,
+      )
       res.status(204).end()
     },
   )

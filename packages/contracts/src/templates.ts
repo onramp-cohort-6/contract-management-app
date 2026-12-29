@@ -27,6 +27,7 @@ const templateSummarySchema = z.object({
   createdById: z.uuid(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  version: z.int().positive(),
   latestVersion: templateVersionSummarySchema.nullable(),
 })
 export const templateListResponseSchema = z.object({
@@ -67,13 +68,16 @@ export const createTemplateRequestSchema = z.discriminatedUnion('sourceType', [
     contentText: templateTextSchema,
   }),
 ])
+export const deleteTemplateRequestSchema = z.strictObject({
+  version: templateSummarySchema.shape.version,
+})
 // New text or a multipart PDF file becomes the next version.
 export const updateTemplateRequestSchema = templateDetailsSchema
   .partial()
   .extend({
     description: templateDetailsSchema.shape.description.nullable(),
     contentText: templateTextSchema.optional(),
-    expectedUpdatedAt: z.iso.datetime(),
+    ...deleteTemplateRequestSchema.shape,
   })
 export const pdfFilenameSchema = persistedText
   .min(1)
