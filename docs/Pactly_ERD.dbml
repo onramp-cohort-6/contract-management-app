@@ -219,6 +219,17 @@ Table template_versions {
   Note: 'Prisma TemplateDocumentVersion. The version_number tracks content independently of templates.version. Versioned reference document so saved comparisons stay reproducible. Highest version is current. Same source rules as contract documents.'
 }
 
+Table template_version_pages {
+  tenant_id uuid [not null]
+  template_version_id uuid [not null]
+  page_number integer [not null]
+  content_text text [not null]
+  indexes {
+    (tenant_id, template_version_id, page_number) [pk]
+  }
+  Note: 'Prisma TemplateDocumentPage. Text extracted from each page of a PDF version, saved together with the completed status. Pages without text are kept as empty strings.'
+}
+
 Table document_chunks {
   id uuid [pk]
   tenant_id uuid [not null]
@@ -290,6 +301,7 @@ Ref: contract_tags.(tenant_id, tag_id) > tags.(tenant_id, id)
 Ref: contract_status_history.(tenant_id, contract_id) > contracts.(tenant_id, id)
 Ref: contract_documents.(tenant_id, contract_id) > contracts.(tenant_id, id)
 Ref: template_versions.(tenant_id, template_id) > templates.(tenant_id, id)
+Ref: template_version_pages.(tenant_id, template_version_id) > template_versions.(tenant_id, id)
 Ref: document_chunks.(tenant_id, contract_document_id) > contract_documents.(tenant_id, id)
 Ref: ai_analyses.(tenant_id, contract_document_id) > contract_documents.(tenant_id, id)
 Ref: ai_analyses.(tenant_id, template_version_id) > template_versions.(tenant_id, id)
