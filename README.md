@@ -69,9 +69,11 @@ Use sample PDFs only. Contract and template records and simulated roles belong t
 
 The demo can clear a template staging entry when an upload fails and IndexedDB confirms that no PDF was written for that key. PDFs and staging entries from interrupted saves or failed record writes can still accumulate. All workspace records in a tab share the sessionStorage quota, so large template text can still block unrelated contract saves. Storage capacity and cross-workspace isolation are deferred to the backend, where PostgreSQL will store records and RustFS will store PDFs.
 
-## Worker smoke check
+## Background worker
 
-With Redis running on loopback, run `pnpm worker:dev` in one terminal and `pnpm queue:smoke` in another. These tools are for local development. The producer submits a ping job and waits for a response. If it times out, it attempts to remove its own job. BullMQ retains locked jobs for the worker to finish. Stop the worker with Ctrl+C.
+Run `pnpm worker:dev` in a second terminal, next to `pnpm dev`, to [extract text from template PDFs](docs/ARCHITECTURE.md#pdf-text-extraction). It needs PostgreSQL, Redis and RustFS with its bucket. Without it, uploaded PDFs stay pending. In production, run `pnpm --filter @pactly/api worker:start` after building.
+
+To check the queue locally, run `pnpm queue:smoke` while the worker is running. The producer submits a ping job and waits for a response. If it times out, it attempts to remove its own job. BullMQ retains locked jobs for the worker to finish. Stop the worker with Ctrl+C.
 
 ## Local object storage
 
@@ -104,7 +106,7 @@ Use `pnpm format` for Prettier-supported files and `pnpm --filter @pactly/databa
 
 ```
 apps/web/             Account and demo workspaces, routes, feature modules and shared UI
-apps/api/             Express foundation + local worker entry point
+apps/api/             Express API + background worker entry point
 packages/database/    Prisma schema, client factory, migration config
 packages/contracts/   Shared Zod API schemas and types
 infra/                Local PostgreSQL vector initialization
