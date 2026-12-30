@@ -62,6 +62,8 @@ const optionalContractText = (label: string, max: number) =>
 
 const contractFields = {
   document: richTextSchema.optional(),
+  // A PDF uploaded for this contract. The document holds its reviewed text.
+  documentUploadId: z.uuid().optional(),
   title: persistedText
     .trim()
     .min(1, 'Enter a contract title.')
@@ -92,6 +94,14 @@ const dateOrderIssue = {
   path: ['expiryDate'],
   message: 'Expiry date must not be earlier than the effective date',
 }
+const uploadHasText = (fields: {
+  document?: unknown
+  documentUploadId?: string
+}) => !fields.documentUploadId || fields.document !== undefined
+const uploadIssue = {
+  path: ['document'],
+  message: 'Add the text of the uploaded PDF',
+}
 const currencyIssue = {
   path: ['currency'],
   message: 'Choose a currency for the contract value',
@@ -104,6 +114,7 @@ export const createContractRequestSchema = z
     tags: contractTagsSchema.default([]),
   })
   .refine(contractDatesInOrder, dateOrderIssue)
+  .refine(uploadHasText, uploadIssue)
   .refine(({ value, currency }) => !value || Boolean(currency), currencyIssue)
 
 export const deleteContractRequestSchema = z.strictObject({
@@ -126,6 +137,7 @@ export const updateContractRequestSchema = z
     tags: contractTagsSchema.optional(),
     ...deleteContractRequestSchema.shape,
   })
+  .refine(uploadHasText, uploadIssue)
   .refine(
     ({ version, ...changes }) =>
       Boolean(version) &&

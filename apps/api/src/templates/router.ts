@@ -1,4 +1,3 @@
-import { pipeline } from 'node:stream/promises'
 import { Router, type Request } from 'express'
 import {
   createTemplateRequestSchema,
@@ -10,6 +9,7 @@ import {
   templateTextResponseSchema,
   updateTemplateRequestSchema,
 } from '@pactly/contracts'
+import { sendFile } from '../documents/send-file.js'
 import { HttpError } from '../http-error.js'
 import {
   requireOrganization,
@@ -22,7 +22,7 @@ import {
   templateWriters,
   type createTemplateService,
 } from './service.js'
-import { readPdfUpload } from './upload.js'
+import { readPdfUpload } from '../documents/pdf-upload.js'
 
 function versionQuery(query: unknown) {
   const parsed = templateDownloadQuerySchema.safeParse(query)
@@ -112,22 +112,7 @@ export function createTemplateRouter(
         id,
         versionId,
       )
-      // Set the type last because attachment() infers one from the filename.
-      res.attachment(file.filename)
-      res.set('Content-Type', file.contentType)
-      if (file.contentLength !== undefined)
-        res.set('Content-Length', String(file.contentLength))
-      try {
-        await pipeline(file.body, res)
-      } catch (error) {
-        // The client cancelled. The pipeline has already closed both streams.
-        if (
-          !(error instanceof Error) ||
-          !('code' in error) ||
-          error.code !== 'ERR_STREAM_PREMATURE_CLOSE'
-        )
-          throw error
-      }
+      await sendFile(res, file)
     },
   )
   router.get<

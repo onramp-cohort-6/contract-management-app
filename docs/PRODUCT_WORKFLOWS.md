@@ -30,7 +30,7 @@ After an interrupted create, check the invitation list before making another att
 
 ## Write an account agreement
 
-Owners and Editors can add a contract with tracking details alone or select **Write agreement**. Use **Review details** to confirm the metadata, then save. Reopen the Document tab to preview or edit the agreement. Viewers can read the document. If a save conflicts with a newer revision, reload the latest contract before making further changes.
+Owners and Editors can add a contract with tracking details alone or select **Upload or write agreement**. **Upload PDF** reads the text of a PDF into the editor, where it can be checked and changed. Labelled details, such as `Expiry date: 2027-12-31`, fill fields that are still empty. The original PDF is stored with the contract, and members can download it from the Document tab. Scanned PDFs are not supported. Use **Review details** to confirm the metadata, then save. Reopen the Document tab to preview or edit the agreement. **Edit contract** also shows the agreement above the details. Select **Document** there to upload a PDF, write or edit it, then save both together. Viewers can read the document. If a save conflicts with a newer revision, reload the latest contract before making further changes.
 
 ## Add and review a demo contract
 

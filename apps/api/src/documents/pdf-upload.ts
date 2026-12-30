@@ -71,7 +71,9 @@ export const readPdfUpload: RequestHandler = (req, res, next) => {
   // Reserve capacity before Multer buffers the file. Excess requests skip
   // the upload entirely, so there is no queue of PDFs waiting for workers.
   if (activeUploads >= 2)
-    return next(new HttpError(503, 'Template uploads are busy'))
+    return next(
+      new HttpError(503, 'PDF uploads are busy. Try again in a moment.'),
+    )
   activeUploads++
   // A total body deadline also covers clients that keep sending small chunks.
   // Destroying the request lets Multer clean up before releasing the slot.
@@ -85,7 +87,7 @@ export const readPdfUpload: RequestHandler = (req, res, next) => {
     if (error instanceof MulterError && error.code === 'LIMIT_FILE_SIZE') {
       finish(new HttpError(413, 'PDF files can be up to 20 MB'))
     } else if (error) {
-      finish(new HttpError(400, 'Invalid template upload'))
+      finish(new HttpError(400, 'Invalid PDF upload'))
     } else if (req.file) {
       void validatePdf(req.file).then(() => finish(), finish)
     } else {

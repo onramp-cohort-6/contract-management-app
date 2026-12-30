@@ -177,6 +177,20 @@ Table templates {
   Note: 'Reference agreements for comparison, not a contract generation workflow.'
 }
 
+Table contract_uploads {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  original_filename text [not null]
+  created_by uuid [not null]
+  created_at timestamptz [not null, default: `now()`]
+  indexes {
+    tenant_id
+    created_by
+    created_at
+  }
+  Note: 'Prisma ContractUpload. A stored PDF that no contract uses yet. Saving a contract deletes the row and creates a contract_documents version with the same ID. Unused uploads are removed after 24 hours.'
+}
+
 Table contract_documents {
   id uuid [pk]
   tenant_id uuid [not null]
@@ -195,7 +209,7 @@ Table contract_documents {
     (tenant_id, id) [unique]
     (tenant_id, contract_id, version_number) [unique]
   }
-  Note: 'Prisma ContractDocumentVersion. The version_number tracks content independently of contracts.version. Immutable content per version; processing fields can change. Highest version is current. PDF source retains private object key; pasted text is stored in content_text. Manual rich_text stores validated editor JSON and server-derived plain text. Only changed content creates a new version.'
+  Note: 'Prisma ContractDocumentVersion. The version_number tracks content independently of contracts.version. Immutable content per version; processing fields can change. Highest version is current. PDF source retains its private object key and the reviewed text as editor JSON; pasted text is stored in content_text. Manual rich_text stores validated editor JSON and server-derived plain text. Only changed content creates a new version.'
 }
 
 Table template_versions {
@@ -309,6 +323,8 @@ Ref: contract_questions.(tenant_id, contract_document_id) > contract_documents.(
 Ref: contract_tags.tenant_id > organizations.id
 Ref: contract_status_history.tenant_id > organizations.id
 Ref: contract_documents.tenant_id > organizations.id
+Ref: contract_uploads.tenant_id > organizations.id
+Ref: contract_uploads.created_by > users.id
 Ref: template_versions.tenant_id > organizations.id
 Ref: document_chunks.tenant_id > organizations.id
 Ref: ai_analyses.tenant_id > organizations.id

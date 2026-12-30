@@ -14,7 +14,7 @@ import {
 import type { Database } from '@pactly/database'
 import { HttpError } from '../src/http-error.js'
 import { createTemplateService } from '../src/templates/service.js'
-import { readPdfUpload } from '../src/templates/upload.js'
+import { readPdfUpload } from '../src/documents/pdf-upload.js'
 import { malformedPdf, pdf } from './pdf-fixture.js'
 
 test('template writes require a positive numeric record version', () => {

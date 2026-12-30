@@ -9,6 +9,7 @@ import { createRegistrationService } from './auth/registration-service.js'
 import { createSessionService } from './auth/session-service.js'
 import { createContractRouter } from './contracts/router.js'
 import { createContractService } from './contracts/service.js'
+import { createContractUploads } from './contracts/uploads.js'
 import { createOrganizationRouter } from './organizations/router.js'
 import { createInvitationService } from './organizations/invitation-service.js'
 import { createOrganizationService } from './organizations/service.js'
@@ -20,7 +21,7 @@ import { createTemplateService } from './templates/service.js'
 import { redisConnection } from './config/redis.js'
 import { installShutdown } from './shutdown.js'
 
-// Only PDF templates use storage, so the rest of the API starts without it.
+// Only PDF files use storage, so the rest of the API starts without it.
 function openStorage() {
   try {
     return createStorage(readStorageEnv())
@@ -76,7 +77,11 @@ const app = createApp(
     organizations,
     sessions,
     invitations,
-    createContractRouter(organizations, createContractService(db)),
+    createContractRouter(
+      organizations,
+      createContractService(db),
+      createContractUploads(db, storage),
+    ),
     createTemplateRouter(
       organizations,
       createTemplateService(db, storage, extractionJobs),

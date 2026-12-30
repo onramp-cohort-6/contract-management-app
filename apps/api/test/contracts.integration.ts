@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
+import { Readable } from 'node:stream'
 import { startHttpServer } from './http-server.js'
 import { test } from 'node:test'
 import {
   contractDocumentResponseSchema,
   contractListResponseSchema,
   contractResponseSchema,
+  contractUploadResponseSchema,
   tagListResponseSchema,
   type MembershipRole,
 } from '@pactly/contracts'
@@ -17,8 +19,11 @@ import { accessCookie, createAuthRoutes } from '../src/auth/router.js'
 import { createSessionService } from '../src/auth/session-service.js'
 import { createContractRouter } from '../src/contracts/router.js'
 import { createContractService } from '../src/contracts/service.js'
+import { createContractUploads } from '../src/contracts/uploads.js'
 import { createOrganizationRouter } from '../src/organizations/router.js'
 import { createOrganizationService } from '../src/organizations/service.js'
+import { storageKey } from '../src/storage/storage-service.js'
+import { malformedPdf, pdf, textPdf } from './pdf-fixture.js'
 import { waitForBlockedTransaction } from './lock-wait.js'
 
 const url = process.env.TEST_DATABASE_URL
@@ -39,6 +44,28 @@ test('contracts with PostgreSQL', async (t) => {
     { origin, secure: true },
     createRegistrationService(db, async () => {}),
   )
+  // Holds stored objects by key, like the bucket.
+  const objects = new Map<string, Uint8Array>()
+  const uploads = createContractUploads(db, {
+    async putObject(tenantId, id, body) {
+      const key = storageKey(tenantId, id)
+      objects.set(key, body)
+      return key
+    },
+    async getObject(tenantId, id) {
+      const body = objects.get(storageKey(tenantId, id))
+      return (
+        body && {
+          body: Readable.from([body]),
+          contentType: 'application/pdf',
+          contentLength: body.length,
+        }
+      )
+    },
+    async deleteObject(tenantId, id) {
+      objects.delete(storageKey(tenantId, id))
+    },
+  })
   // A server per subtest keeps each one within the shared request limit.
   async function startServer() {
     const server = await startHttpServer(
@@ -49,7 +76,11 @@ test('contracts with PostgreSQL', async (t) => {
           organizations,
           sessions,
           undefined,
-          createContractRouter(organizations, createContractService(db)),
+          createContractRouter(
+            organizations,
+            createContractService(db),
+            uploads,
+          ),
         ),
       ),
     )
@@ -67,6 +98,7 @@ test('contracts with PostgreSQL', async (t) => {
     try {
       const where = { tenantId: { in: organizationIds } }
       await db.$transaction([
+        db.contractUpload.deleteMany({ where }),
         db.contractDocumentVersion.deleteMany({ where }),
         db.contractStatusHistory.deleteMany({ where }),
         db.contractTag.deleteMany({ where }),
@@ -213,6 +245,7 @@ test('contracts with PostgreSQL', async (t) => {
       assert.deepEqual(await read(), {
         contractVersion: 1,
         document: { versionNumber: 1, content: document },
+        file: null,
       })
       assert.equal(await status(foreign, path + '/document', owner), 404)
       assert.equal(await status(org, path + '/document', outsider), 404)
@@ -281,6 +314,7 @@ test('contracts with PostgreSQL', async (t) => {
       assert.deepEqual(await read(), {
         contractVersion: 1,
         document: { versionNumber: 1, content: document },
+        file: null,
       })
       const metadata = await update(org, created.id, {
         version: 1,
@@ -310,6 +344,7 @@ test('contracts with PostgreSQL', async (t) => {
       assert.deepEqual(await read(), {
         contractVersion: current.version,
         document: { versionNumber: 2, content: changed(current.notes!) },
+        file: null,
       })
       const versions = await db.contractDocumentVersion.findMany({
         where: { tenantId: org, contractId: created.id },
@@ -334,6 +369,7 @@ test('contracts with PostgreSQL', async (t) => {
       assert.deepEqual(await response.json(), {
         contractVersion: 1,
         document: null,
+        file: null,
       })
       assert.equal(
         await status(org, '/contracts', owner, 'POST', {
@@ -673,6 +709,183 @@ test('contracts with PostgreSQL', async (t) => {
     },
   )
 
+  async function sendPdf(actor: Actor, document?: string, tenantId = '') {
+    const form = new FormData()
+    if (document !== undefined)
+      form.set(
+        'file',
+        new Blob([document], { type: 'application/pdf' }),
+        'agreement.pdf',
+      )
+    return fetch(`${base}/organizations/${tenantId}/contracts/pdf-uploads`, {
+      method: 'POST',
+      headers: {
+        Origin: origin,
+        'X-Pactly-CSRF': '1',
+        ...(actor && { Cookie: actor.cookie }),
+      },
+      body: form,
+    })
+  }
+  async function upload(tenantId: string, document: string, actor = owner) {
+    const response = await sendPdf(actor, document, tenantId)
+    assert.equal(response.status, 201)
+    return contractUploadResponseSchema.parse(await response.json())
+  }
+  const agreement = (text: string) => ({
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+  })
+  await t.test('writers can upload a PDF and get its text', async () => {
+    const org = await workspace('pdf-upload')
+    const document = textPdf(['Services agreement\nClient: Acme', '', 'Terms'])
+    for (const actor of [owner, editor]) {
+      const { uploadId, pages } = await upload(org, document, actor)
+      assert.deepEqual(pages, [
+        { pageNumber: 1, text: 'Services agreement\nClient: Acme' },
+        { pageNumber: 2, text: '' },
+        { pageNumber: 3, text: 'Terms' },
+      ])
+      assert.ok(objects.has(`organizations/${org}/${uploadId}`))
+    }
+    const stored = objects.size
+    async function refused(actor: Actor, content?: string) {
+      const response = await sendPdf(actor, content, org)
+      return [response.status, await response.text()] as const
+    }
+    assert.equal((await refused(viewer, document))[0], 403)
+    assert.equal((await refused(outsider, document))[0], 404)
+    assert.equal((await refused(null, document))[0], 401)
+    assert.equal((await refused(owner))[0], 400)
+    assert.equal((await refused(owner, malformedPdf))[0], 400)
+    const [status, message] = await refused(owner, pdf('scan'))
+    assert.equal(status, 422)
+    assert.match(message, /No text was found/)
+    const long = Array(90).fill('a'.repeat(100)).join('\n')
+    assert.equal((await refused(owner, textPdf(Array(15).fill(long))))[0], 422)
+    // Refused files are not stored, and an upload alone creates no contract.
+    assert.equal(objects.size, stored)
+    assert.equal((await list(org)).total, 0)
+  })
+  await t.test('a contract keeps its original PDF for members', async () => {
+    const org = await workspace('pdf-contract')
+    const foreign = await workspace('pdf-foreign')
+    const source = textPdf(['Original terms'])
+    const { uploadId } = await upload(org, source)
+    const body = {
+      ...minimal,
+      requestId: randomUUID(),
+      document: agreement('Reviewed terms'),
+      documentUploadId: uploadId,
+    }
+    // Only the member who uploaded the PDF can use it, in the same workspace.
+    assert.equal(await status(org, '/contracts', editor, 'POST', body), 409)
+    assert.equal(await status(foreign, '/contracts', owner, 'POST', body), 409)
+    assert.equal(
+      await status(org, '/contracts', owner, 'POST', {
+        ...body,
+        document: undefined,
+      }),
+      400,
+    )
+    const send = () => request(org, '/contracts', owner, 'POST', body)
+    const contract = await contractFrom(await send(), 201)
+    // A repeated request finds the contract although the upload is used up.
+    assert.equal((await contractFrom(await send(), 200)).id, contract.id)
+    assert.equal(
+      await status(org, '/contracts', owner, 'POST', {
+        ...body,
+        requestId: randomUUID(),
+      }),
+      409,
+    )
+    assert.equal((await list(org)).total, 1)
+
+    const path = `/contracts/${contract.id}/document`
+    async function read() {
+      const response = await request(org, path, viewer)
+      return contractDocumentResponseSchema.parse(await response.json())
+    }
+    const file = { versionNumber: 1, filename: 'agreement.pdf' }
+    assert.deepEqual(await read(), {
+      contractVersion: 1,
+      document: { versionNumber: 1, content: body.document },
+      file,
+    })
+    // Editing the text later keeps the original PDF.
+    await update(org, contract.id, {
+      version: 1,
+      document: agreement('Edited terms'),
+    })
+    assert.deepEqual(await read(), {
+      contractVersion: 2,
+      document: { versionNumber: 2, content: agreement('Edited terms') },
+      file,
+    })
+    const download = await request(org, path + '/pdf', viewer)
+    assert.equal(download.status, 200)
+    assert.equal(download.headers.get('content-type'), 'application/pdf')
+    assert.match(
+      download.headers.get('content-disposition') ?? '',
+      /^attachment; filename=agreement\.pdf/,
+    )
+    assert.equal(await download.text(), source)
+    assert.equal(await status(foreign, path + '/pdf', owner), 404)
+    assert.equal(await status(org, path + '/pdf', outsider), 404)
+
+    // A new PDF replaces it, even when the text stays the same.
+    const next = textPdf(['Edited terms'])
+    const replacement = await upload(org, next, editor)
+    const changed = await request(
+      org,
+      `/contracts/${contract.id}`,
+      editor,
+      'PATCH',
+      {
+        version: 2,
+        document: agreement('Edited terms'),
+        documentUploadId: replacement.uploadId,
+      },
+    )
+    assert.equal(changed.status, 200)
+    await changed.arrayBuffer()
+    assert.equal((await read()).file?.versionNumber, 3)
+    assert.equal(await (await request(org, path + '/pdf', viewer)).text(), next)
+    const plain = await create(org)
+    assert.equal(
+      await status(org, `/contracts/${plain.id}/document/pdf`, owner),
+      404,
+    )
+  })
+  await t.test('unused PDFs are removed after a day', async () => {
+    const org = await workspace('pdf-cleanup')
+    const used = await upload(org, textPdf(['Used']))
+    const contract = await create(org, {
+      document: agreement('Used'),
+      documentUploadId: used.uploadId,
+    })
+    const unused = await upload(org, textPdf(['Unused']))
+    const key = storageKey(org, unused.uploadId)
+    await uploads.removeExpired()
+    assert.ok(objects.has(key))
+    await uploads.removeExpired(new Date(Date.now() + 25 * 3600 * 1000))
+    assert.equal(objects.has(key), false)
+    assert.equal(await db.contractUpload.count({ where: { tenantId: org } }), 0)
+    assert.equal(
+      await status(org, `/contracts/${contract.id}/document/pdf`, owner),
+      200,
+    )
+    assert.equal(
+      await status(org, `/contracts/${contract.id}`, owner, 'PATCH', {
+        version: 1,
+        document: agreement('Late'),
+        documentUploadId: unused.uploadId,
+      }),
+      409,
+    )
+    // The refused save changed nothing.
+    assert.equal((await list(org)).contracts[0].version, 1)
+  })
   await t.test('concurrent contracts share new tags', async () => {
     const org = await workspace('shared-tags')
     const names = ['Alpha', 'Beta', 'Gamma', 'Delta']

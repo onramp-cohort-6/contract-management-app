@@ -13,6 +13,7 @@ const apiErrorCodeSchema = z.enum([
   'template_version_conflict',
   'contract_creation_conflict',
   'contract_creation_unavailable',
+  'contract_upload_unavailable',
   'logout_session_mismatch',
   'organization_creation_conflict',
   'organization_creation_unavailable',

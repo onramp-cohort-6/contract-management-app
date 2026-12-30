@@ -23,6 +23,7 @@ import {
   ContractDocumentStep,
   type DocumentMethod,
 } from './contract-document-step'
+import { ContractFormSteps } from './contract-form-steps'
 import { ContractMetadataFields } from './contract-metadata-fields'
 export function ContractForm({
   initial: initialContract,
@@ -209,19 +210,7 @@ export function ContractForm({
     >
       <form noValidate onSubmit={submit}>
         <div className={`${modalBodyClass}`}>
-          <div className="mb-5 flex flex-wrap items-center gap-2 text-xs font-semibold">
-            <span
-              className={`rounded-full px-3 py-1.5 ${step === 'document' ? 'bg-accent text-primary' : 'bg-muted text-muted-foreground'}`}
-            >
-              1 · Document
-            </span>
-            <ArrowRight size={13} className="text-muted-foreground" />
-            <span
-              className={`rounded-full px-3 py-1.5 ${step === 'review' ? 'bg-accent text-primary' : 'bg-muted text-muted-foreground'}`}
-            >
-              2 · Review details
-            </span>
-          </div>
+          <ContractFormSteps step={step} />
           {step === 'document' ? (
             <ContractDocumentStep
               method={method}

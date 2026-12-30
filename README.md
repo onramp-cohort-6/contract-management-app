@@ -71,7 +71,7 @@ The demo can clear a template staging entry when an upload fails and IndexedDB c
 
 ## Background worker
 
-Run `pnpm worker:dev` in a second terminal, next to `pnpm dev`, to [extract text from template PDFs](docs/ARCHITECTURE.md#pdf-text-extraction). It needs PostgreSQL, Redis and RustFS with its bucket. Without it, uploaded PDFs stay pending. In production, run `pnpm --filter @pactly/api worker:start` after building.
+Run `pnpm worker:dev` in a second terminal, next to `pnpm dev`, to [extract text from template PDFs](docs/ARCHITECTURE.md#pdf-text-extraction). It needs PostgreSQL, Redis and RustFS with its bucket. Without it, uploaded template PDFs stay pending and contract PDFs that were never saved are not cleaned up. In production, run `pnpm --filter @pactly/api worker:start` after building.
 
 To check the queue locally, run `pnpm queue:smoke` while the worker is running. The producer submits a ping job and waits for a response. If it times out, it attempts to remove its own job. BullMQ retains locked jobs for the worker to finish. Stop the worker with Ctrl+C.
 
