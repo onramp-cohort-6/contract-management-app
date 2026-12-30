@@ -39,10 +39,21 @@ export const templateResponseSchema = z.object({
 export const templateDetailResponseSchema = templateResponseSchema.extend({
   contentText: z.string().nullable(),
 })
+// Text extracted from a PDF version, one entry per page. Pages are listed only
+// once extraction completes, and error explains a failed one.
+export const templateTextResponseSchema = z.object({
+  versionId: z.uuid(),
+  versionNumber: z.int().positive(),
+  processingStatus: processingStatusSchema,
+  error: z.string().nullable(),
+  pages: z.array(
+    z.object({ pageNumber: z.int().positive(), text: z.string() }),
+  ),
+})
 export const templateParamsSchema = organizationParamsSchema.extend({
   templateId: z.uuid(),
 })
-// Without a version, the download follows the latest one.
+// Without a version, downloads and extracted text follow the latest one.
 export const templateDownloadQuerySchema = z.strictObject({
   versionId: z.uuid().optional(),
 })
@@ -107,4 +118,5 @@ export function templateFilename(name: string, extension: 'pdf' | 'txt') {
 export type CreateTemplateRequest = z.infer<typeof createTemplateRequestSchema>
 export type UpdateTemplateRequest = z.infer<typeof updateTemplateRequestSchema>
 export type TemplateDetail = z.infer<typeof templateDetailResponseSchema>
+export type TemplateText = z.infer<typeof templateTextResponseSchema>
 export type TemplateSummary = z.infer<typeof templateSummarySchema>
