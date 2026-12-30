@@ -7,12 +7,14 @@ import {
   type MembershipRole,
   type TemplateDetail,
   type TemplateSummary,
+  type TemplateText,
   type UpdateTemplateRequest,
 } from '@pactly/contracts'
 import type { Database, Prisma } from '@pactly/database'
 import { HttpError } from '../http-error.js'
 import { withOrganizationRole } from '../organizations/transactions.js'
 import type { createStorage } from '../storage/storage-service.js'
+import type { ExtractionJobs } from './extraction-queue.js'
 
 export const templateWriters: MembershipRole[] = ['owner', 'editor']
 export const templateRemovers: MembershipRole[] = ['owner']
@@ -103,6 +105,7 @@ async function checkTemplateVersion(
 export function createTemplateService(
   db: Database,
   storage: Storage | undefined,
+  jobs?: ExtractionJobs,
 ) {
   function pdfStorage() {
     if (!storage) throw new HttpError(503, 'PDF storage is not available')
@@ -148,7 +151,7 @@ export function createTemplateService(
       const storageKey =
         files &&
         (await files.putObject(tenantId, id, pdf.buffer, 'application/pdf'))
-      return await withOrganizationRole(
+      const saved = await withOrganizationRole(
         db,
         tenantId,
         actorId,
@@ -165,6 +168,8 @@ export function createTemplateService(
             createdById: actorId,
           }),
       )
+      if (pdf) jobs?.enqueue({ tenantId, versionId: id })
+      return saved
     } catch (error) {
       if (files) await discardUpload(files, tenantId, id)
       throw error
@@ -250,6 +255,83 @@ export function createTemplateService(
         contentLength: object.contentLength,
         body: object.body,
       }
+    },
+
+    async text(
+      tenantId: string,
+      actorId: string,
+      templateId: string,
+      versionId?: string,
+    ): Promise<TemplateText> {
+      const {
+        documentVersions: [version],
+      } = await findVersion(tenantId, actorId, templateId, versionId)
+      if (version?.sourceType !== 'pdf')
+        throw new HttpError(404, 'Template PDF not found')
+      const { processingStatus, errorMessage } =
+        await db.templateDocumentVersion.findUniqueOrThrow({
+          where: { tenantId_id: { tenantId, id: version.id } },
+          select: { processingStatus: true, errorMessage: true },
+        })
+      // Pages never change once the version is completed.
+      const pages =
+        processingStatus === 'completed'
+          ? await db.templateDocumentPage.findMany({
+              where: { tenantId, templateVersionId: version.id },
+              orderBy: { pageNumber: 'asc' },
+            })
+          : []
+      return {
+        versionId: version.id,
+        versionNumber: version.versionNumber,
+        processingStatus,
+        error: processingStatus === 'failed' ? errorMessage : null,
+        pages: pages.map(({ pageNumber, contentText }) => ({
+          pageNumber,
+          text: contentText,
+        })),
+      }
+    },
+
+    // Queues the latest PDF again after a failure.
+    async retryExtraction(
+      tenantId: string,
+      actorId: string,
+      templateId: string,
+    ): Promise<void> {
+      const {
+        documentVersions: [version],
+      } = await findVersion(tenantId, actorId, templateId)
+      if (version?.sourceType !== 'pdf')
+        throw new HttpError(404, 'Template PDF not found')
+      if (version.processingStatus !== 'failed')
+        throw new HttpError(409, 'Text extraction has not failed')
+      const target = { tenantId, versionId: version.id }
+      // Remove the failed job first. While it exists, the worker would mark
+      // the version as failed again.
+      try {
+        if (!jobs) throw new Error('No extraction queue')
+        await jobs.reset(target)
+      } catch {
+        throw new HttpError(503, 'Text extraction is not available')
+      }
+      await withOrganizationRole(
+        db,
+        tenantId,
+        actorId,
+        { roles: templateWriters, lock: 'share' },
+        (tx) =>
+          tx.templateDocumentVersion.updateMany({
+            where: {
+              tenantId,
+              id: version.id,
+              processingStatus: 'failed',
+              template: { deletedAt: null },
+            },
+            data: { processingStatus: 'pending', errorMessage: null },
+          }),
+      )
+      jobs.enqueue(target)
     },
 
     create(

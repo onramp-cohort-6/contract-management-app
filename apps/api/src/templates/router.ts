@@ -7,6 +7,7 @@ import {
   templateDownloadQuerySchema,
   templateListResponseSchema,
   templateParamsSchema,
+  templateTextResponseSchema,
   updateTemplateRequestSchema,
 } from '@pactly/contracts'
 import { HttpError } from '../http-error.js'
@@ -22,6 +23,12 @@ import {
   type createTemplateService,
 } from './service.js'
 import { readPdfUpload } from './upload.js'
+
+function versionQuery(query: unknown) {
+  const parsed = templateDownloadQuerySchema.safeParse(query)
+  if (!parsed.success) throw new HttpError(400, 'Invalid template version')
+  return parsed.data.versionId
+}
 
 function templateId(params: Record<string, string>) {
   const parsed = templateParamsSchema.safeParse(params)
@@ -97,14 +104,13 @@ export function createTemplateRouter(
     memberOnly,
     async (req, res) => {
       const id = templateId(req.params)
-      const query = templateDownloadQuerySchema.safeParse(req.query)
-      if (!query.success) throw new HttpError(400, 'Invalid template version')
+      const versionId = versionQuery(req.query)
       const { organization, user } = res.locals
       const file = await templates.download(
         organization.id,
         user.id,
         id,
-        query.data.versionId,
+        versionId,
       )
       // Set the type last because attachment() infers one from the filename.
       res.attachment(file.filename)
@@ -122,6 +128,46 @@ export function createTemplateRouter(
         )
           throw error
       }
+    },
+  )
+  router.get<
+    Record<string, string>,
+    unknown,
+    unknown,
+    Request['query'],
+    TenantLocals
+  >(
+    '/:organizationId/templates/:templateId/text',
+    memberOnly,
+    async (req, res) => {
+      const id = templateId(req.params)
+      const versionId = versionQuery(req.query)
+      const { organization, user } = res.locals
+      res.json(
+        templateTextResponseSchema.parse(
+          await templates.text(organization.id, user.id, id, versionId),
+        ),
+      )
+    },
+  )
+  router.post<
+    Record<string, string>,
+    unknown,
+    unknown,
+    Request['query'],
+    TenantLocals
+  >(
+    '/:organizationId/templates/:templateId/text/retry',
+    memberOnly,
+    requireOrganizationRole(...templateWriters),
+    async (req, res) => {
+      const { organization, user } = res.locals
+      await templates.retryExtraction(
+        organization.id,
+        user.id,
+        templateId(req.params),
+      )
+      res.status(202).end()
     },
   )
   router.patch<
