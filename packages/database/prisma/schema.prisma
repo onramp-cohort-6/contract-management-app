@@ -190,27 +190,41 @@ model Template {
 
 // Content is immutable per version. Processing fields can change. The highest version is current.
 model TemplateDocumentVersion {
-  id               String           @id @default(uuid()) @db.Uuid
-  tenantId         String           @map("tenant_id") @db.Uuid
-  templateId       String           @map("template_id") @db.Uuid
-  versionNumber    Int              @map("version_number")
-  sourceType       DocumentSource   @map("source_type")
+  id               String                 @id @default(uuid()) @db.Uuid
+  tenantId         String                 @map("tenant_id") @db.Uuid
+  templateId       String                 @map("template_id") @db.Uuid
+  versionNumber    Int                    @map("version_number")
+  sourceType       DocumentSource         @map("source_type")
   /// Private RustFS object key for PDF sources. Null for pasted text.
-  storageKey       String?          @map("storage_key")
-  originalFilename String?          @map("original_filename")
-  contentText      String?          @map("content_text")
-  contentJson      Json?            @map("content_json")
-  processingStatus ProcessingStatus @default(pending) @map("processing_status")
-  errorMessage     String?          @map("error_message")
-  createdById      String           @map("created_by") @db.Uuid
-  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
-  organization     Organization     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  template         Template         @relation(fields: [tenantId, templateId], references: [tenantId, id], onDelete: Restrict)
-  createdBy        User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  storageKey       String?                @map("storage_key")
+  originalFilename String?                @map("original_filename")
+  contentText      String?                @map("content_text")
+  contentJson      Json?                  @map("content_json")
+  processingStatus ProcessingStatus       @default(pending) @map("processing_status")
+  errorMessage     String?                @map("error_message")
+  createdById      String                 @map("created_by") @db.Uuid
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization     Organization           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  template         Template               @relation(fields: [tenantId, templateId], references: [tenantId, id], onDelete: Restrict)
+  createdBy        User                   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  pages            TemplateDocumentPage[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, templateId, versionNumber])
   @@map("template_versions")
+}
+
+/// Text extracted from each page of a PDF version. Pages without text are kept
+/// as empty strings so page numbers match the file.
+model TemplateDocumentPage {
+  tenantId          String                  @map("tenant_id") @db.Uuid
+  templateVersionId String                  @map("template_version_id") @db.Uuid
+  pageNumber        Int                     @map("page_number")
+  contentText       String                  @map("content_text")
+  version           TemplateDocumentVersion @relation(fields: [tenantId, templateVersionId], references: [tenantId, id], onDelete: Restrict)
+
+  @@id([tenantId, templateVersionId, pageNumber])
+  @@map("template_version_pages")
 }
 
 // Date order, value and currency checks are defined in the migration SQL.
