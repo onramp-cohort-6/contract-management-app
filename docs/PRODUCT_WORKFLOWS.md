@@ -10,7 +10,7 @@ Use **Members** to view the roster and **Settings** to view organization and pro
 
 Use **Contracts** to search, filter and sort agreements. Open one to view its **Overview**, **Document** and **History**. Owners and Editors can add and edit metadata, change status and manage tags and notes. Owners can also delete contracts. Viewers have read-only access. Contract PDF uploads and AI workflows remain available in the demo.
 
-If saving a new contract is unconfirmed, reopen **Add contract** in the same tab and select **Retry creation**. For a stale edit, review your draft before selecting **Reload latest**. This discards the draft and fetches the current revision.
+If saving a new contract is unconfirmed, reopen **Add contract** in the same tab and select **Retry creation**. If someone else changed a contract while you edited its details, select **Load latest version**. Your entries are kept, and the form names any field you both changed. For agreement text, status changes and deletions, **Reload latest** discards the pending change and fetches the current revision.
 
 Use **Templates** to search, view, preview, and download the organization's reference agreements. Owners and Editors can add and edit templates, and Owners can delete them. Each template holds either a PDF of up to 20 MB or pasted text. If someone else changes a template while you edit it, Pactly keeps your draft open and offers to load the latest version. Comparison with contracts is available only in the demo.
 

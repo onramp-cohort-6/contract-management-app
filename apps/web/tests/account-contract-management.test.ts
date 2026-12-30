@@ -16,8 +16,10 @@ import { createAccountQueryClient } from '../components/account-query-provider'
 import {
   accountFormSchema,
   contractDefaults,
+  rebaseContractDraft,
 } from '../features/contracts/account-form'
 import {
+  changeFailureMessage,
   pendingCreation,
   saveContract,
 } from '../features/contracts/account-mutations'
@@ -346,6 +348,48 @@ test('stale edits and deletes preserve the observed version without retry', asyn
     /Changed/,
   )
   assert.deepEqual(attempts, ['PATCH', 'DELETE'])
+})
+
+test('a conflicting edit keeps both sides and names the overlap', () => {
+  const draft = {
+    ...contractDefaults(record),
+    title: 'My title',
+    notes: 'My notes ',
+    payment: 'Net 60 days',
+    tags: [...record.tags, ' '],
+  }
+  const latest = {
+    ...record,
+    title: 'Their title',
+    counterparty: 'Their company',
+    paymentTerms: 'Net 60 days',
+    version: 5,
+  }
+  const { saved, kept, overlapping } = rebaseContractDraft(
+    record,
+    draft,
+    latest,
+  )
+  assert.deepEqual(kept, { title: 'My title', notes: 'My notes ' })
+  assert.deepEqual(overlapping, ['Contract title'])
+  assert.equal(saved.counterparty, 'Their company')
+})
+
+test('only uncertain edits and deletions warn that they may have been saved', () => {
+  for (const status of [undefined, 500])
+    for (const type of ['edit', 'delete', 'status'] as const)
+      assert.match(
+        changeFailureMessage(type, new ApiError('Failed.', status)),
+        /may have been saved/,
+      )
+  assert.equal(
+    changeFailureMessage('edit', new ApiError('No access.', 403)),
+    'No access.',
+  )
+  assert.equal(
+    changeFailureMessage('create', new ApiError('Failed.')),
+    'Failed.',
+  )
 })
 
 test('mutation refreshes only the affected workspace and clearing a session drops all private data', async () => {

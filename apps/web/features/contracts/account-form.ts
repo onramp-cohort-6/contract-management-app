@@ -29,6 +29,57 @@ export function contractDefaults(record?: ContractRecord): ContractMetadata {
   }
 }
 
+const fieldLabels: Record<keyof ContractMetadata, string> = {
+  title: 'Contract title',
+  counterparty: 'Counterparty',
+  status: 'Status',
+  effective: 'Effective date',
+  expiry: 'Expiry date',
+  value: 'Contract value',
+  currency: 'Currency',
+  payment: 'Payment terms',
+  renewal: 'Renewal clause',
+  tags: 'Tags',
+  notes: 'Internal notes',
+}
+
+// Reapplies unsaved entries to a newer version of the contract and names the
+// fields that both sides changed differently.
+export function rebaseContractDraft(
+  base: ContractRecord,
+  draft: ContractMetadata,
+  latest: ContractRecord,
+) {
+  const before = contractDefaults(base)
+  const saved = contractDefaults(latest)
+  const same = (
+    key: keyof ContractMetadata,
+    a: ContractMetadata,
+    b: ContractMetadata,
+  ) => {
+    const text = (fields: ContractMetadata) =>
+      JSON.stringify(
+        [fields[key]]
+          .flat()
+          .map((entry) => entry.trim())
+          .filter(Boolean),
+      )
+    return text(a) === text(b)
+  }
+  const kept = (Object.keys(fieldLabels) as (keyof ContractMetadata)[]).filter(
+    (key) => !same(key, draft, before) && !same(key, draft, saved),
+  )
+  return {
+    saved,
+    kept: Object.fromEntries(
+      kept.map((key) => [key, draft[key]]),
+    ) as Partial<ContractMetadata>,
+    overlapping: kept
+      .filter((key) => !same(key, saved, before))
+      .map((key) => fieldLabels[key]),
+  }
+}
+
 const fieldNames: Record<string, string> = {
   expiryDate: 'expiry',
   effectiveDate: 'effective',
