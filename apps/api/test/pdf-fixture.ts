@@ -60,3 +60,47 @@ export function pdf(label: string, newline = '\n', streamIndex = false) {
 }
 
 export const malformedPdf = '%PDF-1.7\nbody\nstartxref\n0\n%%EOF\n'
+
+// One page per entry. An empty entry is a page without text, like a scan.
+export function textPdf(pages: string[]) {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${pages.map((_, index) => `${4 + index * 2} 0 R`).join(' ')}] /Count ${pages.length} >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ]
+  for (const [index, text] of pages.entries()) {
+    const lines = text
+      .split('\n')
+      .map((line) => `(${line.replace(/[\\()]/g, '\\$&')}) Tj T*`)
+    const content = text
+      ? `BT /F1 12 Tf 14 TL 72 720 Td ${lines.join(' ')} ET`
+      : '%'
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + index * 2} 0 R >>`,
+      `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    )
+  }
+  let document = '%PDF-1.7\n'
+  const offsets = objects.map((object, index) => {
+    const offset = document.length
+    document += `${index + 1} 0 obj\n${object}\nendobj\n`
+    return offset
+  })
+  const start = document.length
+  return (
+    document +
+    [
+      'xref',
+      `0 ${objects.length + 1}`,
+      '0000000000 65535 f ',
+      ...offsets.map(
+        (offset) => `${String(offset).padStart(10, '0')} 00000 n `,
+      ),
+      'trailer',
+      `<< /Size ${objects.length + 1} /Root 1 0 R >>`,
+      'startxref',
+      start,
+      '%%EOF\n',
+    ].join('\n')
+  )
+}
