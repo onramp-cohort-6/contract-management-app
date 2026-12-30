@@ -107,6 +107,8 @@ export async function saveContract(
         error instanceof ApiError &&
         ((error.status === 409 &&
           error.code === 'contract_creation_conflict') ||
+          (error.status === 409 &&
+            error.code === 'contract_upload_unavailable') ||
           (error.status === 404 &&
             error.code === 'contract_creation_unavailable'))
       )

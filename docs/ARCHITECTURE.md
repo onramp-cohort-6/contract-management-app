@@ -121,7 +121,7 @@ Prisma maps `ContractDocumentVersion` to `contract_documents` and `TemplateDocum
 | `PATCH /organizations/:organizationId/templates/:templateId`        | Owners and Editors. Accepts JSON or `multipart/form-data` with `version` and any of `name`, `description`, and either `contentText` or a PDF `file`. Returns the updated `{ template }`. |
 | `DELETE /organizations/:organizationId/templates/:templateId`       | Owners only. Send JSON `{ version }` to soft-delete the template. Returns `204`.                                                                                                         |
 
-Each API process accepts two concurrent multipart template requests through buffering and validation. Further multipart requests receive `503` immediately. The API closes the connection if the body is incomplete 60 seconds after admission, even if data keeps arriving. PDF validation then has its own 10-second deadline.
+Each API process accepts two concurrent PDF uploads, shared by templates and contracts, through buffering and validation. Further multipart requests receive `503` immediately. The API closes the connection if the body is incomplete 60 seconds after admission, even if data keeps arriving. PDF validation then has its own 10-second deadline.
 
 QPDF uses a virtual filesystem in the worker. The 128 MiB JavaScript old-generation limit excludes WebAssembly memory. This QPDF build has a fixed 2 GiB WebAssembly ceiling per worker. Two workers can therefore use up to 4 GiB of WebAssembly memory in one API process, plus upload buffers, JavaScript heaps and other process memory. Account for that peak per process when sizing deployments. A lower container limit can terminate the API during parsing.
 
@@ -189,7 +189,7 @@ For an upgrade, stop traffic to the old contract API and drain in-flight writes.
 
 ### Future document ingestion
 
-PDF uploads will be staged and processed separately within the organization. AI will suggest metadata for user review. A contract will be created only after the user confirms the required title and counterparty. Both fields remain required in PostgreSQL. The confirmed document can then be linked as a contract document version.
+PDF uploads are staged within the organization, as described in [Contract PDFs](#contract-pdfs). AI will suggest metadata for user review. A contract will be created only after the user confirms the required title and counterparty. Both fields remain required in PostgreSQL. The confirmed document is then linked as a contract document version.
 
 ## Prototype data boundaries
 
@@ -203,7 +203,22 @@ Account workspaces support optional Tiptap agreements. Owners and Editors can wr
 
 Deploy the contract_documents migration before the updated API, then deploy the web client. POST and PATCH accept an optional document. Omission preserves existing content. Creation replay includes the validated document in the digest. A document edit uses the observed contract version and the same transaction and locks as metadata. Identical JSON does not create a new document version. Status history remains separate.
 
-GET /organizations/:organizationId/contracts/:contractId/document returns the contract version and the latest document or null. Lists and ordinary detail responses exclude the body. The API checks current membership and excludes deleted contracts. Rich text is stored in PostgreSQL as JSONB with server-derived text and completed processing status. Future PDF ingestion can use the same version sequence with a separate source type and private object key.
+GET /organizations/:organizationId/contracts/:contractId/document returns the contract version and the latest document or null. Lists and ordinary detail responses exclude the body. The API checks current membership and excludes deleted contracts. Rich text is stored in PostgreSQL as JSONB with server-derived text and completed processing status. PDFs use the same version sequence, as described below.
+
+### Contract PDFs
+
+| Endpoint                                                                | Behavior                                                                                                |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `POST /organizations/:organizationId/contracts/pdf-uploads`             | Owners and Editors. Takes one multipart `file`, stores it and returns `201` with `{ uploadId, pages }`. |
+| `GET /organizations/:organizationId/contracts/:contractId/document/pdf` | Any current member. Streams the contract's newest original PDF as an attachment.                        |
+
+An upload passes the template upload checks and is read with the same parser as [PDF text extraction](#pdf-text-extraction). It runs in the API because the member is waiting, so each process reads two PDFs at a time and answers `503` when busy. A PDF can have up to 200 pages and 60,000 characters and must be read within 30 seconds. Problems with the document return `422` with a readable message and store nothing.
+
+The API records the upload in `contract_uploads`, then writes the object to `organizations/<organizationId>/<uploadId>`. The web client turns the text into an editable agreement and fills only empty details from labelled lines. Contract creates and edits send `documentUploadId` with the reviewed `document`. The save deletes the upload row and creates a `pdf` document version with the same ID in one transaction. An upload works once, for the member who made it, in the same organization. Otherwise the save returns `409` with `contract_upload_unavailable` and changes nothing. Later text edits create `rich_text` versions and keep the original PDF available.
+
+The worker removes uploads that no contract used within 24 hours, at startup and then hourly. If storage is unavailable, the row stays for the next run. PDFs of saved versions are retained, including after a contract is deleted.
+
+**Rollout.** Apply `20261230140000_contract_uploads`, then deploy the API and worker, then the web client.
 
 Only paragraphs, headings (levels 1 to 3), line breaks, bold, italic, underline and up to two list levels are supported. The document is limited to 60,000 UTF-16 code units including derived list markers and separators. The entire UTF-8 JSON request remains limited to 100 KiB. The tab stores the exact pending creation request before sending it. If storage is unavailable, creation stops before dispatch. A lost response can be retried with the same payload and ID.
 

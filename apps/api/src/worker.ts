@@ -1,5 +1,9 @@
 import { createDatabase } from '@pactly/database'
 import { Worker } from 'bullmq'
+import {
+  createContractUploads,
+  startUploadCleanup,
+} from './contracts/uploads.js'
 import { readEnv } from './config/env.js'
 import { redisConnection } from './config/redis.js'
 import { readStorageEnv } from './config/storage-env.js'
@@ -43,6 +47,7 @@ const extraction = startExtractionWorker(
   redisConnection(env.REDIS_URL),
   createExtractionService(db, storage),
 )
+const cleanup = startUploadCleanup(createContractUploads(db, storage))
 const smoke = startSmokeWorker()
 void Promise.all([extraction.ready(), smoke?.waitUntilReady()]).then(
   () => process.stdout.write('Pactly worker ready\n'),
@@ -54,7 +59,7 @@ async function close() {
   if (closing) return
   closing = true
   try {
-    await Promise.all([extraction.close(), smoke?.close()])
+    await Promise.all([extraction.close(), cleanup.close(), smoke?.close()])
   } finally {
     storage.close()
     await db.$disconnect()

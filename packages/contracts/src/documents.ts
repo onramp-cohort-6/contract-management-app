@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { persistedText } from './common.js'
 
-const maxTextLength = 60_000
+export const maxAgreementLength = 60_000
+const maxTextLength = maxAgreementLength
 const textLimitMessage = 'Keep the agreement to 60,000 characters or fewer.'
 
 const mark = z.strictObject({ type: z.enum(['bold', 'italic', 'underline']) })
@@ -109,6 +110,15 @@ export const richTextSchema = document.superRefine((value, ctx) => {
     })
 })
 
+// The PDF is kept for a while so a contract can be saved with it. Its text has
+// one entry per page.
+export const contractUploadResponseSchema = z.object({
+  uploadId: z.uuid(),
+  pages: z.array(
+    z.object({ pageNumber: z.int().positive(), text: z.string() }),
+  ),
+})
+
 export const contractDocumentResponseSchema = z.object({
   contractVersion: z.int().positive(),
   document: z
@@ -117,4 +127,12 @@ export const contractDocumentResponseSchema = z.object({
       content: richTextSchema,
     })
     .nullable(),
+  // The original PDF, which can come from an earlier version than the text.
+  file: z
+    .strictObject({
+      versionNumber: z.int().positive(),
+      filename: z.string(),
+    })
+    .nullable()
+    .default(null),
 })

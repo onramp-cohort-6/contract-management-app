@@ -305,6 +305,38 @@ test('terminal replay errors release a matching intent for the next creation', a
   }
 })
 
+test('a creation whose PDF expired can be corrected and sent again', async (t) => {
+  const entries = storage(t)
+  const document = {
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A' }] }],
+  }
+  const documentUploadId = randomUUID()
+  const values = accountFormSchema.parse({
+    ...fields,
+    document,
+    documentUploadId,
+  })
+  const api = createApiClient('http://localhost:4001', async (_, init) => {
+    assert.equal(
+      JSON.parse(String(init?.body)).documentUploadId,
+      documentUploadId,
+    )
+    return Response.json(
+      { error: 'Upload it again.', code: 'contract_upload_unavailable' },
+      { status: 409 },
+    )
+  })
+  await assert.rejects(
+    saveContract((run) => run(api), scope.organizationId, 'intent', {
+      type: 'create',
+      values,
+    }),
+    /Upload it again/,
+  )
+  assert.equal(entries.size, 0)
+})
+
 test('a delayed edit lookup cannot replace a newer creation draft or surface its error', async () => {
   for (const fail of [false, true]) {
     const pending = Promise.withResolvers<typeof record>()

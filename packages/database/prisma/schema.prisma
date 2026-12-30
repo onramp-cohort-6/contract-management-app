@@ -62,6 +62,7 @@ model User {
   templatesCreated                Template[]
   templateDocumentVersionsCreated TemplateDocumentVersion[]
   contractDocumentVersions        ContractDocumentVersion[]
+  contractUploads                 ContractUpload[]
 
   @@map("users")
 }
@@ -117,6 +118,7 @@ model Organization {
   contractStatusHistory    ContractStatusHistory[]
   templates                Template[]
   templateDocumentVersions TemplateDocumentVersion[]
+  contractUploads          ContractUpload[]
 
   @@map("organizations")
 }
@@ -309,6 +311,23 @@ model ContractStatusHistory {
   @@index([tenantId, contractId, changedAt])
   @@index([changedById])
   @@map("contract_status_history")
+}
+
+// A stored PDF that no contract uses yet. Saving a contract with it deletes the
+// row and gives its ID to the new document version.
+model ContractUpload {
+  id               String       @id @default(uuid()) @db.Uuid
+  tenantId         String       @map("tenant_id") @db.Uuid
+  originalFilename String       @map("original_filename")
+  createdById      String       @map("created_by") @db.Uuid
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization     Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  createdBy        User         @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+  @@index([createdById])
+  @@index([createdAt])
+  @@map("contract_uploads")
 }
 
 model ContractDocumentVersion {

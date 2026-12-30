@@ -4,13 +4,22 @@ import {
   contractListResponseSchema,
   tagListResponseSchema,
   contractResponseSchema,
+  contractUploadResponseSchema,
   createContractIntentSchema,
   contractParamsSchema,
   updateContractRequestSchema,
   deleteContractRequestSchema,
 } from '@pactly/contracts'
-import { type Request, input, organizationPath, noContent } from './transport'
-export function contractsEndpoints(request: Request) {
+import { ApiError } from './errors'
+import {
+  type Request,
+  type Respond,
+  fileTimeout,
+  input,
+  organizationPath,
+  noContent,
+} from './transport'
+export function contractsEndpoints(request: Request, respond: Respond) {
   return {
     contracts: (organizationId: string, query: unknown) => {
       const params = new URLSearchParams()
@@ -35,6 +44,15 @@ export function contractsEndpoints(request: Request) {
         contractResponseSchema,
         input(createContractIntentSchema, body),
       ),
+    uploadContractPdf: (organizationId: string, file: File) => {
+      const form = new FormData()
+      form.set('file', file)
+      return request(
+        organizationPath(organizationId) + '/contracts/pdf-uploads',
+        contractUploadResponseSchema,
+        form,
+      )
+    },
     updateContract: (
       organizationId: string,
       contractId: string,
@@ -70,6 +88,21 @@ export function contractsEndpoints(request: Request) {
           '/document',
         contractDocumentResponseSchema,
       )
+    },
+    downloadContractPdf: async (organizationId: string, contractId: string) => {
+      const ids = input(contractParamsSchema, { organizationId, contractId })
+      const response = await respond(
+        organizationPath(ids.organizationId) +
+          '/contracts/' +
+          ids.contractId +
+          '/document/pdf',
+        'GET',
+        undefined,
+        fileTimeout,
+      )
+      return response.blob().catch(() => {
+        throw new ApiError('The download was interrupted. Please try again.')
+      })
     },
     contract: (organizationId: string, contractId: string) => {
       const ids = input(contractParamsSchema, { organizationId, contractId })

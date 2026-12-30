@@ -3,7 +3,8 @@ import { calloutClass, fieldClass } from '@/components/layout-classes'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { FileUp, Sparkles } from 'lucide-react'
+import { Sparkles } from 'lucide-react'
+import { PdfPicker } from './pdf-picker'
 
 export type DocumentMethod = 'upload' | 'paste' | 'manual'
 
@@ -56,29 +57,7 @@ export function ContractDocumentStep({
       </div>
       {method === 'upload' && (
         <>
-          <div
-            className="rounded-xl border border-dashed border-border bg-muted/40 px-5 py-6 text-center text-[13px] text-muted-foreground [overflow-wrap:anywhere] [&_input]:mx-auto [&_input]:mt-3 [&_input]:max-w-sm"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault()
-              chooseFile(e.dataTransfer.files[0])
-            }}
-          >
-            <FileUp size={24} className="mx-auto mb-2 text-primary" />
-            <strong className="text-primary">Choose a PDF</strong> or drag and
-            drop
-            <p className="mt-1">{fileName || 'PDF up to 20 MB'}</p>
-            <input
-              type="file"
-              {...fieldErrorProps('contract-file', error)}
-              id="contract-file"
-              className="h-auto min-h-10 w-full min-w-0 rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-foreground transition-colors aria-invalid:border-destructive aria-invalid:focus-visible:border-destructive focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/15 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-accent file:px-3 file:py-1.5 file:font-medium file:text-primary mx-auto mt-3 max-w-sm"
-              accept="application/pdf,.pdf"
-              aria-label="Choose PDF document"
-              onChange={(e) => chooseFile(e.target.files?.[0])}
-            />
-            <FieldError id="contract-file" message={error} />
-          </div>
+          <PdfPicker fileName={fileName} error={error} onChoose={chooseFile} />
           <p className={`${calloutClass}`}>
             <Sparkles size={16} />
             Use sample files only. PDF files are stored locally for viewing and

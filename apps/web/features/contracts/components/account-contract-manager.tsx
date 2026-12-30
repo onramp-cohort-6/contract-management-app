@@ -214,10 +214,28 @@ export function AccountContractManager({
       const original = await loadContractForEdit(pending, isCurrent)
       if (!original || !isCurrent()) return undefined
       show({ type: 'edit', original })
+      void client.invalidateQueries({
+        queryKey: contractKeys(scope).document(id),
+      })
       return original
     } catch (cause) {
       if (isCurrent()) failed(cause)
       return undefined
+    }
+  }
+  async function uploadPdf(file: File) {
+    try {
+      return await request((api) =>
+        api.uploadContractPdf(scope.organizationId, file),
+      )
+    } catch (cause) {
+      if (
+        active.current &&
+        cause instanceof ApiError &&
+        [401, 403, 404].includes(cause.status ?? 0)
+      )
+        void reconcile()
+      throw cause
     }
   }
   const props = { scope, request, reconcile, actions }
@@ -249,6 +267,9 @@ export function AccountContractManager({
               ? dialog.pending?.requestId
               : dialog.original.id
           }
+          scope={scope}
+          request={request}
+          uploadPdf={uploadPdf}
           initialDocument={dialog.type === 'edit' ? dialog.document : undefined}
           initial={dialog.type === 'edit' ? dialog.original : undefined}
           pending={dialog.type === 'create' ? dialog.pending : undefined}
@@ -257,7 +278,7 @@ export function AccountContractManager({
           conflict={conflict}
           onReload={reload}
           onLoadLatest={
-            dialog.type === 'edit' && dialog.document === undefined
+            dialog.type === 'edit'
               ? () => loadLatest(dialog.original.id)
               : undefined
           }

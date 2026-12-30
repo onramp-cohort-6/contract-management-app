@@ -2,12 +2,15 @@ import { Router, type Request } from 'express'
 import {
   contractListQuerySchema,
   contractParamsSchema,
+  contractUploadResponseSchema,
   createContractIntentSchema,
   createContractRequestSchema,
   deleteContractRequestSchema,
   tagListResponseSchema,
   updateContractRequestSchema,
 } from '@pactly/contracts'
+import { readPdfUpload } from '../documents/pdf-upload.js'
+import { sendFile } from '../documents/send-file.js'
 import { HttpError } from '../http-error.js'
 import {
   requireOrganization,
@@ -20,6 +23,7 @@ import {
   contractWriters,
   type createContractService,
 } from './service.js'
+import type { createContractUploads } from './uploads.js'
 
 type Params = Record<string, string>
 
@@ -33,6 +37,7 @@ function contractId(params: Params) {
 export function createContractRouter(
   organizations: ReturnType<typeof createOrganizationService>,
   contracts: ReturnType<typeof createContractService>,
+  uploads: ReturnType<typeof createContractUploads>,
 ): Router {
   const router = Router()
   const memberOnly = requireOrganization(organizations)
@@ -68,6 +73,23 @@ export function createContractRouter(
       res.status(created ? 201 : 200).json({ contract })
     },
   )
+  // Stores a PDF and returns its text for review before the contract is saved.
+  router.post<Params, unknown, unknown, Request['query'], TenantLocals>(
+    '/:organizationId/contracts/pdf-uploads',
+    ...writersOnly,
+    readPdfUpload,
+    async (req, res) => {
+      if (!req.file) throw new HttpError(400, 'Choose a PDF file')
+      const { organization, user } = res.locals
+      const upload = await uploads.stage(
+        organization.id,
+        user.id,
+        req.file,
+        contractWriters,
+      )
+      res.status(201).json(contractUploadResponseSchema.parse(upload))
+    },
+  )
   router.get<Params, unknown, unknown, unknown, TenantLocals>(
     '/:organizationId/contracts/:contractId',
     memberOnly,
@@ -85,6 +107,19 @@ export function createContractRouter(
     async (req, res) => {
       res.json(
         await contracts.document(
+          res.locals.organization.id,
+          contractId(req.params),
+        ),
+      )
+    },
+  )
+  router.get<Params, unknown, unknown, unknown, TenantLocals>(
+    '/:organizationId/contracts/:contractId/document/pdf',
+    memberOnly,
+    async (req, res) => {
+      await sendFile(
+        res,
+        await uploads.download(
           res.locals.organization.id,
           contractId(req.params),
         ),

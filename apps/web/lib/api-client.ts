@@ -18,7 +18,7 @@ export function createApiClient(url: string, send: typeof fetch = fetch) {
     ...organizationsEndpoints(request),
     ...membersEndpoints(request),
     ...invitationsEndpoints(request),
-    ...contractsEndpoints(request),
+    ...contractsEndpoints(request, respond),
     ...templatesEndpoints(request, respond),
   }
 }

@@ -21,9 +21,20 @@ import {
   intentDefaults,
   rebaseContractDraft,
 } from '../account-form'
+import { errorMessage } from '@/lib/api-client'
+import { validatePdf } from '@/lib/demo-documents'
+import type { AccountRequest } from '@/features/auth/session-client'
+import type { ContractScope } from '../account-queries'
+import { agreementFromPages, missingDetails } from '../agreement-text'
+import { AccountDocumentCard } from './account-document-card'
+import { ContractFormSteps } from './contract-form-steps'
+import { PdfPicker } from './pdf-picker'
 import { ContractMetadataFields } from './contract-metadata-fields'
 
 export function AccountContractForm({
+  scope,
+  request,
+  uploadPdf,
   initial,
   initialDocument,
   pending,
@@ -34,6 +45,11 @@ export function AccountContractForm({
   onReload,
   onLoadLatest,
 }: {
+  scope: ContractScope
+  request: AccountRequest
+  uploadPdf: (
+    file: File,
+  ) => Promise<{ uploadId: string; pages: { text: string }[] }>
   initial?: ContractRecord
   initialDocument?: RichText | null
   pending?: CreateContractIntent
@@ -47,6 +63,14 @@ export function AccountContractForm({
   const [writing, setWriting] = useState(
     initialDocument !== undefined || Boolean(pending?.document),
   )
+  // The saved agreement once it is opened. Null means there is none yet.
+  const [savedDocument, setSavedDocument] = useState(initialDocument)
+  const [method, setMethod] = useState<'upload' | 'write'>(
+    initialDocument !== undefined || pending ? 'write' : 'upload',
+  )
+  const [reading, setReading] = useState<string>()
+  // Avoids filling details again from text that was already checked.
+  const checkedText = useRef<string>(undefined)
   const [documentError, setDocumentError] = useState('')
   const [discard, setDiscard] = useState<'agreement' | 'contract'>()
   const [notice, setNotice] = useState('')
@@ -65,13 +89,90 @@ export function AccountContractForm({
     defaultValues: {
       ...(pending ? intentDefaults(pending) : contractDefaults(initial)),
       document: pending?.document ?? initialDocument ?? undefined,
+      documentUploadId: pending?.documentUploadId,
     },
   })
-  const { isDirty, isSubmitting, errors, isSubmitted } = formState
+  const { isDirty, isSubmitting, errors, isSubmitted, dirtyFields } = formState
   const document = watch('document')
+  // A new PDF is a change even if its text matches the saved agreement.
+  const agreementChanged =
+    document !== undefined &&
+    (watch('documentUploadId') !== undefined ||
+      JSON.stringify(document) !== JSON.stringify(savedDocument))
+  // Agreement text cannot be combined with a newer version, only details can.
+  const keepEntries = agreementChanged ? undefined : onLoadLatest
+  // Moves the saved values without losing what the user entered.
+  const rebase = (
+    saved: Parameters<typeof reset>[0] & object,
+    values: Parameters<typeof reset>[0] & object,
+  ) => {
+    reset(saved)
+    // Keep the saved values as defaults, so other entries count as unsaved.
+    reset(values, { keepDefaultValues: true })
+  }
+  const openDocument = (saved: RichText | null) => {
+    if (document === undefined) {
+      setSavedDocument(saved)
+      if (saved)
+        rebase(
+          { ...contractDefaults(initial), document: saved },
+          { ...getValues(), document: saved },
+        )
+    }
+    setMethod(saved || document !== undefined ? 'write' : 'upload')
+    setNotice('')
+    setWriting(true)
+  }
+  const changeMethod = (next: typeof method) => {
+    setMethod(next)
+    setDocumentError('')
+  }
+  async function choosePdf(file?: File) {
+    if (!file || reading) return
+    const issue = validatePdf(file)
+    setDocumentError(issue)
+    if (issue) return
+    setNotice('')
+    setReading(file.name)
+    try {
+      const { uploadId, pages } = await uploadPdf(file)
+      setValue('documentUploadId', uploadId, { shouldDirty: true })
+      setValue('document', agreementFromPages(pages), { shouldDirty: true })
+      setMethod('write')
+      setNotice(
+        `Text read from ${file.name}. Check it before you save. The original PDF is kept with the contract.`,
+      )
+    } catch (cause) {
+      setDocumentError(errorMessage(cause))
+    } finally {
+      setReading(undefined)
+    }
+  }
+  // Fills empty details from new agreement text and leaves the rest alone.
+  const fillDetails = () => {
+    const text = JSON.stringify(document)
+    if (!agreementChanged || checkedText.current === text) return 0
+    checkedText.current = text
+    const found = missingDetails(
+      document,
+      getValues(),
+      !initial && !dirtyFields.currency,
+    )
+    const keys = Object.keys(found) as (keyof typeof found)[]
+    for (const key of keys)
+      setValue(key, found[key]!, {
+        shouldDirty: true,
+        shouldValidate: isSubmitted,
+      })
+    return keys.length
+  }
   const review = (form: HTMLFormElement) => {
     if (document === undefined) {
-      setDocumentError('Write some agreement text first.')
+      setDocumentError(
+        method === 'upload'
+          ? 'Choose a PDF, or write or paste the text.'
+          : 'Write some agreement text first.',
+      )
       focusFirstInvalid(form)
       return
     }
@@ -83,6 +184,12 @@ export function AccountContractForm({
       focusFirstInvalid(form)
       return
     }
+    const filled = pending ? 0 : fillDetails()
+    setNotice(
+      filled
+        ? `${filled} ${filled === 1 ? 'detail was' : 'details were'} found in the agreement and filled in. Review before you save.`
+        : '',
+    )
     setDocumentError('')
     setWriting(false)
   }
@@ -103,11 +210,10 @@ export function AccountContractForm({
         getValues(),
         latest,
       )
-      reset({ ...saved, document: undefined })
-      // Keep the saved values as defaults, so these entries count as unsaved.
-      reset(
+      setSavedDocument(undefined)
+      rebase(
+        { ...saved, document: undefined },
         { ...saved, ...kept, document: undefined },
-        { keepDefaultValues: true },
       )
       setNotice(
         overlapping.length
@@ -120,7 +226,9 @@ export function AccountContractForm({
   }
   const useDetailsOnly = () => {
     setValue('document', undefined, { shouldDirty: true })
+    setValue('documentUploadId', undefined, { shouldDirty: true })
     setWriting(false)
+    setNotice('')
     setDocumentError('')
     setDiscard(undefined)
   }
@@ -147,21 +255,21 @@ export function AccountContractForm({
         writing
           ? pending
             ? 'Review agreement'
-            : initialDocument
+            : savedDocument
               ? 'Edit agreement'
-              : 'Write agreement'
+              : 'Add agreement'
           : initial
             ? 'Edit contract'
             : 'Add a contract'
       }
       className={
-        writing
+        writing && method === 'write'
           ? 'max-w-[980px] [@media(max-height:500px)]:[&>div:first-child]:py-2 [@media(max-height:360px)]:[&>form]:flex-none'
           : undefined
       }
       description={
         writing
-          ? 'Write the agreement, then review the contract details.'
+          ? 'Upload a PDF or write the agreement, then review the contract details.'
           : 'Confirm the details used to track this contract.'
       }
       onClose={close}
@@ -172,7 +280,7 @@ export function AccountContractForm({
           const form = event.currentTarget
           if (writing) {
             event.preventDefault()
-            review(form)
+            if (!reading) review(form)
             return
           }
           return handleSubmit(
@@ -180,7 +288,16 @@ export function AccountContractForm({
               if (saving.current || conflict) return
               saving.current = true
               try {
-                await onSave(values)
+                // An agreement that was only read must not become a new version.
+                await onSave(
+                  initial && !agreementChanged
+                    ? {
+                        ...values,
+                        document: undefined,
+                        documentUploadId: undefined,
+                      }
+                    : values,
+                )
               } finally {
                 saving.current = false
               }
@@ -205,7 +322,45 @@ export function AccountContractForm({
               contract without creating a duplicate.
             </p>
           )}
-          {writing ? (
+          {writing && !pending && (
+            <div className="shrink-0 border-b border-border px-4 py-3 sm:px-5">
+              <div
+                role="group"
+                aria-label="How to add the agreement"
+                className="grid gap-2 min-[400px]:grid-cols-2"
+              >
+                {(['upload', 'write'] as const).map((mode) => (
+                  <button
+                    type="button"
+                    key={mode}
+                    aria-pressed={method === mode}
+                    disabled={Boolean(reading)}
+                    onClick={() => changeMethod(mode)}
+                    className={`rounded-lg border px-3 py-2 text-left text-sm font-semibold transition-colors ${method === mode ? 'border-primary bg-accent text-primary' : 'border-border hover:bg-muted'}`}
+                  >
+                    {mode === 'upload' ? 'Upload PDF' : 'Write or paste text'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {writing && method === 'upload' ? (
+            <div className={`${modalBodyClass} space-y-4`}>
+              <PdfPicker
+                fileName={reading}
+                error={documentError}
+                disabled={Boolean(reading)}
+                onChoose={(file) => void choosePdf(file)}
+              />
+              <p role="status" className="text-[13px] text-muted-foreground">
+                {reading
+                  ? 'Reading the PDF…'
+                  : document
+                    ? 'The PDF and its text will replace the current agreement.'
+                    : 'Pactly reads the text so you can check and edit it. Scanned PDFs are not supported yet.'}
+              </p>
+            </div>
+          ) : writing ? (
             <>
               <AgreementEditor
                 writing
@@ -230,14 +385,29 @@ export function AccountContractForm({
             </>
           ) : (
             <>
-              {(!initial || initialDocument !== undefined) && (
+              {initial ? (
+                <>
+                  <ContractFormSteps step="review" />
+                  <AccountDocumentCard
+                    contract={initial}
+                    scope={scope}
+                    request={request}
+                    changed={agreementChanged}
+                    disabled={isSubmitting || loading}
+                    onOpen={openDocument}
+                  />
+                </>
+              ) : (
                 <Button
                   variant="outline"
                   className="mb-4"
                   disabled={isSubmitting}
-                  onClick={() => setWriting(true)}
+                  onClick={() => {
+                    setNotice('')
+                    setWriting(true)
+                  }}
                 >
-                  {document ? 'Review agreement' : 'Write agreement'}
+                  {document ? 'Review agreement' : 'Upload or write agreement'}
                 </Button>
               )}
               <ContractMetadataFields
@@ -273,7 +443,7 @@ export function AccountContractForm({
           >
             {error}
             {conflict &&
-              (onLoadLatest
+              (keepEntries
                 ? ' Your entries will be kept.'
                 : ' Reloading discards your unsaved changes.')}
           </p>
@@ -298,9 +468,10 @@ export function AccountContractForm({
           </Button>
           {writing ? (
             <>
-              {!initial && !pending && (
+              {!pending && !savedDocument && (
                 <Button
                   variant="outline"
+                  disabled={Boolean(reading)}
                   onClick={() =>
                     document ? setDiscard('agreement') : useDetailsOnly()
                   }
@@ -308,16 +479,18 @@ export function AccountContractForm({
                   Use details only
                 </Button>
               )}
-              <Button type="submit">Review details</Button>
+              <Button type="submit" disabled={Boolean(reading)}>
+                Review details
+              </Button>
             </>
           ) : conflict ? (
             <Button
               disabled={isSubmitting || loading}
               onClick={
-                onLoadLatest ? () => void loadLatest(onLoadLatest) : onReload
+                keepEntries ? () => void loadLatest(keepEntries) : onReload
               }
             >
-              {onLoadLatest ? 'Load latest version' : 'Reload latest'}
+              {keepEntries ? 'Load latest version' : 'Reload latest'}
             </Button>
           ) : (
             <Button

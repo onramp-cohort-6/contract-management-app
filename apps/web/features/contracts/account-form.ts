@@ -96,6 +96,7 @@ export const accountFormSchema = z
         (value) => typeof value === 'object' && value !== null,
       )
       .optional(),
+    documentUploadId: z.string().optional(),
     title: z.string(),
     counterparty: z.string(),
     status: contractStatusSchema,
@@ -111,6 +112,9 @@ export const accountFormSchema = z
   .transform((fields, ctx) => {
     const result = createContractRequestSchema.safeParse({
       ...(fields.document !== undefined && { document: fields.document }),
+      ...(fields.documentUploadId && {
+        documentUploadId: fields.documentUploadId,
+      }),
       title: fields.title,
       counterparty: fields.counterparty,
       status: accountStatuses[fields.status],
