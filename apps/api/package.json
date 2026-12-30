@@ -15,7 +15,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsx --test test/*.test.ts",
     "test:auth": "pnpm --filter \"@pactly/api^...\" build && tsx --test test/auth.integration.ts test/contracts.integration.ts test/invitation-offboarding.integration.ts test/invitations.integration.ts test/onboarding.integration.ts test/organization-management.integration.ts test/registration-race.integration.ts",
-    "test:templates": "pnpm --filter \"@pactly/api^...\" build && tsx --test test/templates.integration.ts"
+    "test:templates": "pnpm --filter \"@pactly/api^...\" build && tsx --test --test-concurrency=1 test/templates.integration.ts test/template-extraction.integration.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1189.0",
@@ -33,6 +33,7 @@
     "jose": "^6.3.1",
     "multer": "^2.5.0",
     "nodemailer": "^10.6.8",
+    "pdfjs-dist": "^6.5.438",
     "zod": "^4.1.0"
   },
   "devDependencies": {
