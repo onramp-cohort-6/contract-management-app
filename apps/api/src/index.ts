@@ -14,6 +14,7 @@ import { createInvitationService } from './organizations/invitation-service.js'
 import { createOrganizationService } from './organizations/service.js'
 import { readStorageEnv } from './config/storage-env.js'
 import { createStorage } from './storage/storage-service.js'
+import { createExtractionJobs } from './templates/extraction-queue.js'
 import { createTemplateRouter } from './templates/router.js'
 import { createTemplateService } from './templates/service.js'
 import { redisConnection } from './config/redis.js'
@@ -52,6 +53,7 @@ const redis = new Redis({
 redis.on('error', () => {
   /* Readiness reflects connection errors without exposing credentials. */
 })
+const extractionJobs = createExtractionJobs(redisConnection(env.REDIS_URL))
 const app = createApp(
   async () => {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -75,7 +77,10 @@ const app = createApp(
     sessions,
     invitations,
     createContractRouter(organizations, createContractService(db)),
-    createTemplateRouter(organizations, createTemplateService(db, storage)),
+    createTemplateRouter(
+      organizations,
+      createTemplateService(db, storage, extractionJobs),
+    ),
   ),
 )
 const server = app.listen(env.API_PORT, '127.0.0.1')
@@ -85,7 +90,9 @@ const shutdown = installShutdown(
     redis.disconnect()
     storage?.close()
   },
-  () => db.$disconnect(),
+  async () => {
+    await Promise.all([extractionJobs.close(), db.$disconnect()])
+  },
 )
 server.once('listening', () =>
   process.stdout.write(`Pactly API on port ${env.API_PORT}\n`),
