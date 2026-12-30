@@ -173,7 +173,7 @@ Detail reads use a repeatable-read snapshot for the contract, tags and history. 
 
 ### Account contract management
 
-The account form uses React Hook Form and the shared Zod schema. It submits raw decimal strings and converts blank optional fields to null. The library and history share presentation with the demo. Account mode supports manual metadata entry and optional rich-text agreements. Edit and delete dialogs retain the version the user reviewed. A conflict requires an explicit reload before another attempt.
+The account form uses React Hook Form and the shared Zod schema. It submits raw decimal strings and converts blank optional fields to null. The library and history share presentation with the demo. Account mode supports manual metadata entry and optional rich-text agreements. Edit and delete dialogs retain the version the user reviewed. A conflict requires an explicit reload before another attempt. For contract details, the reload reapplies the user's changed fields to the latest version and names those that both sides changed. Edits, status changes and deletions without a definite answer warn that they may have been saved.
 
 The account contract provider owns an in-memory TanStack Query client keyed by session revision, organization and role. Keys include the user, revision, organization and resource, plus filters or contract ID where applicable. Leaving the scope clears the client. Mutations update or remove the affected detail and invalidate the tenant's lists and tags. Superseded reads check cancellation after acquiring the session lock. Mutations have no automatic retries.
 

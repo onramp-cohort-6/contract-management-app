@@ -19,6 +19,7 @@ import {
   accountFormSchema,
   contractDefaults,
   intentDefaults,
+  rebaseContractDraft,
 } from '../account-form'
 import { ContractMetadataFields } from './contract-metadata-fields'
 
@@ -31,6 +32,7 @@ export function AccountContractForm({
   error,
   conflict,
   onReload,
+  onLoadLatest,
 }: {
   initial?: ContractRecord
   initialDocument?: RichText | null
@@ -40,14 +42,25 @@ export function AccountContractForm({
   error?: string
   conflict: boolean
   onReload: () => void
+  onLoadLatest?: () => Promise<ContractRecord | undefined>
 }) {
   const [writing, setWriting] = useState(
     initialDocument !== undefined || Boolean(pending?.document),
   )
   const [documentError, setDocumentError] = useState('')
   const [discard, setDiscard] = useState<'agreement' | 'contract'>()
+  const [notice, setNotice] = useState('')
+  const [loading, setLoading] = useState(false)
   const saving = useRef(false)
-  const { watch, setValue, handleSubmit, trigger, formState } = useForm({
+  const {
+    watch,
+    getValues,
+    setValue,
+    reset,
+    handleSubmit,
+    trigger,
+    formState,
+  } = useForm({
     resolver: zodResolver(accountFormSchema),
     defaultValues: {
       ...(pending ? intentDefaults(pending) : contractDefaults(initial)),
@@ -77,6 +90,33 @@ export function AccountContractForm({
     if (saving.current) return
     if (isDirty && !pending) setDiscard('contract')
     else onClose()
+  }
+  // After a conflict, continue from the latest version with these entries.
+  async function loadLatest(load: () => Promise<ContractRecord | undefined>) {
+    if (!initial || loading) return
+    setLoading(true)
+    try {
+      const latest = await load()
+      if (!latest) return
+      const { saved, kept, overlapping } = rebaseContractDraft(
+        initial,
+        getValues(),
+        latest,
+      )
+      reset({ ...saved, document: undefined })
+      // Keep the saved values as defaults, so these entries count as unsaved.
+      reset(
+        { ...saved, ...kept, document: undefined },
+        { keepDefaultValues: true },
+      )
+      setNotice(
+        overlapping.length
+          ? `Latest version loaded. You both changed: ${overlapping.join(', ')}. Your entries are shown and will replace theirs when you save.`
+          : 'Latest version loaded. Your changes are kept. Review and save.',
+      )
+    } finally {
+      setLoading(false)
+    }
   }
   const useDetailsOnly = () => {
     setValue('document', undefined, { shouldDirty: true })
@@ -201,10 +241,12 @@ export function AccountContractForm({
                 </Button>
               )}
               <ContractMetadataFields
+                // The tags input keeps its own text, so remount it per version.
+                key={initial?.version}
                 account
                 contract={watch()}
                 errors={errors}
-                disabled={isSubmitting || Boolean(pending)}
+                disabled={isSubmitting || loading || Boolean(pending)}
                 onFieldChange={(key, value) => {
                   setValue(key, value, {
                     shouldDirty: true,
@@ -222,16 +264,28 @@ export function AccountContractForm({
               />
             </>
           )}
-          {error && (
-            <p
-              role="alert"
-              className={`rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive ${writing ? 'mx-4 mb-3 shrink-0 sm:mx-5' : 'mt-4'}`}
-            >
-              {error}
-              {conflict && ' Reloading discards your unsaved changes.'}
-            </p>
-          )}
         </div>
+        {/* Outside the scrolling fields, so a message is always visible. */}
+        {error && (
+          <p
+            role="alert"
+            className={`mx-4 mb-3 shrink-0 rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive sm:mx-5 ${writing ? '' : 'mt-3'}`}
+          >
+            {error}
+            {conflict &&
+              (onLoadLatest
+                ? ' Your entries will be kept.'
+                : ' Reloading discards your unsaved changes.')}
+          </p>
+        )}
+        {notice && !error && (
+          <p
+            role="status"
+            className="mx-4 mt-3 mb-3 shrink-0 rounded-lg border border-border bg-muted/30 p-3 text-sm sm:mx-5"
+          >
+            {notice}
+          </p>
+        )}
         <div
           className={
             writing
@@ -257,8 +311,13 @@ export function AccountContractForm({
               <Button type="submit">Review details</Button>
             </>
           ) : conflict ? (
-            <Button disabled={isSubmitting} onClick={onReload}>
-              Reload latest
+            <Button
+              disabled={isSubmitting || loading}
+              onClick={
+                onLoadLatest ? () => void loadLatest(onLoadLatest) : onReload
+              }
+            >
+              {onLoadLatest ? 'Load latest version' : 'Reload latest'}
             </Button>
           ) : (
             <Button

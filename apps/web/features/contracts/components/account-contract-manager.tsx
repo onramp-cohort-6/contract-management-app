@@ -23,6 +23,7 @@ import {
   type ContractScope,
 } from '../account-queries'
 import {
+  changeFailureMessage,
   pendingCreation,
   saveContract,
   type ContractChange,
@@ -57,6 +58,7 @@ export function AccountContractManager({
   const query = readContractQuery(useSearchParams())
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [conflict, setConflict] = useState(false)
   const [opening, setOpening] = useState(false)
   const editRequest = useRef<Promise<ContractRecord> | null>(null)
@@ -78,6 +80,7 @@ export function AccountContractManager({
     editRequest.current = null
     setOpening(false)
     setError('')
+    setNotice('')
     setConflict(false)
     setDialog(next)
   }
@@ -86,16 +89,16 @@ export function AccountContractManager({
       contractHref({ id, query, organizationId: scope.organizationId }),
     )
   }
-  function failed(cause: unknown) {
+  function failed(cause: unknown, message = errorMessage(cause)) {
     if (!active.current) return
-    setError(errorMessage(cause))
+    setError(message)
     if (
       cause instanceof ApiError &&
       cause.code === 'contract_version_conflict'
     ) {
       setConflict(true)
       setError(
-        'This contract changed since you opened it. Reload the latest version before trying again.',
+        'This contract changed since you opened it. Load the latest version before trying again.',
       )
     }
     if (
@@ -145,6 +148,7 @@ export function AccountContractManager({
       void refreshContracts(client, scope, saved.id, saved.contract)
       if (change.type === 'delete') {
         if (contractId) open()
+        else setNotice(`Deleted “${change.original.title}”.`)
       } else if (!contractId) open(saved.id)
     } catch (cause) {
       if (!active.current) return
@@ -162,7 +166,7 @@ export function AccountContractManager({
           return
         }
       }
-      failed(cause)
+      failed(cause, changeFailureMessage(change.type, cause))
     } finally {
       busy.current = false
     }
@@ -198,6 +202,24 @@ export function AccountContractManager({
     void client.invalidateQueries({ queryKey: keys.lists })
     show(null)
   }
+  // Moves an open edit to the latest version. The form keeps the user's entries.
+  async function loadLatest(id: string) {
+    const pending = client.fetchQuery({
+      ...detailOptions(scope, request, id),
+      staleTime: 0,
+    })
+    editRequest.current = pending
+    const isCurrent = () => active.current && editRequest.current === pending
+    try {
+      const original = await loadContractForEdit(pending, isCurrent)
+      if (!original || !isCurrent()) return undefined
+      show({ type: 'edit', original })
+      return original
+    } catch (cause) {
+      if (isCurrent()) failed(cause)
+      return undefined
+    }
+  }
   const props = { scope, request, reconcile, actions }
   const close = () => show(null)
   const deleting = dialog?.type === 'delete'
@@ -208,6 +230,11 @@ export function AccountContractManager({
       {error && !dialog && (
         <p role="alert" className="mb-4 text-sm text-destructive">
           {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="mb-4 text-sm text-muted-foreground">
+          {notice}
         </p>
       )}
       {contractId ? (
@@ -229,6 +256,11 @@ export function AccountContractManager({
           error={error}
           conflict={conflict}
           onReload={reload}
+          onLoadLatest={
+            dialog.type === 'edit' && dialog.document === undefined
+              ? () => loadLatest(dialog.original.id)
+              : undefined
+          }
           onSave={(values) =>
             submit(
               dialog.type === 'edit'
@@ -249,14 +281,16 @@ export function AccountContractManager({
           }
           description={
             deleting
-              ? 'This removes the contract from your workspace.'
+              ? 'This removes the contract for everyone in this workspace.'
               : 'This change will be recorded in the contract history.'
           }
           confirmLabel={
             conflict
               ? 'Reload latest'
               : deleting
-                ? 'Delete contract'
+                ? mutation.isPending
+                  ? 'Deleting…'
+                  : 'Delete contract'
                 : 'Confirm change'
           }
           destructive={deleting}
@@ -267,7 +301,7 @@ export function AccountContractManager({
           {error ? (
             <span role="alert">{error}</span>
           ) : deleting ? (
-            'Are you sure you want to delete this contract?'
+            `Delete “${dialog.original.title}”? You cannot undo this in Pactly.`
           ) : (
             'Are you sure you want to change this contract’s status?'
           )}

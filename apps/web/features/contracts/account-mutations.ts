@@ -7,7 +7,7 @@ import {
   type ContractStatus,
 } from '@pactly/contracts'
 import type { AccountRequest } from '@/features/auth/session-client'
-import { ApiError } from '@/lib/api-client'
+import { ApiError, errorMessage } from '@/lib/api-client'
 
 // Match the Express JSON parser's 100kb limit in apps/api/src/app.ts.
 const maxJsonBytes = 100 * 1024
@@ -16,6 +16,7 @@ function checkRequestSize(body: string) {
   if (new TextEncoder().encode(body).byteLength > maxJsonBytes)
     throw new ApiError(
       'This contract exceeds the 100 KB request limit. Shorten the agreement, notes or terms and try again.',
+      413,
     )
 }
 
@@ -27,7 +28,24 @@ export type ContractChange =
     }
   | { type: 'edit'; original: ContractRecord; values: CreateContractRequest }
   | { type: 'status'; original: ContractSummary; status: ContractStatus }
-  | { type: 'delete'; original: Pick<ContractSummary, 'id' | 'version'> }
+  | {
+      type: 'delete'
+      original: Pick<ContractSummary, 'id' | 'version' | 'title'>
+    }
+
+// Creations are retried with their original request. For other changes without
+// a definite answer, the API may already have saved them.
+export function changeFailureMessage(
+  type: ContractChange['type'],
+  cause: unknown,
+) {
+  const message = errorMessage(cause)
+  const definite =
+    cause instanceof ApiError && cause.status && cause.status < 500
+  return type === 'create' || definite
+    ? message
+    : `${message} The change may have been saved, so check the contract before trying again.`
+}
 
 export function pendingCreation(key: string) {
   try {
