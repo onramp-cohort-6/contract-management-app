@@ -46,6 +46,23 @@ export function changeFailureMessage(
     : `${message} The change may have been saved, so check the contract before trying again.`
 }
 
+export function restoreExpiredUpload(
+  change: ContractChange,
+  error: unknown,
+  pending: CreateContractIntent | undefined,
+) {
+  if (
+    change.type !== 'create' ||
+    pending ||
+    !change.values.documentUploadId ||
+    !(error instanceof ApiError) ||
+    error.status !== 409 ||
+    error.code !== 'contract_upload_unavailable'
+  )
+    return
+  return { ...change.values, documentUploadId: undefined }
+}
+
 export function pendingCreation(key: string) {
   try {
     const value = sessionStorage.getItem(key)

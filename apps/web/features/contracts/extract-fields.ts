@@ -76,17 +76,21 @@ function readDate(mention: string) {
 function readAmount(amount: string, reviewAgreement: boolean) {
   const [, sign, prefix, digits, suffix] =
     amount.match(
-      /^(-)?\s*(USD|EUR|GBP|CAD|LBP|\$|€|£)?\s*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,4})?)\s*(USD|EUR|GBP|CAD|LBP|\$|€|£)?$/i,
+      /^(-)?\s*([A-Z]{3}|\$|€|£)?\s*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,4})?)\s*([A-Z]{3}|\$|€|£)?$/i,
     ) ?? []
   const value =
     digits &&
+    (reviewAgreement ||
+      [prefix, suffix].every(
+        (token) => !token || /^(USD|EUR|GBP|CAD|LBP|\$|€|£)$/i.test(token),
+      )) &&
     (reviewAgreement || (digits.split('.')[1]?.length ?? 0) <= 2) &&
     !(sign && digits.startsWith('-'))
       ? `${sign ?? ''}${digits}`
       : undefined
   const tokens = value ? [prefix, suffix].filter(Boolean) : []
   const amountCodes = value
-    ? tokens.filter((token) => /^(USD|EUR|GBP|CAD|LBP)$/i.test(token))
+    ? tokens.filter((token) => /^[A-Z]{3}$/i.test(token))
     : (amount.match(/\b(USD|EUR|GBP|CAD|LBP)\b/gi) ?? [])
   const codes = new Set(amountCodes.map((code) => code.toUpperCase()))
   const symbols = new Set(
@@ -101,7 +105,7 @@ function readAmount(amount: string, reviewAgreement: boolean) {
       : codes.size === 0
         ? symbolCurrency
         : undefined
-  return { value, currency }
+  return { value, currency, tokens }
 }
 
 export const extractFields = (text: string) => extractDetails(text).fields
@@ -119,7 +123,7 @@ export function extractDetails(
     .map((s) => s.trim())
     .filter(Boolean)
   const mentions = (pattern: RegExp) =>
-    lines.flatMap((line) => line.match(pattern)?.[1]?.trim() || [])
+    lines.flatMap((line) => line.match(pattern)?.[1]?.trim() ?? [])
   const field = (pattern: RegExp) => mentions(pattern)[0]
   const result: ExtractedFields = {}
   const conflicts: FieldConflicts = {}
@@ -151,9 +155,12 @@ export function extractDetails(
   const amounts = [
     ...new Set(mentions(/^(?:contract value|total value|amount)\s*:\s*(.+)$/i)),
   ]
+  const parsed = new Map(
+    amounts.map((amount) => [amount, readAmount(amount, reviewAgreement)]),
+  )
   // The same amount can be written with or without separators and decimals.
   const same = agreed(amounts, (amount) => {
-    const value = readAmount(amount, reviewAgreement).value
+    const value = parsed.get(amount)?.value
     if (!value) return
     const [whole, fraction = ''] = value
       .replaceAll(',', '')
@@ -167,31 +174,45 @@ export function extractDetails(
   })
   const value = {
     conflict: same.conflict,
-    value: amounts
-      .map((amount) => readAmount(amount, reviewAgreement).value)
-      .find(Boolean),
+    value: amounts.map((amount) => parsed.get(amount)?.value).find(Boolean),
   }
   const amountCurrencies = new Set(
-    amounts.flatMap(
-      (amount) => readAmount(amount, reviewAgreement).currency ?? [],
-    ),
+    amounts.flatMap((amount) => parsed.get(amount)?.currency ?? []),
   )
+  const declared = mentions(/^currency\s*:\s*(.*)$/i)
   const currency = agreed(
-    mentions(/^currency\s*:\s*(USD|EUR|GBP|CAD|LBP)\b/i),
-    (code) => code.toUpperCase(),
+    reviewAgreement
+      ? declared
+      : mentions(/^currency\s*:\s*(USD|EUR|GBP|CAD|LBP)\b/i),
+    (code) => (/^[A-Z]{3}$/i.test(code) ? code.toUpperCase() : undefined),
   )
   if (reviewAgreement) {
-    const declared = mentions(/^currency\s*:\s*(.+)$/i)
+    // Keep both tokens, including codes directly beside digits. For an
+    // unreadable amount retain the existing checks for standalone codes.
+    const evidence = amounts.flatMap((amount) => {
+      const tokens = parsed.get(amount)?.tokens
+      return tokens?.length
+        ? tokens
+        : (amount.match(/\b[A-Z]{3}\b|[\u20ac\u00a3$]/gi) ?? [])
+    })
     const currencies = new Set(
-      [...declared, ...amounts].flatMap((line) =>
-        (line.match(/\b(USD|EUR|GBP|CAD|LBP)\b/gi) ?? []).map((code) =>
-          code.toUpperCase(),
-        ),
-      ),
+      [...declared, ...evidence]
+        .filter((token) => /^[A-Z]{3}$/i.test(token))
+        .map((code) => code.toUpperCase()),
     )
-    for (const code of amountCurrencies) currencies.add(code)
-    if (currencies.size > 1) {
-      conflicts.currency = [...currencies]
+    const symbols = new Set(
+      evidence.filter((token) => /^[\u20ac\u00a3$]$/.test(token)),
+    )
+    if (symbols.has('€')) currencies.add('EUR')
+    if (symbols.has('£')) currencies.add('GBP')
+    const unreadable = declared.some((code) => !/^[A-Z]{3}$/i.test(code))
+    if (
+      unreadable ||
+      currencies.size > 1 ||
+      symbols.size > 1 ||
+      (symbols.has('$') && (currencies.has('EUR') || currencies.has('GBP')))
+    ) {
+      conflicts.currency = unreadable ? declared : [...currencies, ...symbols]
       if (amounts.length) conflicts.value = amounts
     }
   }
@@ -213,7 +234,8 @@ export function extractDetails(
     conflicts.value = amounts
   else if (currency.conflict && value.value) conflicts.value = [value.value]
   else if (value.value) result.value = value.value
-  if (currency.conflict) conflicts.currency = currency.conflict
+  if (currency.conflict && !conflicts.currency)
+    conflicts.currency = currency.conflict
   else if (!conflicts.currency && currency.value)
     result.currency = currency.value
   else if (!conflicts.currency && amountCurrencies.size === 1)

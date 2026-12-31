@@ -66,8 +66,15 @@ export function rebaseContractDraft(
       )
     return text(a) === text(b)
   }
+  // A value only has meaning in its original currency. Rebase both together.
+  const sameAmount = (a: ContractMetadata, b: ContractMetadata) =>
+    same('value', a, b) && same('currency', a, b)
+  const keepAmount = !sameAmount(draft, before) && !sameAmount(draft, saved)
   const kept = (Object.keys(fieldLabels) as (keyof ContractMetadata)[]).filter(
-    (key) => !same(key, draft, before) && !same(key, draft, saved),
+    (key) =>
+      key === 'value' || key === 'currency'
+        ? keepAmount
+        : !same(key, draft, before) && !same(key, draft, saved),
   )
   return {
     saved,
@@ -75,7 +82,11 @@ export function rebaseContractDraft(
       kept.map((key) => [key, draft[key]]),
     ) as Partial<ContractMetadata>,
     overlapping: kept
-      .filter((key) => !same(key, saved, before))
+      .filter((key) =>
+        key === 'value' || key === 'currency'
+          ? !sameAmount(saved, before)
+          : !same(key, saved, before),
+      )
       .map((key) => fieldLabels[key]),
   }
 }

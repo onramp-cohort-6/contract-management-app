@@ -85,11 +85,11 @@ export function missingDetails(
     delete found.value
   }
   // A date from the text can also contradict one that is already entered.
-  const { effective, expiry } = { ...current, ...fields }
+  const { effective, expiry } = { ...current, ...found }
   if (effective && expiry && effective > expiry)
     for (const key of ['effective', 'expiry'] as const)
-      if (fields[key]) {
-        open[key] = [fields[key]]
+      if (found[key]) {
+        open[key] = [found[key]]
         delete found[key]
       }
   return { found, conflicts: open }

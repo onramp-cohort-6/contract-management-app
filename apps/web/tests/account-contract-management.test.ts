@@ -22,6 +22,7 @@ import {
 import {
   changeFailureMessage,
   pendingCreation,
+  restoreExpiredUpload,
   saveContract,
 } from '../features/contracts/account-mutations'
 import {
@@ -349,6 +350,38 @@ test('a creation whose PDF expired can be corrected and sent again', async (t) =
     /Upload it again/,
   )
   assert.equal(entries.size, 0)
+  const pending = { ...values, requestId: randomUUID() }
+  const change = { type: 'create' as const, values, pending }
+  const expired = new ApiError(
+    'Upload again',
+    409,
+    undefined,
+    'contract_upload_unavailable',
+  )
+  const recovered = restoreExpiredUpload(
+    change,
+    expired,
+    pendingCreation('intent'),
+  )
+  assert.deepEqual(recovered, { ...values, documentUploadId: undefined })
+  assert.equal(restoreExpiredUpload(change, expired, pending), undefined)
+  assert.equal(
+    restoreExpiredUpload(change, new ApiError('Offline'), undefined),
+    undefined,
+  )
+  const replacement = randomUUID()
+  const retry = createApiClient('http://localhost:4001', async (_, init) => {
+    const body = JSON.parse(String(init?.body))
+    assert.notEqual(body.requestId, pending.requestId)
+    assert.equal(body.documentUploadId, replacement)
+    assert.deepEqual(body.document, document)
+    return Response.json({ contract: record })
+  })
+  await saveContract((run) => run(retry), scope.organizationId, 'intent', {
+    type: 'create',
+    values: { ...recovered!, documentUploadId: replacement },
+  })
+  assert.equal(entries.size, 0)
 })
 
 test('a delayed edit lookup cannot replace a newer creation draft or surface its error', async () => {
@@ -419,6 +452,31 @@ test('a conflicting edit keeps both sides and names the overlap', () => {
   assert.deepEqual(kept, { title: 'My title', notes: 'My notes ' })
   assert.deepEqual(overlapping, ['Contract title'])
   assert.equal(saved.counterparty, 'Their company')
+})
+
+test('rebase keeps the original monetary pair and reports cross-field overlaps', () => {
+  const base = { ...record, value: '100', currency: 'USD' }
+  const draft = contractDefaults(base)
+  for (const [mine, theirs] of [
+    [{ value: '200' }, { currency: 'EUR' }],
+    [{ currency: 'EUR' }, { value: '200' }],
+  ]) {
+    const result = rebaseContractDraft(
+      base,
+      { ...draft, ...mine },
+      { ...base, ...theirs },
+    )
+    assert.deepEqual(result.kept, {
+      value: draft.value,
+      currency: draft.currency,
+      ...mine,
+    })
+    assert.deepEqual(result.overlapping, ['Contract value', 'Currency'])
+  }
+  assert.deepEqual(
+    rebaseContractDraft(base, draft, { ...base, currency: 'EUR' }).kept,
+    {},
+  )
 })
 
 test('only uncertain edits and deletions warn that they may have been saved', () => {

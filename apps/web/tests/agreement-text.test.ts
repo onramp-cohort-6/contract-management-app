@@ -123,7 +123,7 @@ test('conflicting dates and amounts are reported instead of filled', () => {
       expiry: '2027-12-31',
       value: '12',
     }),
-    { found: {}, conflicts: { expiry: ['2027-01-01'], value: ['10', '12'] } },
+    { found: {}, conflicts: { value: ['10', '12'] } },
   )
 })
 
@@ -175,6 +175,55 @@ test('account review avoids conflicting currency pairs and preserves demo preced
   )
   assert.deepEqual(manual.found, {})
   assert.deepEqual(manual.conflicts.currency, ['USD', 'EUR'])
+})
+
+test('account review uses retained dates and accepts all API currency codes', () => {
+  const review = (text: string, current = contractDefaults()) =>
+    missingDetails(agreementFromPages([{ text }]), current, true)
+  const dates = review('Effective date: 2027-01-01\nExpiry date: 2027-03-01', {
+    ...contractDefaults(),
+    effective: '2027-06-01',
+  })
+  assert.deepEqual(dates, { found: {}, conflicts: { expiry: ['2027-03-01'] } })
+  assert.deepEqual(review('Amount: 100000\nCurrency: AED').found, {
+    value: '100000',
+    currency: 'AED',
+  })
+  assert.deepEqual(review('Amount: 100.1234 chf').found, {
+    value: '100.1234',
+    currency: 'CHF',
+  })
+  for (const [amount, currency] of [
+    ['500EUR', 'EUR'],
+    ['AED500', 'AED'],
+    ['eur500 EUR', 'EUR'],
+    ['\u20ac500EUR', 'EUR'],
+    ['GBP500\u00a3', 'GBP'],
+  ]) {
+    assert.deepEqual(review('Amount: ' + amount).found, {
+      value: '500',
+      currency,
+    })
+  }
+  for (const text of [
+    'Amount: 500EUR\nCurrency: USD',
+    'Amount: AED500\nCurrency: USD',
+    'Amount: USD500EUR',
+    'Amount: GBP 500 EUR',
+    'Amount: AED500\nTotal value: 500CHF',
+    'Amount: \u20ac500USD',
+    'Amount: USD500\u00a3',
+    'Amount: €500£',
+    'Amount: €500 USD',
+    'Amount: 500\nCurrency: unknown',
+    'Amount: 500\nCurrency: AED / CHF',
+    'Amount: 500\nCurrency:',
+  ]) {
+    const result = review(text)
+    assert.deepEqual(result.found, {})
+    assert.ok(result.conflicts.currency)
+    assert.ok(result.conflicts.value)
+  }
 })
 
 test('repeated review flags earlier suggestions without replacing entered values', () => {
