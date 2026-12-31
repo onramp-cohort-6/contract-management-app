@@ -1,3 +1,5 @@
+import { deflateSync } from 'node:zlib'
+
 // A single blank page with a comment in its content stream. Calculate offsets
 // after choosing the line endings so the CRLF fixture has a valid index too.
 export function pdf(label: string, newline = '\n', streamIndex = false) {
@@ -62,7 +64,7 @@ export function pdf(label: string, newline = '\n', streamIndex = false) {
 export const malformedPdf = '%PDF-1.7\nbody\nstartxref\n0\n%%EOF\n'
 
 // One page per entry. An empty entry is a page without text, like a scan.
-export function textPdf(pages: string[]) {
+export function textPdf(pages: string[], compress = false) {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     `<< /Type /Pages /Kids [${pages.map((_, index) => `${4 + index * 2} 0 R`).join(' ')}] /Count ${pages.length} >>`,
@@ -75,9 +77,13 @@ export function textPdf(pages: string[]) {
     const content = text
       ? `BT /F1 12 Tf 14 TL 72 720 Td ${lines.join(' ')} ET`
       : '%'
+    const stream = compress
+      ? deflateSync(content).toString('hex') + '>'
+      : content
+    const filter = compress ? '/Filter [/ASCIIHexDecode /FlateDecode]' : ''
     objects.push(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + index * 2} 0 R >>`,
-      `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+      `<< /Length ${stream.length} ${filter} >>\nstream\n${stream}\nendstream`,
     )
   }
   let document = '%PDF-1.7\n'

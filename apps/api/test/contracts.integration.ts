@@ -770,6 +770,23 @@ test('contracts with PostgreSQL', async (t) => {
     assert.equal(objects.size, stored)
     assert.equal((await list(org)).total, 0)
   })
+  await t.test(
+    'compressed pages pass QPDF and PDF.js within the text limit',
+    async () => {
+      const org = await workspace('compressed-pdf')
+      const document = textPdf(['Terms' + ' '.repeat(4 * 1024 * 1024)], true)
+      assert.ok(document.length < 16 * 1024)
+      const { pages } = await upload(org, document)
+      assert.deepEqual(pages, [{ pageNumber: 1, text: 'Terms' }])
+      const lines = Array(40).fill('a'.repeat(80)).join('\n')
+      const oversized = textPdf(Array<string>(20).fill(lines), true)
+      assert.equal((await sendPdf(owner, oversized, org)).status, 422)
+      assert.equal(
+        await db.contractUpload.count({ where: { tenantId: org } }),
+        1,
+      )
+    },
+  )
   await t.test('a contract keeps its original PDF for members', async () => {
     const org = await workspace('pdf-contract')
     const foreign = await workspace('pdf-foreign')
@@ -908,7 +925,25 @@ test('contracts with PostgreSQL', async (t) => {
     const key = storageKey(org, unused.uploadId)
     await uploads.removeExpired()
     assert.ok(objects.has(key))
-    await uploads.removeExpired(new Date(Date.now() + 25 * 3600 * 1000))
+    await db.$executeRaw`
+      UPDATE contract_uploads SET created_at = statement_timestamp() - interval '24 hours'
+      WHERE id = ${unused.uploadId}::uuid
+    `
+    const rejected = await request(
+      org,
+      `/contracts/${contract.id}`,
+      owner,
+      'PATCH',
+      {
+        version: 1,
+        document: agreement('Expired'),
+        documentUploadId: unused.uploadId,
+      },
+    )
+    assert.equal(rejected.status, 409)
+    assert.equal((await rejected.json()).code, 'contract_upload_unavailable')
+    assert.ok(objects.has(key))
+    await uploads.removeExpired()
     assert.equal(objects.has(key), false)
     assert.equal(await db.contractUpload.count({ where: { tenantId: org } }), 0)
     assert.equal(

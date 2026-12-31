@@ -18,7 +18,7 @@ export type ContractStorage = Pick<
   ): Promise<Pick<Download, 'body' | 'contentLength'> | undefined>
 }
 
-const uploadLifetimeMs = 24 * 3600 * 1000
+const uploadLifetimeSeconds = 24 * 3600
 
 function log(event: string, objectId?: string) {
   process.stderr.write(JSON.stringify({ event, objectId }) + '\n')
@@ -36,6 +36,7 @@ export async function claimUpload(
     DELETE FROM contract_uploads
     WHERE id = ${uploadId}::uuid AND tenant_id = ${tenantId}::uuid
       AND created_by = ${actorId}::uuid
+      AND created_at > statement_timestamp() - make_interval(secs => ${uploadLifetimeSeconds}::double precision)
     RETURNING original_filename AS "originalFilename"
   `
   if (!upload)
@@ -117,16 +118,13 @@ export function createContractUploads(
     },
 
     // Removes PDFs that were uploaded but never saved with a contract.
-    async removeExpired(now = new Date()) {
+    async removeExpired() {
       const files = pdfStorage()
-      const expired = await db.contractUpload.findMany({
-        where: {
-          createdAt: { lt: new Date(now.getTime() - uploadLifetimeMs) },
-        },
-        orderBy: { createdAt: 'asc' },
-        take: 100,
-        select: { id: true, tenantId: true },
-      })
+      const expired = await db.$queryRaw<{ id: string; tenantId: string }[]>`
+        SELECT id, tenant_id AS "tenantId" FROM contract_uploads
+        WHERE created_at <= statement_timestamp() - make_interval(secs => ${uploadLifetimeSeconds}::double precision)
+        ORDER BY created_at LIMIT 100
+      `
       for (const { id, tenantId } of expired)
         try {
           await db.$transaction(

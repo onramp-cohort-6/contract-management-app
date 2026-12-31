@@ -1,5 +1,5 @@
 import type { RequestHandler } from 'express'
-import { Worker } from 'node:worker_threads'
+import { runPdfParser } from './pdf-process.js'
 import multer, { MulterError } from 'multer'
 import { pdfFilenameSchema } from '@pactly/contracts'
 import { HttpError } from '../http-error.js'
@@ -25,37 +25,13 @@ function hasPdfMarkers({
   )
 }
 
-// Run the synchronous parser outside the API event loop. Limit concurrent
-// checks and terminate stalled workers, including during stream decoding.
 let activeUploads = 0
 async function checkPdf(buffer: Buffer) {
-  const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js'
-  const worker = new Worker(
-    new URL(`./pdf-check.${extension}`, import.meta.url),
-    {
-      workerData: buffer,
-      stdout: true,
-      stderr: true,
-      resourceLimits: { maxOldGenerationSizeMb: 128 },
-    },
-  )
-  // Discard diagnostics that may include document data.
-  worker.stdout.resume()
-  worker.stderr.resume()
-  let failed = false
-  const timeout = setTimeout(() => {
-    failed = true
-    void worker.terminate()
-  }, 10_000)
   try {
-    return await new Promise<boolean>((resolve) => {
-      worker.once('error', () => {
-        failed = true
-      })
-      worker.once('exit', (code) => resolve(!failed && code === 0))
-    })
-  } finally {
-    clearTimeout(timeout)
+    await runPdfParser('pdf-check', buffer, 10_000)
+    return true
+  } catch {
+    return false
   }
 }
 

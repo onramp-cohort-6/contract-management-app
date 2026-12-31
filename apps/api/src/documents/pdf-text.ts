@@ -1,4 +1,4 @@
-import { Worker } from 'node:worker_threads'
+import { runPdfParser } from './pdf-process.js'
 
 // These messages are saved with the document and shown to members, so they
 // must not include parser output or storage details.
@@ -20,11 +20,6 @@ export class ExtractionError extends Error {
   }
 }
 
-export type PdfTextInput = {
-  data: Uint8Array
-  maxPages: number
-  maxCharacters: number
-}
 export type PdfTextResult = { pages: string[] } | { failure: ExtractionFailure }
 
 const limits = {
@@ -34,40 +29,19 @@ const limits = {
 }
 
 // Returns one entry per page, in order. A page without text is an empty string.
-// Parsing runs in its own thread so a hostile or huge file can be stopped.
 export async function extractPdfText(
   data: Uint8Array,
   { timeoutMs, ...input } = limits,
 ): Promise<string[]> {
-  const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js'
-  const worker = new Worker(
-    new URL(`./pdf-text-worker.${extension}`, import.meta.url),
-    {
-      workerData: { data, ...input } satisfies PdfTextInput,
-      stdout: true,
-      stderr: true,
-      resourceLimits: { maxOldGenerationSizeMb: 512 },
-    },
-  )
-  // Discard diagnostics that may include document data.
-  worker.stdout.resume()
-  worker.stderr.resume()
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let result: PdfTextResult
   try {
-    const result = await new Promise<PdfTextResult>((resolve, reject) => {
-      timer = setTimeout(() => resolve({ failure: 'timeout' }), timeoutMs)
-      worker.once('message', resolve)
-      worker.once('error', (error) =>
-        'code' in error && error.code === 'ERR_WORKER_OUT_OF_MEMORY'
-          ? resolve({ failure: 'too_large' })
-          : reject(error),
-      )
-      worker.once('exit', () => reject(new Error('PDF text worker stopped')))
-    })
-    if ('failure' in result) throw new ExtractionError(result.failure)
-    return result.pages
-  } finally {
-    clearTimeout(timer)
-    await worker.terminate()
+    const output = await runPdfParser('pdf-text-worker', data, timeoutMs, input)
+    result = JSON.parse(output.toString('utf8'))
+  } catch (error) {
+    if (error instanceof Error && error.message === 'timeout')
+      throw new ExtractionError('timeout')
+    throw new ExtractionError('unreadable')
   }
+  if ('failure' in result) throw new ExtractionError(result.failure)
+  return result.pages
 }
