@@ -1,9 +1,10 @@
 import { fileURLToPath } from 'node:url'
-import { parentPort, workerData } from 'node:worker_threads'
+import { buffer } from 'node:stream/consumers'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import type { PdfTextInput, PdfTextResult } from './pdf-text.js'
+import type { PdfTextResult } from './pdf-text.js'
 
-const { data, maxPages, maxCharacters } = workerData as PdfTextInput
+const data = new Uint8Array(await buffer(process.stdin))
+const [maxPages, maxCharacters] = process.argv.slice(2).map(Number)
 const assets = new URL('./', import.meta.resolve('pdfjs-dist/package.json'))
 // PDF.js requires a trailing slash, also on Windows.
 const assetPath = (name: string) =>
@@ -58,4 +59,4 @@ async function readPages(): Promise<PdfTextResult> {
   }
 }
 
-parentPort?.postMessage(await readPages())
+process.stdout.write(JSON.stringify(await readPages()))

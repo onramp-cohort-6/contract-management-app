@@ -100,7 +100,9 @@ test('template PDF text extraction', async (t) => {
     return { id: template.id, versionId: template.latestVersion.id }
   }
   async function settled(id: string, versionId?: string) {
-    for (let attempt = 0; attempt < 300; attempt++) {
+    // Include parser startup and the extraction timeout on slower CI hosts.
+    const deadline = Date.now() + 75_000
+    while (Date.now() < deadline) {
       const text = await templates.text(org, viewer.id, id, versionId)
       if (['completed', 'failed'].includes(text.processingStatus)) return text
       await delay(50)
@@ -165,8 +167,8 @@ test('template PDF text extraction', async (t) => {
   })
 
   await t.test('reports a stored file that is missing', async () => {
-    const { id } = await upload(textPdf(['Lost']), unqueued)
     const missing = t.mock.method(files, 'getObject', async () => undefined)
+    const { id } = await upload(textPdf(['Lost']), unqueued)
     assert.match((await settled(id)).error ?? '', /could not be found/)
     missing.mock.restore()
   })

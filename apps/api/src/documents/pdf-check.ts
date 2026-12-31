@@ -1,6 +1,7 @@
-import { workerData } from 'node:worker_threads'
+import { buffer } from 'node:stream/consumers'
 import createQpdf from '@neslinesli93/qpdf-wasm'
 
+const data = await buffer(process.stdin)
 const qpdf = await createQpdf({
   locateFile: () =>
     import.meta.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm'),
@@ -9,7 +10,7 @@ const qpdf = await createQpdf({
 const fs = qpdf.FS as typeof qpdf.FS & {
   writeFile(path: string, bytes: Uint8Array): void
 }
-fs.writeFile('/upload.pdf', workerData as Uint8Array)
+fs.writeFile('/upload.pdf', data)
 // QPDF returns zero only for a clean check. Reject warnings and repaired files.
 process.exitCode = qpdf.callMain([
   '--check',
