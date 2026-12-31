@@ -223,6 +223,7 @@ Table template_versions {
   content_text text
   content_json jsonb
   processing_status processing_status [not null, default: 'pending']
+  extraction_attempt integer [not null, default: 1]
   error_message text
   created_by uuid [not null]
   created_at timestamptz [not null, default: `now()`]

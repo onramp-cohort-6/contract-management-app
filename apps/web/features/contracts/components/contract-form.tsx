@@ -8,10 +8,12 @@ import { type Contract, emptyContract } from '@/lib/demo-data'
 import { savePdf, validatePdf } from '@/lib/demo-documents'
 import { useWorkspace } from '@/features/workspace/workspace-provider'
 import {
-  extractFields,
+  conflictMessage,
+  extractDetails,
   EXTRACTABLE_FIELDS,
   SAMPLE_TEXT,
   type ExtractedFields,
+  type FieldConflicts,
 } from '@/features/contracts/extract-fields'
 import { Modal } from '@/components/modal'
 import {
@@ -54,6 +56,7 @@ export function ContractForm({
   const [file, setFile] = useState<File | undefined>()
   const [text, setText] = useState(initial?.text || '')
   const [extracted, setExtracted] = useState<ExtractedFields>({})
+  const [conflicts, setConflicts] = useState<FieldConflicts>({})
   const [currencyEdited, setCurrencyEdited] = useState(false)
   const [sourceError, setSourceError] = useState('')
   const [attempted, setAttempted] = useState(false)
@@ -102,8 +105,19 @@ export function ContractForm({
       focusFirstInvalid(form)
       return
     }
-    const values = method === 'manual' ? {} : extractFields(text)
+    const { fields: values, conflicts } = extractDetails(
+      method === 'manual' ? '' : text,
+    )
     setExtracted(values)
+    setConflicts(
+      Object.fromEntries(
+        Object.entries(conflicts).filter(
+          ([key]) =>
+            !c[key as keyof FieldConflicts] ||
+            (key === 'currency' && !currencyEdited && !c.value && !initial),
+        ),
+      ),
+    )
     // Fill only missing fields. A deliberate review never silently replaces edited metadata.
     setC((current) => {
       const next = { ...current }
@@ -247,6 +261,11 @@ export function ContractForm({
                       ? `${Object.keys(extracted).length} recognizable fields found. Review and confirm the prefilled values; missing fields remain editable.`
                       : 'Review or enter contract details. No values have been invented from the document.'}
                   </p>
+                  {conflictMessage(conflicts) && (
+                    <p role="status" className="mt-2 text-xs font-medium">
+                      {conflictMessage(conflicts)}
+                    </p>
+                  )}
                 </div>
                 <Button
                   type="button"

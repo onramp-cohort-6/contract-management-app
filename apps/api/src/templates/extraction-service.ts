@@ -3,7 +3,13 @@ import type { Database, Prisma } from '@pactly/database'
 import { ExtractionError, extractPdfText } from '../documents/pdf-text.js'
 import type { createStorage } from '../storage/storage-service.js'
 
-export type ExtractionTarget = { tenantId: string; versionId: string }
+// A retry starts a new attempt. Work of an earlier attempt no longer matches the
+// version, so it cannot change its status or text.
+export type ExtractionTarget = {
+  tenantId: string
+  versionId: string
+  attempt: number
+}
 
 // Deleted templates and organizations are skipped, including when the deletion
 // happens while a job is waiting or running.
@@ -21,8 +27,17 @@ export function createExtractionService(
   return {
     // Safe to repeat: only an unfinished version is processed, and its pages
     // are saved together with the completed status.
-    async process({ tenantId, versionId }: ExtractionTarget): Promise<void> {
-      const target = { ...unfinished, tenantId, id: versionId }
+    async process({
+      tenantId,
+      versionId,
+      attempt,
+    }: ExtractionTarget): Promise<void> {
+      const target = {
+        ...unfinished,
+        tenantId,
+        id: versionId,
+        extractionAttempt: attempt,
+      }
       const { count } = await db.templateDocumentVersion.updateMany({
         where: target,
         data: { processingStatus: 'processing' },
@@ -33,7 +48,7 @@ export function createExtractionService(
       const pages = await extract(await buffer(object.body))
       await db.$transaction(async (tx) => {
         // This update locks the version, so a duplicate job waits here and then
-        // finds it completed.
+        // finds it completed or retried.
         const saved = await tx.templateDocumentVersion.updateMany({
           where: target,
           data: { processingStatus: 'completed', errorMessage: null },
@@ -51,11 +66,16 @@ export function createExtractionService(
     },
 
     async fail(
-      { tenantId, versionId }: ExtractionTarget,
+      { tenantId, versionId, attempt }: ExtractionTarget,
       error?: unknown,
     ): Promise<void> {
       await db.templateDocumentVersion.updateMany({
-        where: { ...unfinished, tenantId, id: versionId },
+        where: {
+          ...unfinished,
+          tenantId,
+          id: versionId,
+          extractionAttempt: attempt,
+        },
         data: {
           processingStatus: 'failed',
           errorMessage:
@@ -71,9 +91,13 @@ export function createExtractionService(
         where: unfinished,
         orderBy: { createdAt: 'asc' },
         take: 500,
-        select: { tenantId: true, id: true },
+        select: { tenantId: true, id: true, extractionAttempt: true },
       })
-      return versions.map(({ tenantId, id }) => ({ tenantId, versionId: id }))
+      return versions.map(({ tenantId, id, extractionAttempt }) => ({
+        tenantId,
+        versionId: id,
+        attempt: extractionAttempt,
+      }))
     },
   }
 }

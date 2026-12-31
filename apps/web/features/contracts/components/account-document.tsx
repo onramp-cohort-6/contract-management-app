@@ -30,12 +30,16 @@ export function AccountDocument({
 }) {
   const query = useQuery(documentOptions(scope, request, contract.id))
   const download = useMutation({
-    mutationFn: async (filename: string) =>
+    mutationFn: async (file: { versionNumber: number; filename: string }) =>
       saveFile(
         await request((api) =>
-          api.downloadContractPdf(scope.organizationId, contract.id),
+          api.downloadContractPdf(
+            scope.organizationId,
+            contract.id,
+            file.versionNumber,
+          ),
         ),
-        filename,
+        templateFilename(file.filename, 'pdf'),
       ),
   })
   const reconciled = useRef(false)
@@ -106,9 +110,7 @@ export function AccountDocument({
             variant="outline"
             size="sm"
             disabled={download.isPending}
-            onClick={() =>
-              download.mutate(templateFilename(file.filename, 'pdf'))
-            }
+            onClick={() => download.mutate(file)}
           >
             <Download size={14} />{' '}
             {download.isPending ? 'Downloading…' : 'Download PDF'}

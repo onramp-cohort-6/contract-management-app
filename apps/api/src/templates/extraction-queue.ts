@@ -35,9 +35,12 @@ function openQueue(
   return queue
 }
 
-// The version ID is the job ID, so a version never has two jobs at once.
+// Each attempt has one job. A finished job of an earlier attempt never blocks it.
+const jobId = ({ versionId, attempt }: ExtractionTarget) =>
+  `${versionId}-${attempt}`
+
 function add(queue: ExtractionQueue, target: ExtractionTarget) {
-  return queue.add('extract', target, { jobId: target.versionId })
+  return queue.add('extract', target, { jobId: jobId(target) })
 }
 
 export function createExtractionJobs(
@@ -47,27 +50,11 @@ export function createExtractionJobs(
   const queue = openQueue(connection, settings)
   return {
     // The version is already saved as pending. If Redis is unavailable, the
-    // worker finds it later, so a lost job never fails the upload.
+    // worker finds it later, so a lost job never fails the upload or retry.
     enqueue(target: ExtractionTarget): void {
       void add(queue, target).catch(() =>
         log('template_extraction_enqueue_failed', target.versionId),
       )
-    },
-
-    // Forgets a finished job so its version can be queued again. BullMQ waits
-    // for Redis without a limit, so bound it here.
-    async reset({ versionId }: ExtractionTarget): Promise<void> {
-      let timer: ReturnType<typeof setTimeout> | undefined
-      try {
-        await Promise.race([
-          queue.remove(versionId),
-          new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error('Redis timeout')), 3000)
-          }),
-        ])
-      } finally {
-        clearTimeout(timer)
-      }
     },
 
     close: () => queue.close(),
@@ -75,7 +62,7 @@ export function createExtractionJobs(
 }
 export type ExtractionJobs = Pick<
   ReturnType<typeof createExtractionJobs>,
-  'enqueue' | 'reset'
+  'enqueue'
 >
 
 export function startExtractionWorker(
@@ -123,7 +110,7 @@ export function startExtractionWorker(
   async function recover() {
     try {
       for (const target of await service.unfinished()) {
-        const state = await queue.getJobState(target.versionId)
+        const state = await queue.getJobState(jobId(target))
         if (state === 'failed') await service.fail(target)
         else if (state === 'unknown') await add(queue, target)
       }

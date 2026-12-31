@@ -25,7 +25,12 @@ import { errorMessage } from '@/lib/api-client'
 import { validatePdf } from '@/lib/demo-documents'
 import type { AccountRequest } from '@/features/auth/session-client'
 import type { ContractScope } from '../account-queries'
-import { agreementFromPages, missingDetails } from '../agreement-text'
+import {
+  agreementFromPages,
+  agreementIssue,
+  missingDetails,
+} from '../agreement-text'
+import { conflictMessage } from '../extract-fields'
 import { AccountDocumentCard } from './account-document-card'
 import { ContractFormSteps } from './contract-form-steps'
 import { PdfPicker } from './pdf-picker'
@@ -136,8 +141,14 @@ export function AccountContractForm({
     setReading(file.name)
     try {
       const { uploadId, pages } = await uploadPdf(file)
+      const agreement = agreementFromPages(pages)
+      const issue = agreementIssue(agreement)
+      if (issue) {
+        setDocumentError(issue)
+        return
+      }
       setValue('documentUploadId', uploadId, { shouldDirty: true })
-      setValue('document', agreementFromPages(pages), { shouldDirty: true })
+      setValue('document', agreement, { shouldDirty: true })
       setMethod('write')
       setNotice(
         `Text read from ${file.name}. Check it before you save. The original PDF is kept with the contract.`,
@@ -149,22 +160,33 @@ export function AccountContractForm({
     }
   }
   // Fills empty details from new agreement text and leaves the rest alone.
+  // Returns what the user should know about it.
   const fillDetails = () => {
-    const text = JSON.stringify(document)
-    if (!agreementChanged || checkedText.current === text) return 0
-    checkedText.current = text
-    const found = missingDetails(
+    if (!agreementChanged) return ''
+    const { found, conflicts } = missingDetails(
       document,
       getValues(),
       !initial && !dirtyFields.currency,
     )
-    const keys = Object.keys(found) as (keyof typeof found)[]
+    const text = JSON.stringify(document)
+    const keys =
+      checkedText.current === text
+        ? []
+        : (Object.keys(found) as (keyof typeof found)[])
+    checkedText.current = text
     for (const key of keys)
       setValue(key, found[key]!, {
         shouldDirty: true,
         shouldValidate: isSubmitted,
       })
-    return keys.length
+    const filled = keys.length
+    return [
+      filled &&
+        `${filled} ${filled === 1 ? 'detail was' : 'details were'} found in the agreement and filled in. Review before you save.`,
+      conflictMessage(conflicts),
+    ]
+      .filter(Boolean)
+      .join(' ')
   }
   const review = (form: HTMLFormElement) => {
     if (document === undefined) {
@@ -184,12 +206,7 @@ export function AccountContractForm({
       focusFirstInvalid(form)
       return
     }
-    const filled = pending ? 0 : fillDetails()
-    setNotice(
-      filled
-        ? `${filled} ${filled === 1 ? 'detail was' : 'details were'} found in the agreement and filled in. Review before you save.`
-        : '',
-    )
+    setNotice(pending ? '' : fillDetails())
     setDocumentError('')
     setWriting(false)
   }

@@ -4,6 +4,7 @@ import helmet from 'helmet'
 import { rateLimit } from 'express-rate-limit'
 import {
   healthResponseSchema,
+  maxContractRequestBytes,
   readinessResponseSchema,
   apiErrorSchema,
 } from '@pactly/contracts'
@@ -30,6 +31,11 @@ export function createApp(
       legacyHeaders: false,
       message: { error: 'Too many requests' },
     }),
+  )
+  // Contracts carry their agreement, so they need more than other requests.
+  app.use(
+    '/organizations/:organizationId/contracts',
+    express.json({ limit: maxContractRequestBytes }),
   )
   app.use(express.json({ limit: '100kb' }))
 

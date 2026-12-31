@@ -89,13 +89,18 @@ export function contractsEndpoints(request: Request, respond: Respond) {
         contractDocumentResponseSchema,
       )
     },
-    downloadContractPdf: async (organizationId: string, contractId: string) => {
+    downloadContractPdf: async (
+      organizationId: string,
+      contractId: string,
+      versionNumber: number,
+    ) => {
       const ids = input(contractParamsSchema, { organizationId, contractId })
       const response = await respond(
         organizationPath(ids.organizationId) +
           '/contracts/' +
           ids.contractId +
-          '/document/pdf',
+          '/document/pdf?versionNumber=' +
+          versionNumber,
         'GET',
         undefined,
         fileTimeout,

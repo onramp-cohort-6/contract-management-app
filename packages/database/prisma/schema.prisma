@@ -192,24 +192,26 @@ model Template {
 
 // Content is immutable per version. Processing fields can change. The highest version is current.
 model TemplateDocumentVersion {
-  id               String                 @id @default(uuid()) @db.Uuid
-  tenantId         String                 @map("tenant_id") @db.Uuid
-  templateId       String                 @map("template_id") @db.Uuid
-  versionNumber    Int                    @map("version_number")
-  sourceType       DocumentSource         @map("source_type")
+  id                String                 @id @default(uuid()) @db.Uuid
+  tenantId          String                 @map("tenant_id") @db.Uuid
+  templateId        String                 @map("template_id") @db.Uuid
+  versionNumber     Int                    @map("version_number")
+  sourceType        DocumentSource         @map("source_type")
   /// Private RustFS object key for PDF sources. Null for pasted text.
-  storageKey       String?                @map("storage_key")
-  originalFilename String?                @map("original_filename")
-  contentText      String?                @map("content_text")
-  contentJson      Json?                  @map("content_json")
-  processingStatus ProcessingStatus       @default(pending) @map("processing_status")
-  errorMessage     String?                @map("error_message")
-  createdById      String                 @map("created_by") @db.Uuid
-  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  organization     Organization           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  template         Template               @relation(fields: [tenantId, templateId], references: [tenantId, id], onDelete: Restrict)
-  createdBy        User                   @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  pages            TemplateDocumentPage[]
+  storageKey        String?                @map("storage_key")
+  originalFilename  String?                @map("original_filename")
+  contentText       String?                @map("content_text")
+  contentJson       Json?                  @map("content_json")
+  processingStatus  ProcessingStatus       @default(pending) @map("processing_status")
+  /// Raised by every retry, so results of an earlier attempt are ignored.
+  extractionAttempt Int                    @default(1) @map("extraction_attempt")
+  errorMessage      String?                @map("error_message")
+  createdById       String                 @map("created_by") @db.Uuid
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization      Organization           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  template          Template               @relation(fields: [tenantId, templateId], references: [tenantId, id], onDelete: Restrict)
+  createdBy         User                   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  pages             TemplateDocumentPage[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, templateId, versionNumber])

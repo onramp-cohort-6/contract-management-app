@@ -8,6 +8,7 @@ import {
   contractListResponseSchema,
   contractResponseSchema,
   contractUploadResponseSchema,
+  maxAgreementLength,
   tagListResponseSchema,
   type MembershipRole,
 } from '@pactly/contracts'
@@ -374,7 +375,9 @@ test('contracts with PostgreSQL', async (t) => {
       assert.equal(
         await status(org, '/contracts', owner, 'POST', {
           ...minimal,
-          document: changed('\u20ac'.repeat(40000)),
+          document: changed('\u0001'.repeat(60000)),
+          paymentTerms: '\u0001'.repeat(5000),
+          renewalTerms: '\u0001'.repeat(5000),
         }),
         413,
       )
@@ -851,11 +854,48 @@ test('contracts with PostgreSQL', async (t) => {
     await changed.arrayBuffer()
     assert.equal((await read()).file?.versionNumber, 3)
     assert.equal(await (await request(org, path + '/pdf', viewer)).text(), next)
+    // Someone who still has the earlier version open gets the PDF they see.
+    const viewed = await request(org, path + '/pdf?versionNumber=1', viewer)
+    assert.equal(await viewed.text(), source)
+    const latest = await request(org, path + '/pdf?versionNumber=3', viewer)
+    assert.equal(await latest.text(), next)
+    // Version 2 holds edited text only.
+    for (const [version, expected] of [
+      ['2', 404],
+      ['9', 404],
+      ['0', 400],
+      ['x', 400],
+    ] as const)
+      assert.equal(
+        await status(org, `${path}/pdf?versionNumber=${version}`, viewer),
+        expected,
+      )
     const plain = await create(org)
     assert.equal(
       await status(org, `/contracts/${plain.id}/document/pdf`, owner),
       404,
     )
+  })
+  await t.test('every accepted PDF can be saved as an agreement', async () => {
+    const org = await workspace('pdf-size')
+    // Arabic needs two bytes per character, so this is over 100 KB.
+    const saved = await create(org, {
+      document: agreement('\u0639'.repeat(maxAgreementLength)),
+      notes: '\u0639'.repeat(10_000),
+    })
+    assert.equal(saved.version, 1)
+    // Line breaks between pages count toward the limit of the agreement.
+    const lines = (count: number) =>
+      Array(count).fill('a'.repeat(80)).join('\n')
+    const pages = [
+      ...Array<string>(18).fill(lines(40)),
+      lines(20) + '\n' + 'a'.repeat(78),
+    ]
+    assert.equal(pages.join('').length, maxAgreementLength)
+    const response = await sendPdf(owner, textPdf(pages), org)
+    assert.equal(response.status, 422)
+    assert.match(await response.text(), /60,000 characters/)
+    assert.equal(await db.contractUpload.count({ where: { tenantId: org } }), 0)
   })
   await t.test('unused PDFs are removed after a day', async () => {
     const org = await workspace('pdf-cleanup')
