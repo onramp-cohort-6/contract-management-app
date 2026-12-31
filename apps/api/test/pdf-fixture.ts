@@ -64,7 +64,7 @@ export function pdf(label: string, newline = '\n', streamIndex = false) {
 export const malformedPdf = '%PDF-1.7\nbody\nstartxref\n0\n%%EOF\n'
 
 // One page per entry. An empty entry is a page without text, like a scan.
-export function textPdf(pages: string[], compress = false) {
+export function textPdf(pages: string[], compress = false, streamPadding = 0) {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     `<< /Type /Pages /Kids [${pages.map((_, index) => `${4 + index * 2} 0 R`).join(' ')}] /Count ${pages.length} >>`,
@@ -77,9 +77,10 @@ export function textPdf(pages: string[], compress = false) {
     const content = text
       ? `BT /F1 12 Tf 14 TL 72 720 Td ${lines.join(' ')} ET`
       : '%'
-    const stream = compress
-      ? deflateSync(content).toString('hex') + '>'
-      : content
+    // Pad the content stream outside the text operators so the decoder
+    // expands the bytes without laying out millions of space glyphs.
+    const padded = ' '.repeat(streamPadding) + content
+    const stream = compress ? deflateSync(padded).toString('hex') + '>' : padded
     const filter = compress ? '/Filter [/ASCIIHexDecode /FlateDecode]' : ''
     objects.push(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + index * 2} 0 R >>`,
