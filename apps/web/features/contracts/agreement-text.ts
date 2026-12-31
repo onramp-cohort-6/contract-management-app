@@ -1,6 +1,15 @@
-import { documentText, richTextSchema, type RichText } from '@pactly/contracts'
+import {
+  documentText,
+  maxContractRequestBytes,
+  richTextSchema,
+  type RichText,
+} from '@pactly/contracts'
 import type { ContractMetadata } from '@/lib/demo-models'
-import { EXTRACTABLE_FIELDS, extractFields } from './extract-fields'
+import {
+  EXTRACTABLE_FIELDS,
+  extractDetails,
+  type FieldConflicts,
+} from './extract-fields'
 
 const maxParagraphs = 1000
 
@@ -27,25 +36,50 @@ export function agreementFromPages(pages: { text: string }[]): RichText {
   return { type: 'doc', content }
 }
 
+// Explains why text from a PDF could not be saved, before it is used. Contract
+// details share the request, so space is kept for them.
+export function agreementIssue(agreement: RichText) {
+  const bytes = new TextEncoder().encode(JSON.stringify(agreement)).byteLength
+  return bytes <= maxContractRequestBytes - 100 * 1024 &&
+    richTextSchema.safeParse(agreement).success
+    ? ''
+    : 'The text of this PDF is too large to save as an agreement. Upload a shorter PDF.'
+}
+
 // Finds labelled details in the agreement for fields that are still empty.
-// Values the user or an earlier save provided are never replaced.
+// Values the user or an earlier save provided are never replaced. Details that
+// contradict each other are reported instead of filled.
 export function missingDetails(
   agreement: unknown,
   current: ContractMetadata,
   currencyIsDefault = false,
-): Partial<ContractMetadata> {
+): { found: Partial<ContractMetadata>; conflicts: FieldConflicts } {
   const parsed = richTextSchema.safeParse(agreement)
-  if (!parsed.success) return {}
-  const found = extractFields(documentText(parsed.data))
+  if (!parsed.success) return { found: {}, conflicts: {} }
+  const { fields, conflicts } = extractDetails(documentText(parsed.data))
   // The API accepts plain positive amounts without separators.
-  const value = found.value?.replaceAll(',', '')
-  const usable = { ...found, value: value?.startsWith('-') ? undefined : value }
-  return Object.fromEntries(
-    EXTRACTABLE_FIELDS.filter(
-      (key) =>
-        usable[key] &&
-        (!current[key] ||
-          (key === 'currency' && currencyIsDefault && !current.value)),
-    ).map((key) => [key, usable[key]]),
-  )
+  const value = fields.value?.replaceAll(',', '')
+  const usable = {
+    ...fields,
+    value: value?.startsWith('-') ? undefined : value,
+  }
+  const isMissing = (key: keyof ContractMetadata) =>
+    !current[key] || (key === 'currency' && currencyIsDefault && !current.value)
+  const pick = <T extends object>(source: T) =>
+    Object.fromEntries(
+      EXTRACTABLE_FIELDS.filter(
+        (key) => source[key as keyof T] && isMissing(key),
+      ).map((key) => [key, source[key as keyof T]]),
+    )
+  const found: Partial<ContractMetadata> = pick(usable)
+  const open: FieldConflicts = pick(conflicts)
+  // A date from the text can also contradict one that is already entered.
+  const { effective, expiry } = { ...current, ...found }
+  if (effective && expiry && effective > expiry)
+    for (const key of ['effective', 'expiry'] as const)
+      if (found[key]) {
+        open[key] = [found[key]]
+        delete found[key]
+      }
+  return { found, conflicts: open }
 }

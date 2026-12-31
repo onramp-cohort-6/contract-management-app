@@ -2,6 +2,7 @@ import { Router, type Request } from 'express'
 import {
   contractListQuerySchema,
   contractParamsSchema,
+  contractPdfQuerySchema,
   contractUploadResponseSchema,
   createContractIntentSchema,
   createContractRequestSchema,
@@ -117,11 +118,14 @@ export function createContractRouter(
     '/:organizationId/contracts/:contractId/document/pdf',
     memberOnly,
     async (req, res) => {
+      const query = contractPdfQuerySchema.safeParse(req.query)
+      if (!query.success) throw new HttpError(400, 'Invalid document version')
       await sendFile(
         res,
         await uploads.download(
           res.locals.organization.id,
           contractId(req.params),
+          query.data.versionNumber,
         ),
       )
     },

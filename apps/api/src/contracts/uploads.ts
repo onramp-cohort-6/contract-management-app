@@ -87,12 +87,18 @@ export function createContractUploads(
       return { uploadId: id, pages }
     },
 
-    // The newest PDF stays available after later edits to the text.
-    async download(tenantId: string, contractId: string): Promise<Download> {
+    // Without a version, returns the newest PDF. It stays available after later
+    // edits to the text.
+    async download(
+      tenantId: string,
+      contractId: string,
+      versionNumber?: number,
+    ): Promise<Download> {
       const version = await db.contractDocumentVersion.findFirst({
         where: {
           tenantId,
           contractId,
+          versionNumber,
           sourceType: 'pdf',
           contract: visibleContracts(tenantId),
         },

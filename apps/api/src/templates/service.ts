@@ -168,7 +168,7 @@ export function createTemplateService(
             createdById: actorId,
           }),
       )
-      if (pdf) jobs?.enqueue({ tenantId, versionId: id })
+      if (pdf) jobs?.enqueue({ tenantId, versionId: id, attempt: 1 })
       return saved
     } catch (error) {
       if (files) await discardUpload(files, tenantId, id)
@@ -293,7 +293,7 @@ export function createTemplateService(
       }
     },
 
-    // Queues the latest PDF again after a failure.
+    // Queues the latest PDF again after a failure, as a new attempt.
     async retryExtraction(
       tenantId: string,
       actorId: string,
@@ -304,34 +304,33 @@ export function createTemplateService(
       } = await findVersion(tenantId, actorId, templateId)
       if (version?.sourceType !== 'pdf')
         throw new HttpError(404, 'Template PDF not found')
-      if (version.processingStatus !== 'failed')
-        throw new HttpError(409, 'Text extraction has not failed')
-      const target = { tenantId, versionId: version.id }
-      // Remove the failed job first. While it exists, the worker would mark
-      // the version as failed again.
-      try {
-        if (!jobs) throw new Error('No extraction queue')
-        await jobs.reset(target)
-      } catch {
-        throw new HttpError(503, 'Text extraction is not available')
-      }
-      await withOrganizationRole(
+      const [retried] = await withOrganizationRole(
         db,
         tenantId,
         actorId,
         { roles: templateWriters, lock: 'share' },
         (tx) =>
-          tx.templateDocumentVersion.updateMany({
+          tx.templateDocumentVersion.updateManyAndReturn({
             where: {
               tenantId,
               id: version.id,
               processingStatus: 'failed',
               template: { deletedAt: null },
             },
-            data: { processingStatus: 'pending', errorMessage: null },
+            data: {
+              processingStatus: 'pending',
+              errorMessage: null,
+              extractionAttempt: { increment: 1 },
+            },
+            select: { extractionAttempt: true },
           }),
       )
-      jobs.enqueue(target)
+      if (!retried) throw new HttpError(409, 'Text extraction has not failed')
+      jobs?.enqueue({
+        tenantId,
+        versionId: version.id,
+        attempt: retried.extractionAttempt,
+      })
     },
 
     create(

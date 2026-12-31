@@ -15,15 +15,104 @@ export const EXTRACTABLE_FIELDS = [
 export type ExtractedFields = Partial<
   Pick<Contract, (typeof EXTRACTABLE_FIELDS)[number]>
 >
+// Contradicting values found for a field, as written in the text.
+export type FieldConflicts = Partial<
+  Record<(typeof EXTRACTABLE_FIELDS)[number], string[]>
+>
+
+const conflictLabels: Record<keyof FieldConflicts & string, string> = {
+  title: 'Contract title',
+  counterparty: 'Counterparty',
+  effective: 'Effective date',
+  expiry: 'Expiry date',
+  value: 'Contract value',
+  currency: 'Currency',
+  payment: 'Payment terms',
+  renewal: 'Renewal terms',
+}
+
+export function conflictMessage(conflicts: FieldConflicts) {
+  const fields = EXTRACTABLE_FIELDS.flatMap((key) => {
+    const values = conflicts[key]
+    if (!values?.length) return []
+    const shown = values
+      .slice(0, 3)
+      .map((value) => (value.length > 40 ? value.slice(0, 40) + '…' : value))
+    if (values.length > 3) shown.push('…')
+    return `${conflictLabels[key]} (${shown.join(' / ')})`
+  })
+  return fields.length
+    ? `The agreement has conflicting values, so these were not filled in: ${fields.join(', ')}. Check the agreement and enter the correct ones.`
+    : ''
+}
+
+// Accepts a detail only if every mention of it agrees. A mention that cannot be
+// read counts as different when it holds a number.
+function agreed(
+  mentions: string[],
+  read: (mention: string) => string | undefined,
+) {
+  const values = new Map<string, string>()
+  for (const mention of mentions) {
+    const value = read(mention)
+    const key = value ?? (/\d/.test(mention) ? 'unread ' + mention : undefined)
+    if (key && !values.has(key)) values.set(key, mention)
+  }
+  return values.size > 1
+    ? { conflict: [...values.values()] }
+    : { value: mentions.map(read).find(Boolean) }
+}
+
+function readDate(mention: string) {
+  const date = mention.match(/^\d{4}-\d{2}-\d{2}\b/)?.[0]
+  return date && validDate(date) ? date : undefined
+}
+
+function readAmount(amount: string) {
+  const [, sign, prefix, digits, suffix] =
+    amount.match(
+      /^(-)?\s*(USD|EUR|GBP|CAD|LBP|\$|€|£)?\s*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)\s*(USD|EUR|GBP|CAD|LBP|\$|€|£)?$/i,
+    ) ?? []
+  const value =
+    digits && !(sign && digits.startsWith('-'))
+      ? `${sign ?? ''}${digits}`
+      : undefined
+  const tokens = value ? [prefix, suffix].filter(Boolean) : []
+  const amountCodes = value
+    ? tokens.filter((token) => /^(USD|EUR|GBP|CAD|LBP)$/i.test(token))
+    : (amount.match(/\b(USD|EUR|GBP|CAD|LBP)\b/gi) ?? [])
+  const codes = new Set(amountCodes.map((code) => code.toUpperCase()))
+  const symbols = new Set(
+    tokens.filter((token) => token === '€' || token === '£' || token === '$'),
+  )
+  const symbol = symbols.size === 1 ? [...symbols][0] : undefined
+  const symbolCurrency =
+    symbol === '€' ? 'EUR' : symbol === '£' ? 'GBP' : undefined
+  const currency =
+    codes.size === 1
+      ? [...codes][0]
+      : codes.size === 0
+        ? symbolCurrency
+        : undefined
+  return { value, currency }
+}
+
+export const extractFields = (text: string) => extractDetails(text).fields
+
 // Match explicit fields in pasted text without inferring missing values.
-export function extractFields(text: string): ExtractedFields {
+export function extractDetails(text: string): {
+  fields: ExtractedFields
+  conflicts: FieldConflicts
+} {
   const lines = text
     .split(/\r?\n/)
     .map((s) => s.trim())
     .filter(Boolean)
-  const field = (pattern: RegExp) =>
-    lines.map((line) => line.match(pattern)?.[1]?.trim()).find(Boolean)
+  const mentions = (pattern: RegExp) =>
+    lines.flatMap((line) => line.match(pattern)?.[1]?.trim() || [])
+  const field = (pattern: RegExp) => mentions(pattern)[0]
   const result: ExtractedFields = {}
+  const conflicts: FieldConflicts = {}
   const title =
     field(/^(?:contract title|agreement title|title)\s*:\s*(.+)$/i) ||
     (lines[0] &&
@@ -36,49 +125,56 @@ export function extractFields(text: string): ExtractedFields {
   const counterparty =
     field(/^(?:counterparty|client|vendor)\s*:\s*(.+)$/i) ||
     text.match(/entered into by and between (.+?) and the organization/i)?.[1]
-  const effective = field(
-    /^(?:effective|start) date\s*:\s*(\d{4}-\d{2}-\d{2})\b/i,
+  const effective = agreed(
+    mentions(/^(?:effective|start) date\s*:\s*(.+)$/i),
+    readDate,
   )
-  const expiry = field(
-    /^(?:expiry|expiration|end) date\s*:\s*(\d{4}-\d{2}-\d{2})\b/i,
+  const expiry = agreed(
+    mentions(/^(?:expiry|expiration|end) date\s*:\s*(.+)$/i),
+    readDate,
   )
-  const amount = field(/^(?:contract value|total value|amount)\s*:\s*(.+)$/i)
-  const [, sign, prefix, digits, suffix] =
-    amount?.match(
-      /^(-)?\s*(USD|EUR|GBP|CAD|LBP|\$|€|£)?\s*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)\s*(USD|EUR|GBP|CAD|LBP|\$|€|£)?$/i,
-    ) ?? []
-  const value =
-    digits && !(sign && digits.startsWith('-'))
-      ? `${sign ?? ''}${digits}`
-      : undefined
-  const tokens = value ? [prefix, suffix].filter(Boolean) : []
-  const amountCodes = value
-    ? tokens.filter((token) => /^(USD|EUR|GBP|CAD|LBP)$/i.test(token))
-    : (amount?.match(/\b(USD|EUR|GBP|CAD|LBP)\b/gi) ?? [])
-  const codes = new Set(amountCodes.map((code) => code.toUpperCase()))
-  const symbols = new Set(
-    tokens.filter((token) => token === '€' || token === '£' || token === '$'),
+  const amounts = [
+    ...new Set(mentions(/^(?:contract value|total value|amount)\s*:\s*(.+)$/i)),
+  ]
+  // The same amount can be written with or without separators and decimals.
+  const same = agreed(amounts, (amount) => {
+    const value = readAmount(amount).value
+    return value && String(Number(value.replaceAll(',', '')))
+  })
+  const value = {
+    conflict: same.conflict,
+    value: amounts.map((amount) => readAmount(amount).value).find(Boolean),
+  }
+  const amountCurrencies = new Set(
+    amounts.flatMap((amount) => readAmount(amount).currency ?? []),
   )
-  const symbol = symbols.size === 1 ? [...symbols][0] : undefined
-  const symbolCurrency =
-    symbol === '€' ? 'EUR' : symbol === '£' ? 'GBP' : undefined
-  const currency =
-    field(/^currency\s*:\s*(USD|EUR|GBP|CAD|LBP)\b/i) ||
-    (codes.size === 1
-      ? [...codes][0]
-      : codes.size === 0
-        ? symbolCurrency
-        : undefined)
+  const currency = agreed(
+    mentions(/^currency\s*:\s*(USD|EUR|GBP|CAD|LBP)\b/i),
+    (code) => code.toUpperCase(),
+  )
   const payment = field(/^payment terms?\s*:\s*(.+)$/i)
   const renewal = field(/^renewal(?: terms?| clause)?\s*:\s*(.+)$/i)
   if (title) result.title = title
   if (counterparty) result.counterparty = counterparty
-  if (effective && validDate(effective)) result.effective = effective
-  if (expiry && validDate(expiry)) result.expiry = expiry
-  if (value) result.value = value
-  if (currency) result.currency = currency.toUpperCase()
+  if (effective.conflict) conflicts.effective = effective.conflict
+  if (expiry.conflict) conflicts.expiry = expiry.conflict
+  if (effective.value && expiry.value && effective.value > expiry.value) {
+    conflicts.effective = [effective.value]
+    conflicts.expiry = [expiry.value]
+  } else {
+    if (effective.value) result.effective = effective.value
+    if (expiry.value) result.expiry = expiry.value
+  }
+  // An amount is only certain together with its currency.
+  if (value.conflict || amountCurrencies.size > 1) conflicts.value = amounts
+  else if (currency.conflict && value.value) conflicts.value = [value.value]
+  else if (value.value) result.value = value.value
+  if (currency.conflict) conflicts.currency = currency.conflict
+  else if (currency.value) result.currency = currency.value
+  else if (amountCurrencies.size === 1)
+    result.currency = [...amountCurrencies][0]
   if (payment) result.payment = payment
   if (renewal) result.renewal = renewal
-  return result
+  return { fields: result, conflicts }
 }
 export const SAMPLE_TEXT = `Contract title: Software Services Agreement\nCounterparty: Cedar Digital\nEffective date: 2027-01-01\nExpiry date: 2027-12-31\nContract value: 150000000 LBP\nPayment terms: Net 30 days after receipt of invoice.\nRenewal terms: Renewal requires written agreement by both parties.`

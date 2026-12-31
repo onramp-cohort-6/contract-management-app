@@ -221,12 +221,12 @@ test('template PDF text extraction', async (t) => {
     const deleted = await upload(textPdf(['Deleted']))
     const repeated = await upload(textPdf(['Once']))
     await templates.remove(org, owner.id, deleted.id, 1)
-    const target = { tenantId: org, versionId: repeated.versionId }
+    const target = { tenantId: org, versionId: repeated.versionId, attempt: 1 }
     await Promise.all([service.process(target), service.process(target)])
     await service.process(target)
-    await service.process({ tenantId: org, versionId: deleted.versionId })
+    await service.process({ ...target, versionId: deleted.versionId })
     // A job that names another organization finds nothing.
-    await service.process({ tenantId: otherOrg, versionId: repeated.versionId })
+    await service.process({ ...target, tenantId: otherOrg })
     // A late failure must not replace a completed result.
     await service.fail(target)
     assert.equal((await settled(repeated.id)).pages.length, 1)
@@ -237,6 +237,42 @@ test('template PDF text extraction', async (t) => {
       0,
     )
     worker = start()
+  })
+
+  await t.test('ignores an earlier attempt after a retry', async () => {
+    await worker.close()
+    const { id, versionId } = await upload(textPdf(['Second try']), unqueued)
+    const first = { tenantId: org, versionId, attempt: 1 }
+    const status = async () =>
+      (await templates.text(org, viewer.id, id)).processingStatus
+
+    // The first attempt is still reading the file when it is given up on.
+    let resume = () => {}
+    const paused = new Promise<void>((resolve) => (resume = resolve))
+    const slow = createExtractionService(db, storage, async () => {
+      await paused
+      return ['From the first attempt']
+    }).process(first)
+    while ((await status()) !== 'processing') await delay(10)
+    await service.fail(first)
+    // Without a queue, the retry waits for the worker to find it.
+    await unqueued.retryExtraction(org, owner.id, id)
+    await service.fail(first)
+    assert.equal(await status(), 'pending')
+    resume()
+    await slow
+    await service.process(first)
+    assert.equal(await status(), 'pending')
+
+    worker = start()
+    const text = await settled(id)
+    assert.equal(text.processingStatus, 'completed')
+    assert.deepEqual(text.pages, [{ pageNumber: 1, text: 'Second try' }])
+    const { extractionAttempt } =
+      await db.templateDocumentVersion.findUniqueOrThrow({
+        where: { id: versionId },
+      })
+    assert.equal(extractionAttempt, 2)
   })
 
   await t.test('keeps text inside the organization', async () => {

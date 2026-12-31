@@ -1,3 +1,4 @@
+import { maxContractRequestBytes } from '@pactly/contracts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
@@ -103,6 +104,17 @@ function storage(t: TestContext) {
   return entries
 }
 
+// Control characters take six bytes each in JSON.
+const longDocument = {
+  type: 'doc',
+  content: [
+    {
+      type: 'paragraph',
+      content: [{ type: 'text', text: '\u0004'.repeat(51_100) }],
+    },
+  ],
+}
+
 test('creation checks UTF-8 JSON bytes including the request ID before reserving an intent', async (t) => {
   const entries = storage(t)
   const sent: string[] = []
@@ -117,22 +129,24 @@ test('creation checks UTF-8 JSON bytes including the request ID before reserving
         ...fields,
         payment: '\u0001'.repeat(5000),
         renewal: '\u0002'.repeat(5000),
+        document: longDocument,
         notes,
       }),
     })
-  const limit = 100 * 1024
+  const limit = maxContractRequestBytes
   const prefix = '€'.repeat(1500) + '"'.repeat(800) + '\u0003'.repeat(5800)
   const payload = accountFormSchema.parse({
     ...fields,
     payment: '\u0001'.repeat(5000),
     renewal: '\u0002'.repeat(5000),
+    document: longDocument,
     notes: prefix,
   })
   const padding =
     limit -
     Buffer.byteLength(JSON.stringify({ ...payload, requestId: randomUUID() }))
   const notes = prefix + 'x'.repeat(padding)
-  await assert.rejects(create(notes + 'x'), /100 KB.*Shorten/)
+  await assert.rejects(create(notes + 'x'), /400 KB.*Shorten/)
   assert.equal(entries.size, 0)
   assert.equal(sent.length, 0)
   await create(notes)
@@ -496,9 +510,10 @@ test('edit size includes the version and escaped UTF-8 bytes', async () => {
     ...fields,
     renewal: '\u0001'.repeat(5000),
     payment: '\u0002'.repeat(5000),
+    document: longDocument,
     notes: '\u0003'.repeat(6300) + '\u20ac'.repeat(1000),
   })
-  const limit = 102400
+  const limit = maxContractRequestBytes
   const padding =
     limit -
     Buffer.byteLength(JSON.stringify({ ...payload, version: record.version }))
@@ -514,7 +529,7 @@ test('edit size includes the version and escaped UTF-8 bytes', async () => {
       original: record,
       values: { ...payload, notes },
     })
-  await assert.rejects(edit(notes + 'x'), /100 KB/)
+  await assert.rejects(edit(notes + 'x'), /400 KB/)
   assert.equal(sent.length, 0)
   await edit(notes)
   assert.equal(Buffer.byteLength(sent[0]), limit)
@@ -625,12 +640,14 @@ test('document creation retries preserve the exact formatting and request ID', a
   assert.equal(entries.size, 0)
   const large = accountFormSchema.parse({
     ...fields,
+    payment: '\u0001'.repeat(5000),
+    renewal: '\u0001'.repeat(5000),
     document: {
       type: 'doc',
       content: [
         {
           type: 'paragraph',
-          content: [{ type: 'text', text: '\u20ac'.repeat(40000) }],
+          content: [{ type: 'text', text: '\u0001'.repeat(60000) }],
         },
       ],
     },
@@ -640,7 +657,7 @@ test('document creation retries preserve the exact formatting and request ID', a
       type: 'create',
       values: large,
     }),
-    /100 KB/,
+    /400 KB/,
   )
   assert.equal(entries.size, 0)
   t.mock.method(sessionStorage, 'setItem', () => {

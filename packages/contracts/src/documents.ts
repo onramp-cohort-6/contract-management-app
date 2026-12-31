@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { persistedText } from './common.js'
 
 export const maxAgreementLength = 60_000
+// Fits an agreement of that length in any language with its contract details.
+export const maxContractRequestBytes = 400 * 1024
 const maxTextLength = maxAgreementLength
 const textLimitMessage = 'Keep the agreement to 60,000 characters or fewer.'
 
@@ -117,6 +119,11 @@ export const contractUploadResponseSchema = z.object({
   pages: z.array(
     z.object({ pageNumber: z.int().positive(), text: z.string() }),
   ),
+})
+
+// Names the PDF a member is looking at, so a later replacement is not sent instead.
+export const contractPdfQuerySchema = z.strictObject({
+  versionNumber: z.coerce.number().int().positive().max(2147483647).optional(),
 })
 
 export const contractDocumentResponseSchema = z.object({

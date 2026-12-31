@@ -3,8 +3,13 @@ import { test } from 'node:test'
 import { documentText, richTextSchema } from '@pactly/contracts'
 import {
   agreementFromPages,
+  agreementIssue,
   missingDetails,
 } from '../features/contracts/agreement-text'
+import {
+  conflictMessage,
+  extractDetails,
+} from '../features/contracts/extract-fields'
 import { contractDefaults } from '../features/contracts/account-form'
 import { createApiClient } from '../lib/api-client'
 
@@ -32,9 +37,9 @@ test('agreement text fills empty details and keeps existing ones', () => {
     effective: '2027-01-01',
     value: '1250.50',
   }
-  assert.deepEqual(missingDetails(agreement, empty), found)
+  assert.deepEqual(missingDetails(agreement, empty), { found, conflicts: {} })
   // A new form starts with a default currency that nobody chose.
-  assert.deepEqual(missingDetails(agreement, empty, true), {
+  assert.deepEqual(missingDetails(agreement, empty, true).found, {
     ...found,
     currency: 'EUR',
   })
@@ -43,10 +48,86 @@ test('agreement text fills empty details and keeps existing ones', () => {
       agreement,
       { ...empty, title: 'Mine', counterparty: 'Mine', value: '1' },
       true,
-    ),
+    ).found,
     { effective: '2027-01-01' },
   )
-  assert.deepEqual(missingDetails(undefined, empty), {})
+  assert.deepEqual(missingDetails(undefined, empty).found, {})
+})
+
+test('conflicting dates and amounts are reported instead of filled', () => {
+  const cases = [
+    // Repeating the same value is not a conflict.
+    [
+      'Effective date: 2027-01-01\nStart date: 2027-01-01\nAmount: 1,000 EUR\nTotal value: 1000.00',
+      { effective: '2027-01-01', value: '1,000', currency: 'EUR' },
+      {},
+    ],
+    [
+      'Effective date: 2027-01-01\nStart date: 2027-02-01\nEnd date: 2027-12-31',
+      { expiry: '2027-12-31' },
+      { effective: ['2027-01-01', '2027-02-01'] },
+    ],
+    // A second date that cannot be read may be a different one.
+    [
+      'End date: 2027-12-31\nExpiry date: 31 March 2028',
+      {},
+      { expiry: ['2027-12-31', '31 March 2028'] },
+    ],
+    [
+      'Start date: 2027-12-31\nEnd date: 2027-01-01',
+      {},
+      { effective: ['2027-12-31'], expiry: ['2027-01-01'] },
+    ],
+    [
+      'Amount: 10,000 EUR\nContract value: 12,000 EUR',
+      { currency: 'EUR' },
+      { value: ['10,000 EUR', '12,000 EUR'] },
+    ],
+    [
+      'Amount: 500 EUR\nContract value: 500 USD',
+      {},
+      { value: ['500 EUR', '500 USD'] },
+    ],
+    [
+      'Currency: EUR\nCurrency: USD\nAmount: 500',
+      {},
+      { value: ['500'], currency: ['EUR', 'USD'] },
+    ],
+  ] as const
+  for (const [text, fields, conflicts] of cases)
+    assert.deepEqual(extractDetails(text), { fields, conflicts }, text)
+  assert.match(
+    conflictMessage({ value: ['10', '12'] }),
+    /not filled in: Contract value \(10 \/ 12\)/,
+  )
+  assert.equal(conflictMessage({}), '')
+
+  const pages = [{ text: 'End date: 2027-01-01\nAmount: 10\nTotal value: 12' }]
+  const current = { ...contractDefaults(), effective: '2027-06-01' }
+  // The end date contradicts the start date that is already entered.
+  assert.deepEqual(missingDetails(agreementFromPages(pages), current), {
+    found: {},
+    conflicts: { expiry: ['2027-01-01'], value: ['10', '12'] },
+  })
+  // Nothing is reported for details the user already entered.
+  assert.deepEqual(
+    missingDetails(agreementFromPages(pages), {
+      ...current,
+      expiry: '2027-12-31',
+      value: '12',
+    }),
+    { found: {}, conflicts: {} },
+  )
+})
+
+test('text that could not be saved is refused before it is used', () => {
+  const arabic = 'عقد خدمات بين الطرفين\n'.repeat(2700)
+  assert.ok(Buffer.byteLength(arabic) > 100 * 1024)
+  assert.equal(agreementIssue(agreementFromPages([{ text: arabic }])), '')
+  // Thousands of tiny lines need far more space than their text.
+  const lines = agreementFromPages([{ text: 'a\n'.repeat(29_000) }])
+  assert.match(agreementIssue(lines), /too large to save/)
+  assert.match(agreementIssue(agreementFromPages([])), /too large to save/)
 })
 
 test('a PDF is sent to the workspace and can be downloaded', async () => {
@@ -59,6 +140,7 @@ test('a PDF is sent to the workspace and can be downloaded', async () => {
         new URL(String(url)).pathname,
         `/organizations/${organizationId}/contracts/${uploadId}/document/pdf`,
       )
+      assert.equal(new URL(String(url)).search, '?versionNumber=2')
       return new Response('%PDF-')
     }
     assert.equal(
@@ -74,6 +156,6 @@ test('a PDF is sent to the workspace and can be downloaded', async () => {
     uploadId,
     pages,
   })
-  const saved = await api.downloadContractPdf(organizationId, uploadId)
+  const saved = await api.downloadContractPdf(organizationId, uploadId, 2)
   assert.equal(await saved.text(), '%PDF-')
 })

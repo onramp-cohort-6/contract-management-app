@@ -1,5 +1,6 @@
 import {
   createContractIntentSchema,
+  maxContractRequestBytes,
   type CreateContractIntent,
   type CreateContractRequest,
   type ContractRecord,
@@ -9,13 +10,11 @@ import {
 import type { AccountRequest } from '@/features/auth/session-client'
 import { ApiError, errorMessage } from '@/lib/api-client'
 
-// Match the Express JSON parser's 100kb limit in apps/api/src/app.ts.
-const maxJsonBytes = 100 * 1024
-
+// The API rejects larger requests.
 function checkRequestSize(body: string) {
-  if (new TextEncoder().encode(body).byteLength > maxJsonBytes)
+  if (new TextEncoder().encode(body).byteLength > maxContractRequestBytes)
     throw new ApiError(
-      'This contract exceeds the 100 KB request limit. Shorten the agreement, notes or terms and try again.',
+      'This contract exceeds the 400 KB request limit. Shorten the agreement, notes or terms and try again.',
       413,
     )
 }
