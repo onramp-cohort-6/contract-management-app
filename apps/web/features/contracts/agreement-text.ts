@@ -56,7 +56,7 @@ export function missingDetails(
 ): { found: Partial<ContractMetadata>; conflicts: FieldConflicts } {
   const parsed = richTextSchema.safeParse(agreement)
   if (!parsed.success) return { found: {}, conflicts: {} }
-  const { fields, conflicts } = extractDetails(documentText(parsed.data))
+  const { fields, conflicts } = extractDetails(documentText(parsed.data), true)
   // The API accepts plain positive amounts without separators.
   const value = fields.value?.replaceAll(',', '')
   const usable = {
@@ -72,13 +72,24 @@ export function missingDetails(
       ).map((key) => [key, source[key as keyof T]]),
     )
   const found: Partial<ContractMetadata> = pick(usable)
-  const open: FieldConflicts = pick(conflicts)
+  const open: FieldConflicts = { ...conflicts }
+  if (
+    found.value &&
+    fields.currency &&
+    current.currency &&
+    !isMissing('currency') &&
+    current.currency !== fields.currency
+  ) {
+    open.currency = [current.currency, fields.currency]
+    open.value = [found.value]
+    delete found.value
+  }
   // A date from the text can also contradict one that is already entered.
-  const { effective, expiry } = { ...current, ...found }
+  const { effective, expiry } = { ...current, ...fields }
   if (effective && expiry && effective > expiry)
     for (const key of ['effective', 'expiry'] as const)
-      if (found[key]) {
-        open[key] = [found[key]]
+      if (fields[key]) {
+        open[key] = [fields[key]]
         delete found[key]
       }
   return { found, conflicts: open }

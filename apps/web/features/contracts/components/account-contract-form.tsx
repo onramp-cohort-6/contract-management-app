@@ -183,7 +183,7 @@ export function AccountContractForm({
     return [
       filled &&
         `${filled} ${filled === 1 ? 'detail was' : 'details were'} found in the agreement and filled in. Review before you save.`,
-      conflictMessage(conflicts),
+      conflictMessage(conflicts, true),
     ]
       .filter(Boolean)
       .join(' ')

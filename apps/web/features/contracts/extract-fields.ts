@@ -31,7 +31,10 @@ const conflictLabels: Record<keyof FieldConflicts & string, string> = {
   renewal: 'Renewal terms',
 }
 
-export function conflictMessage(conflicts: FieldConflicts) {
+export function conflictMessage(
+  conflicts: FieldConflicts,
+  reviewExisting = false,
+) {
   const fields = EXTRACTABLE_FIELDS.flatMap((key) => {
     const values = conflicts[key]
     if (!values?.length) return []
@@ -41,6 +44,8 @@ export function conflictMessage(conflicts: FieldConflicts) {
     if (values.length > 3) shown.push('…')
     return `${conflictLabels[key]} (${shown.join(' / ')})`
   })
+  if (reviewExisting && fields.length)
+    return `The agreement has conflicting values: ${fields.join(', ')}. Review any previously filled details and enter the correct values.`
   return fields.length
     ? `The agreement has conflicting values, so these were not filled in: ${fields.join(', ')}. Check the agreement and enter the correct ones.`
     : ''
@@ -68,13 +73,15 @@ function readDate(mention: string) {
   return date && validDate(date) ? date : undefined
 }
 
-function readAmount(amount: string) {
+function readAmount(amount: string, reviewAgreement: boolean) {
   const [, sign, prefix, digits, suffix] =
     amount.match(
-      /^(-)?\s*(USD|EUR|GBP|CAD|LBP|\$|€|£)?\s*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)\s*(USD|EUR|GBP|CAD|LBP|\$|€|£)?$/i,
+      /^(-)?\s*(USD|EUR|GBP|CAD|LBP|\$|€|£)?\s*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,4})?)\s*(USD|EUR|GBP|CAD|LBP|\$|€|£)?$/i,
     ) ?? []
   const value =
-    digits && !(sign && digits.startsWith('-'))
+    digits &&
+    (reviewAgreement || (digits.split('.')[1]?.length ?? 0) <= 2) &&
+    !(sign && digits.startsWith('-'))
       ? `${sign ?? ''}${digits}`
       : undefined
   const tokens = value ? [prefix, suffix].filter(Boolean) : []
@@ -100,7 +107,10 @@ function readAmount(amount: string) {
 export const extractFields = (text: string) => extractDetails(text).fields
 
 // Match explicit fields in pasted text without inferring missing values.
-export function extractDetails(text: string): {
+export function extractDetails(
+  text: string,
+  reviewAgreement = false,
+): {
   fields: ExtractedFields
   conflicts: FieldConflicts
 } {
@@ -125,33 +135,66 @@ export function extractDetails(text: string): {
   const counterparty =
     field(/^(?:counterparty|client|vendor)\s*:\s*(.+)$/i) ||
     text.match(/entered into by and between (.+?) and the organization/i)?.[1]
-  const effective = agreed(
-    mentions(/^(?:effective|start) date\s*:\s*(.+)$/i),
-    readDate,
-  )
-  const expiry = agreed(
-    mentions(/^(?:expiry|expiration|end) date\s*:\s*(.+)$/i),
-    readDate,
-  )
+  const dates = (pattern: RegExp) => {
+    const labels = mentions(pattern)
+    const result = agreed(labels, readDate)
+    if (!reviewAgreement) return result
+    const ambiguous = labels.some(
+      (label) =>
+        /\d/.test(label) &&
+        (!readDate(label) || !/^\d{4}-\d{2}-\d{2}$/.test(label)),
+    )
+    return ambiguous ? { conflict: labels } : result
+  }
+  const effective = dates(/^(?:effective|start) date\s*:\s*(.+)$/i)
+  const expiry = dates(/^(?:expiry|expiration|end) date\s*:\s*(.+)$/i)
   const amounts = [
     ...new Set(mentions(/^(?:contract value|total value|amount)\s*:\s*(.+)$/i)),
   ]
   // The same amount can be written with or without separators and decimals.
   const same = agreed(amounts, (amount) => {
-    const value = readAmount(amount).value
-    return value && String(Number(value.replaceAll(',', '')))
+    const value = readAmount(amount, reviewAgreement).value
+    if (!value) return
+    const [whole, fraction = ''] = value
+      .replaceAll(',', '')
+      .replace(/^-/, '')
+      .split('.')
+    const integer = whole.replace(/^0+(?=\d)/, '')
+    const decimals = fraction.replace(/0+$/, '')
+    const sign =
+      value.startsWith('-') && (integer !== '0' || decimals) ? '-' : ''
+    return `${sign}${integer}.${decimals}`
   })
   const value = {
     conflict: same.conflict,
-    value: amounts.map((amount) => readAmount(amount).value).find(Boolean),
+    value: amounts
+      .map((amount) => readAmount(amount, reviewAgreement).value)
+      .find(Boolean),
   }
   const amountCurrencies = new Set(
-    amounts.flatMap((amount) => readAmount(amount).currency ?? []),
+    amounts.flatMap(
+      (amount) => readAmount(amount, reviewAgreement).currency ?? [],
+    ),
   )
   const currency = agreed(
     mentions(/^currency\s*:\s*(USD|EUR|GBP|CAD|LBP)\b/i),
     (code) => code.toUpperCase(),
   )
+  if (reviewAgreement) {
+    const declared = mentions(/^currency\s*:\s*(.+)$/i)
+    const currencies = new Set(
+      [...declared, ...amounts].flatMap((line) =>
+        (line.match(/\b(USD|EUR|GBP|CAD|LBP)\b/gi) ?? []).map((code) =>
+          code.toUpperCase(),
+        ),
+      ),
+    )
+    for (const code of amountCurrencies) currencies.add(code)
+    if (currencies.size > 1) {
+      conflicts.currency = [...currencies]
+      if (amounts.length) conflicts.value = amounts
+    }
+  }
   const payment = field(/^payment terms?\s*:\s*(.+)$/i)
   const renewal = field(/^renewal(?: terms?| clause)?\s*:\s*(.+)$/i)
   if (title) result.title = title
@@ -166,12 +209,14 @@ export function extractDetails(text: string): {
     if (expiry.value) result.expiry = expiry.value
   }
   // An amount is only certain together with its currency.
-  if (value.conflict || amountCurrencies.size > 1) conflicts.value = amounts
+  if (conflicts.value || value.conflict || amountCurrencies.size > 1)
+    conflicts.value = amounts
   else if (currency.conflict && value.value) conflicts.value = [value.value]
   else if (value.value) result.value = value.value
   if (currency.conflict) conflicts.currency = currency.conflict
-  else if (currency.value) result.currency = currency.value
-  else if (amountCurrencies.size === 1)
+  else if (!conflicts.currency && currency.value)
+    result.currency = currency.value
+  else if (!conflicts.currency && amountCurrencies.size === 1)
     result.currency = [...amountCurrencies][0]
   if (payment) result.payment = payment
   if (renewal) result.renewal = renewal
