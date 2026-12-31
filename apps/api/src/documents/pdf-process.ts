@@ -73,9 +73,29 @@ export function runPdfParser(
       if (size > 16 * MiB) stop(new Error('too_large'))
       else output.push(chunk)
     })
-    child.once('close', (code) => {
+    child.once('close', (code, signal) => {
       clearTimeout(timer)
       controller.abort()
+      if (failure || code !== 0) {
+        // Never log parser output, exception text or document data.
+        const reason =
+          failure?.message === 'timeout'
+            ? 'timeout'
+            : failure?.message === 'too_large'
+              ? 'output_limit'
+              : failure
+                ? 'launch_or_io'
+                : 'parser_exit'
+        process.stderr.write(
+          JSON.stringify({
+            event: 'pdf_parser_failed',
+            parser,
+            reason,
+            code,
+            signal,
+          }) + '\n',
+        )
+      }
       if (failure) reject(failure)
       else if (code !== 0) reject(new Error('PDF parser failed'))
       else resolve(Buffer.concat(output))

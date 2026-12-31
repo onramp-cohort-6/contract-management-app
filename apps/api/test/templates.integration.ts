@@ -439,7 +439,7 @@ test('templates with PostgreSQL and RustFS', async (t) => {
         pdfForm(content, 'Accord Montréal.pdf'),
         editor.cookie,
       )
-      assert.equal(response.status, 201)
+      assert.equal(response.status, 201, await response.clone().text())
       const json: unknown = await response.json()
       const { template } = templateResponseSchema.parse(json)
       // The parsed shape has no storage key, so equality proves none leaked.

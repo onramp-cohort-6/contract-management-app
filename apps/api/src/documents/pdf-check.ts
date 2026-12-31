@@ -1,7 +1,10 @@
-import { buffer } from 'node:stream/consumers'
 import createQpdf from '@neslinesli93/qpdf-wasm'
 
-const data = await buffer(process.stdin)
+// Avoid the intermediate Blob and ArrayBuffer copies for full-size uploads.
+const chunks: Buffer[] = []
+for await (const chunk of process.stdin) chunks.push(chunk)
+const data = Buffer.concat(chunks)
+chunks.length = 0
 const qpdf = await createQpdf({
   locateFile: () =>
     import.meta.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm'),
