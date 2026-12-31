@@ -43,6 +43,7 @@ export function AccountContractForm({
   initial,
   initialDocument,
   pending,
+  recovered,
   onSave,
   onClose,
   error,
@@ -58,6 +59,7 @@ export function AccountContractForm({
   initial?: ContractRecord
   initialDocument?: RichText | null
   pending?: CreateContractIntent
+  recovered?: CreateContractRequest
   onSave: (values: CreateContractRequest) => Promise<void>
   onClose: () => void
   error?: string
@@ -65,6 +67,7 @@ export function AccountContractForm({
   onReload: () => void
   onLoadLatest?: () => Promise<ContractRecord | undefined>
 }) {
+  const draft = pending ?? recovered
   const [writing, setWriting] = useState(
     initialDocument !== undefined || Boolean(pending?.document),
   )
@@ -92,8 +95,8 @@ export function AccountContractForm({
   } = useForm({
     resolver: zodResolver(accountFormSchema),
     defaultValues: {
-      ...(pending ? intentDefaults(pending) : contractDefaults(initial)),
-      document: pending?.document ?? initialDocument ?? undefined,
+      ...(draft ? intentDefaults(draft) : contractDefaults(initial)),
+      document: draft?.document ?? initialDocument ?? undefined,
       documentUploadId: pending?.documentUploadId,
     },
   })
@@ -151,7 +154,7 @@ export function AccountContractForm({
       setValue('document', agreement, { shouldDirty: true })
       setMethod('write')
       setNotice(
-        `Text read from ${file.name}. Check it before you save. The original PDF is kept with the contract.`,
+        `Text read from ${file.name}. Scanned or image-based content may be missing. Compare the extracted agreement with the original PDF before saving.`,
       )
     } catch (cause) {
       setDocumentError(errorMessage(cause))
@@ -166,7 +169,7 @@ export function AccountContractForm({
     const { found, conflicts } = missingDetails(
       document,
       getValues(),
-      !initial && !dirtyFields.currency,
+      !initial && !recovered && !dirtyFields.currency,
     )
     const text = JSON.stringify(document)
     const keys =
@@ -212,7 +215,7 @@ export function AccountContractForm({
   }
   const close = () => {
     if (saving.current) return
-    if (isDirty && !pending) setDiscard('contract')
+    if ((isDirty || recovered) && !pending) setDiscard('contract')
     else onClose()
   }
   // After a conflict, continue from the latest version with these entries.
@@ -374,7 +377,7 @@ export function AccountContractForm({
                   ? 'Reading the PDF…'
                   : document
                     ? 'The PDF and its text will replace the current agreement.'
-                    : 'Pactly reads the text so you can check and edit it. Scanned PDFs are not supported yet.'}
+                    : 'Scanned or image-based content may be missing. Review the extracted agreement against the original PDF.'}
               </p>
             </div>
           ) : writing ? (

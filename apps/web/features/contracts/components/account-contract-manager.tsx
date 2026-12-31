@@ -8,6 +8,7 @@ import type {
   RichText,
   ContractSummary,
   CreateContractIntent,
+  CreateContractRequest,
   MembershipRole,
 } from '@pactly/contracts'
 import type { AccountRequest } from '@/features/auth/session-client'
@@ -25,6 +26,7 @@ import {
 import {
   changeFailureMessage,
   pendingCreation,
+  restoreExpiredUpload,
   saveContract,
   type ContractChange,
 } from '../account-mutations'
@@ -34,7 +36,11 @@ import { AccountContracts } from './account-contracts'
 import { AccountContractView } from './account-contract-view'
 
 type Dialog =
-  | { type: 'create'; pending?: CreateContractIntent }
+  | {
+      type: 'create'
+      pending?: CreateContractIntent
+      recovered?: CreateContractRequest
+    }
   | { type: 'edit'; original: ContractRecord; document?: RichText | null }
   | Extract<ContractChange, { type: 'status' | 'delete' }>
 
@@ -160,7 +166,11 @@ export function AccountContractManager({
             !change.pending ||
             pending.requestId === change.pending.requestId
           )
-            setDialog({ type: 'create', pending })
+            setDialog({
+              type: 'create',
+              pending,
+              recovered: restoreExpiredUpload(change, cause, pending),
+            })
         } catch {
           setError('The stored creation request could not be read.')
           return
@@ -272,6 +282,7 @@ export function AccountContractManager({
           uploadPdf={uploadPdf}
           initialDocument={dialog.type === 'edit' ? dialog.document : undefined}
           initial={dialog.type === 'edit' ? dialog.original : undefined}
+          recovered={dialog.type === 'create' ? dialog.recovered : undefined}
           pending={dialog.type === 'create' ? dialog.pending : undefined}
           onClose={close}
           error={error}
