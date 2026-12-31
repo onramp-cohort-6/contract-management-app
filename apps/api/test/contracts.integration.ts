@@ -774,7 +774,7 @@ test('contracts with PostgreSQL', async (t) => {
     'compressed pages pass QPDF and PDF.js within the text limit',
     async () => {
       const org = await workspace('compressed-pdf')
-      const document = textPdf(['Terms' + ' '.repeat(4 * 1024 * 1024)], true)
+      const document = textPdf(['Terms'], true, 4 * 1024 * 1024)
       assert.ok(document.length < 16 * 1024)
       const { pages } = await upload(org, document)
       assert.deepEqual(pages, [{ pageNumber: 1, text: 'Terms' }])
