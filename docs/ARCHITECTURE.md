@@ -49,7 +49,7 @@ Unexpected API failures return a generic error with a server-generated `X-Reques
 For integration tests, set `TEST_DATABASE_URL` to a disposable PostgreSQL database and run `pnpm db:deploy` with `DATABASE_URL` set to the same database. Both commands build the API's workspace dependencies.
 
 - For authentication, onboarding, organization management, invitations and contracts, set `TEST_SMTP_PORT` and `TEST_MAILPIT_URL` for a disposable Mailpit instance and run `pnpm --filter @pactly/api test:auth`.
-- For templates, set `TEST_S3_ENDPOINT`, `TEST_S3_ACCESS_KEY_ID` and `TEST_S3_SECRET_ACCESS_KEY` for a disposable RustFS instance and run `pnpm --filter @pactly/api test:templates`. CI provisions all three services.
+- For templates, set `TEST_S3_ENDPOINT`, `TEST_S3_ACCESS_KEY_ID` and `TEST_S3_SECRET_ACCESS_KEY` for a disposable RustFS instance and `TEST_REDIS_URL` for disposable Redis. Run `pnpm --filter @pactly/api test:templates`. CI provisions all four services.
 
 ## API organization onboarding
 
@@ -123,7 +123,9 @@ Prisma maps `ContractDocumentVersion` to `contract_documents` and `TemplateDocum
 
 Each API process accepts two concurrent PDF uploads, shared by templates and contracts, through buffering and validation. Further multipart requests receive `503` immediately. The API closes the connection if the body is incomplete 60 seconds after admission, even if data keeps arriving. PDF validation then has its own 10-second deadline.
 
-QPDF uses a virtual filesystem in the worker. The 128 MiB JavaScript old-generation limit excludes WebAssembly memory. This QPDF build has a fixed 2 GiB WebAssembly ceiling per worker. Two workers can therefore use up to 4 GiB of WebAssembly memory in one API process, plus upload buffers, JavaScript heaps and other process memory. Account for that peak per process when sizing deployments. A lower container limit can terminate the API during parsing.
+QPDF and PDF.js run in separate, short-lived processes. The API sends bytes only after the operating system applies a memory limit. Windows requires PowerShell and Job Objects, with committed memory limits of 512 MiB for QPDF and 896 MiB for PDF.js. Linux requires `/usr/bin/prlimit` from util-linux. Its address-space limits are 2.5 GiB and 3 GiB respectively, including Node's virtual reservations. The JavaScript heap limits remain 128 MiB and 512 MiB. These limits apply per parser. Each API process can run two QPDF checks and two PDF.js extractions at once. Each background worker process can run two more extractions. Budget for all replicas, parent processes, upload buffers and Windows helpers. Linux address space includes reservations and differs from resident memory. A lower container limit can still trigger an out-of-memory kill.
+
+The parent enforces parsing deadlines and terminates the child on timeout. An abrupt parent exit can leave a parser running because neither the Windows job nor the Linux launcher guarantees termination on parent exit.
 
 Template summaries include a positive integer `version` and an `updatedAt` timestamp. Send the record version reviewed in the edit or delete dialog. JSON requires a number. Multipart updates send decimal digits. Missing or invalid versions and legacy `expectedUpdatedAt` requests return `400`. Under the exclusive organization lock, the API rechecks permissions and compares the version before writing. Stale writes return `409` with `template_version_conflict`. The editor retains the draft until the user explicitly loads the latest version.
 
@@ -146,7 +148,7 @@ Problems with the document fail at once with a message that members can read: no
 
 Every retry raises `extraction_attempt` on the version. The job ID combines the version ID and attempt, so each attempt has at most one job. Jobs carry only the tenant ID, version ID and attempt. Before reading and before saving, the worker checks that the attempt is current, that the version is unfinished and that its template and organization are not deleted. A late failure or result of an earlier attempt therefore changes nothing. Repeating a job is safe. At startup and every 30 seconds, the worker queues unfinished PDF versions that have no job. This covers uploads and retries made while Redis was unavailable and those from before extraction existed.
 
-Parsing runs in its own thread with a 512 MiB JavaScript heap limit. Each worker process handles two PDFs at a time.
+PDF.js uses the process limits described above. Each worker process handles two PDFs at a time.
 
 **Rollout.** Apply `20261230100000_template_version_pages`, deploy the API, then start the worker with `DATABASE_URL`, `REDIS_URL` and the `S3_*` settings. Existing PDF templates are processed when it starts. Without a worker, uploads still succeed and stay `pending`.
 
@@ -167,7 +169,7 @@ Search accepts up to 250 trimmed characters. Select at most 20 tags of up to 80 
 
 Contracts that are missing, deleted, or in another organization return the same `404`. Contract writes hold a shared lock on the organization row while they recheck the actor's role. They can run alongside each other, and wait for membership and organization changes. Edits and deletions lock the contract and return `409` with code `contract_version_conflict` when its `version` is stale. Date order and value/currency rules are checked against the merged record.
 
-Saving an active contract whose expiry date has passed (in UTC) stores it as expired. History records creation and each status change, with no user for system expiry. There is no scheduled expiry job, so an unedited contract stays active after its date. Deletion sets `deleted_at` and keeps the record and its history. Tag names ignore case within an organization and keep their first spelling. The account editor escapes literal commas and backslashes. Create and edit forms check the encoded JSON body against the 100 KiB limit, including the request ID or version.
+Saving an active contract whose expiry date has passed (in UTC) stores it as expired. History records creation and each status change, with no user for system expiry. There is no scheduled expiry job, so an unedited contract stays active after its date. Deletion sets `deleted_at` and keeps the record and its history. Tag names ignore case within an organization and keep their first spelling. The account editor escapes literal commas and backslashes. Create and edit forms check the encoded JSON body against the 400 KiB limit, including the request ID or version.
 
 Detail reads use a repeatable-read snapshot for the contract, tags and history. History is ordered by the contract version recorded in the same transaction as the status change. Older events receive sequential positions in their previous display order with creation first. The original revisions of older events cannot be recovered from timestamps alone.
 
@@ -216,7 +218,7 @@ An upload passes the template upload checks and is read with the same parser as 
 
 The API records the upload in `contract_uploads`, then writes the object to `organizations/<organizationId>/<uploadId>`. The web client turns the text into an editable agreement and fills only empty details from labelled lines. Dates, amounts or currencies that contradict each other are left empty, and the form lists the values found so the user can enter the correct one. Contract creates and edits send `documentUploadId` with the reviewed `document`. The save deletes the upload row and creates a `pdf` document version with the same ID in one transaction. An upload works once, for the member who made it, in the same organization. Otherwise the save returns `409` with `contract_upload_unavailable` and changes nothing. Later text edits create `rich_text` versions and keep the original PDF available. The Document tab requests the version it shows, so a replacement by another member never changes the file a viewer downloads.
 
-The worker removes uploads that no contract used within 24 hours, at startup and then hourly. If storage is unavailable, the row stays for the next run. PDFs of saved versions are retained, including after a contract is deleted.
+Uploads expire after 24 hours according to the PostgreSQL clock. The worker removes expired uploads at startup and then hourly. If storage is unavailable, the row stays for the next run. PDFs of saved versions are retained, including after a contract is deleted.
 
 **Rollout.** Apply `20261230140000_contract_uploads`, then deploy the API and worker, then the web client.
 
