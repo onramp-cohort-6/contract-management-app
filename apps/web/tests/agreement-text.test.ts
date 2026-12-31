@@ -37,7 +37,14 @@ test('agreement text fills empty details and keeps existing ones', () => {
     effective: '2027-01-01',
     value: '1250.50',
   }
-  assert.deepEqual(missingDetails(agreement, empty), { found, conflicts: {} })
+  assert.deepEqual(missingDetails(agreement, empty), {
+    found: {
+      title: found.title,
+      counterparty: found.counterparty,
+      effective: found.effective,
+    },
+    conflicts: { currency: ['USD', 'EUR'], value: ['1250.50'] },
+  })
   // A new form starts with a default currency that nobody chose.
   assert.deepEqual(missingDetails(agreement, empty, true).found, {
     ...found,
@@ -109,15 +116,90 @@ test('conflicting dates and amounts are reported instead of filled', () => {
     found: {},
     conflicts: { expiry: ['2027-01-01'], value: ['10', '12'] },
   })
-  // Nothing is reported for details the user already entered.
+  // A populated field still needs a warning when the document contradicts itself.
   assert.deepEqual(
     missingDetails(agreementFromPages(pages), {
       ...current,
       expiry: '2027-12-31',
       value: '12',
     }),
-    { found: {}, conflicts: {} },
+    { found: {}, conflicts: { expiry: ['2027-01-01'], value: ['10', '12'] } },
   )
+})
+
+test('account review rejects ambiguous dates and compares amounts exactly', () => {
+  const review = (text: string) =>
+    missingDetails(agreementFromPages([{ text }]), contractDefaults(), true)
+  for (const date of [
+    '2027-01-01 / 2027-03-01',
+    '2027-01-01; Start date: 2027-02-01',
+  ]) {
+    assert.deepEqual(review('Effective date: ' + date), {
+      found: {},
+      conflicts: { effective: [date] },
+    })
+  }
+  const first = '999999999999999.01 USD'
+  const second = '999999999999999.02 USD'
+  const result = review(`Amount: ${first}\nTotal value: ${second}`)
+  assert.deepEqual(result.conflicts.value, [first, second])
+  assert.equal(result.found.value, undefined)
+  assert.equal(
+    review('Amount: 001,000.00 EUR\nTotal value: 1000').found.value,
+    '001000.00',
+  )
+})
+
+test('account review avoids conflicting currency pairs and preserves demo precedence', () => {
+  for (const text of [
+    'Amount: 500 EUR\nCurrency: USD',
+    'Amount: 500 EUR\nAmount: 500 USD',
+    'Amount: 500\nCurrency: EUR / USD',
+  ]) {
+    const result = missingDetails(
+      agreementFromPages([{ text }]),
+      contractDefaults(),
+      true,
+    )
+    assert.deepEqual(result.found, {})
+    assert.ok(result.conflicts.value)
+    assert.ok(result.conflicts.currency)
+  }
+  assert.equal(
+    extractDetails('Amount: 500 EUR\nCurrency: USD').fields.currency,
+    'USD',
+  )
+  const manual = missingDetails(
+    agreementFromPages([{ text: 'Amount: 500 EUR' }]),
+    contractDefaults(),
+  )
+  assert.deepEqual(manual.found, {})
+  assert.deepEqual(manual.conflicts.currency, ['USD', 'EUR'])
+})
+
+test('repeated review flags earlier suggestions without replacing entered values', () => {
+  const empty = contractDefaults()
+  const first = missingDetails(
+    agreementFromPages([{ text: 'Amount: 100 EUR' }]),
+    empty,
+    true,
+  )
+  const current = { ...empty, ...first.found, title: 'My agreement' }
+  const second = missingDetails(
+    agreementFromPages([
+      { text: 'Title: Other\nAmount: 100 EUR\nTotal value: 200 EUR' },
+    ]),
+    current,
+    true,
+  )
+  assert.deepEqual(second.found, {})
+  assert.deepEqual(second.conflicts.value, ['100 EUR', '200 EUR'])
+  assert.match(
+    conflictMessage(second.conflicts, true),
+    /Review any previously filled details/,
+  )
+  assert.equal(current.title, 'My agreement')
+  assert.equal(current.value, '100')
 })
 
 test('text that could not be saved is refused before it is used', () => {
