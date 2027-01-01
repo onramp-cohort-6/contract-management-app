@@ -18,6 +18,7 @@ import {
   accountFormSchema,
   contractDefaults,
   rebaseContractDraft,
+  needsPdfChoice,
 } from '../features/contracts/account-form'
 import {
   changeFailureMessage,
@@ -369,7 +370,11 @@ test('a creation whose PDF expired can be corrected and sent again', async (t) =
     restoreExpiredUpload(change, new ApiError('Offline'), undefined),
     undefined,
   )
+  assert.ok(needsPdfChoice(recovered, undefined, false))
+  assert.equal(needsPdfChoice(recovered, undefined, true), false)
+  assert.equal(needsPdfChoice(undefined, undefined, false), false)
   const replacement = randomUUID()
+  assert.equal(needsPdfChoice(recovered, replacement, false), false)
   const retry = createApiClient('http://localhost:4001', async (_, init) => {
     const body = JSON.parse(String(init?.body))
     assert.notEqual(body.requestId, pending.requestId)
@@ -380,6 +385,19 @@ test('a creation whose PDF expired can be corrected and sent again', async (t) =
   await saveContract((run) => run(retry), scope.organizationId, 'intent', {
     type: 'create',
     values: { ...recovered!, documentUploadId: replacement },
+  })
+  assert.equal(entries.size, 0)
+  const textOnly = createApiClient('http://localhost:4001', async (_, init) => {
+    const body = JSON.parse(String(init?.body))
+    assert.notEqual(body.requestId, pending.requestId)
+    assert.equal(body.documentUploadId, undefined)
+    assert.deepEqual(body.document, document)
+    assert.equal(body.title, values.title)
+    return Response.json({ contract: record })
+  })
+  await saveContract((run) => run(textOnly), scope.organizationId, 'intent', {
+    type: 'create',
+    values: recovered!,
   })
   assert.equal(entries.size, 0)
 })
