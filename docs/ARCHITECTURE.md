@@ -224,6 +224,14 @@ Uploads expire after 24 hours according to the PostgreSQL clock. The worker remo
 
 Only paragraphs, headings (levels 1 to 3), line breaks, bold, italic, underline and up to two list levels are supported. The document is limited to 60,000 UTF-16 code units including derived list markers and separators. The entire UTF-8 JSON request is limited to 400 KiB. The tab stores the exact pending creation request before sending it. If storage is unavailable, creation stops before dispatch. A lost response can be retried with the same payload and ID.
 
+## AI foundation
+
+The server-side provider interface accepts a structured generation request and returns model provenance and token usage. The Ollama adapter uses the evaluated `qwen3.5:4b-q4_K_M` tag and reads its digest from the local model list when available. The digest describes the tag as observed before the request. Keep that tag fixed on the inference server throughout a run. The adapter has no provider fallback and returns classified errors without provider bodies, input text, or credentials.
+
+The default context is 8,192 tokens and operators can configure 16,384. Pactly accounts for both messages, reserves 512 tokens for framing and safety, and reserves the requested output budget. The evaluated Qwen tokenizer uses byte-level BPE, so UTF-8 byte length is a conservative estimate for message text. The estimate can split a document sooner than the runtime tokenizer would. Budget against the exact rendered input, including labels or a schema if included in a message. The Ollama adapter disables prompt truncation and context shifting. Use a runtime that honors both settings. It requests structured decoding and Pactly validates the returned JSON independently. Oversized inputs and incomplete generations fail explicitly.
+
+The saved agreement text supplies citations for rich text and reviewed PDF-derived agreements. Segments preserve the source's text and UTF-16 offsets. The verifier confirms an exact, unambiguous match within a segment and returns the version ID and half-open offsets. A verified quotation establishes where the text appears. Before displaying a claim, the Summary pipeline must check the relevant clauses together and preserve exceptions, conditions and party roles. Keep ambiguous dates as written, retain stated amounts and currencies without inferred conversions, and surface conflicting terms with evidence from both passages. Where the evidence leaves a claim uncertain, omit it or report the uncertainty.
+
 ## Backend integration checklist
 
 - **Tenant authority.** Reuse current-membership checks and apply tenant predicates to upcoming contract, document, template, and AI resource queries.
