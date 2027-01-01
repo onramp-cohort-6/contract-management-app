@@ -18,6 +18,8 @@
         "AUTH_WEB_ORIGIN",
         "AUTH_JWT_SECRET",
         "SMTP_*",
+        "AI_*",
+        "OLLAMA_BASE_URL",
         "S3_*",
         "NEXT_PUBLIC_API_URL"
       ]
