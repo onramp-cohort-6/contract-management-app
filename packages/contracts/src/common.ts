@@ -17,6 +17,11 @@ const apiErrorCodeSchema = z.enum([
   'logout_session_mismatch',
   'organization_creation_conflict',
   'organization_creation_unavailable',
+  'ai_request_conflict',
+  'ai_document_conflict',
+  'ai_document_unavailable',
+  'ai_retry_unavailable',
+  'ai_unavailable',
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 export const apiErrorSchema = z.object({
