@@ -4,6 +4,48 @@ import { limitWindowsProcess } from './pdf-windows.js'
 
 const MiB = 1024 * 1024
 
+// QPDF can echo arbitrary document data. Drain its pipe, keep only a small
+// prefix, and expose only fixed categories, never the diagnostic text.
+export function qpdfDiagnostics() {
+  const prefix = Buffer.alloc(4096)
+  let length = 0
+  let truncated = false
+  return {
+    append(chunk: Buffer) {
+      const copied = chunk.copy(prefix, length)
+      length += copied
+      if (copied < chunk.length) truncated = true
+    },
+    summary() {
+      const message = prefix.toString('utf8', 0, length)
+      let category = 'unclassified'
+      if (!length) category = 'empty'
+      else if (
+        /bad_alloc|out of memory|failed to allocate|cannot allocate memory/i.test(
+          message,
+        )
+      )
+        category = 'allocation'
+      else if (
+        /invalid password|password required|encrypted file/i.test(message)
+      )
+        category = 'password'
+      else if (/startxref|xref (?:table|stream)|cross-reference/i.test(message))
+        category = 'cross_reference'
+      else if (/Root dictionary|Catalog/i.test(message)) category = 'catalog'
+      else if (
+        /unexpected (?:end of file|EOF)|premature EOF|truncated/i.test(message)
+      )
+        category = 'truncated_input'
+      else if (
+        /stream (?:data|length|encoding)|decode stream|flate/i.test(message)
+      )
+        category = 'stream'
+      return { category, truncated }
+    },
+  }
+}
+
 // Never pass document bytes in arguments, logs or inherited environment variables.
 // The operating system must enforce the limit before the parser receives input.
 export function runPdfParser(
@@ -38,7 +80,7 @@ export function runPdfParser(
         ],
     {
       windowsHide: true,
-      stdio: ['pipe', 'pipe', 'ignore'],
+      stdio: ['pipe', 'pipe', 'pipe'],
       env: {
         SystemRoot: process.env.SystemRoot,
         TEMP: process.env.TEMP,
@@ -47,6 +89,10 @@ export function runPdfParser(
     },
   )
   return new Promise((resolve, reject) => {
+    const diagnostics = parser === 'pdf-check' ? qpdfDiagnostics() : undefined
+    if (diagnostics)
+      child.stderr.on('data', (chunk: Buffer) => diagnostics.append(chunk))
+    else child.stderr.resume()
     const controller = new AbortController()
     const output: Buffer[] = []
     let size = 0
@@ -93,6 +139,10 @@ export function runPdfParser(
             reason,
             code,
             signal,
+            ...(diagnostics && {
+              inputBytes: data.byteLength,
+              qpdf: diagnostics.summary(),
+            }),
           }) + '\n',
         )
       }
