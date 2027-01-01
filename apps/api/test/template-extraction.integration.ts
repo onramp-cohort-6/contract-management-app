@@ -7,6 +7,8 @@ import { createDatabase } from '@pactly/database'
 import { Queue } from 'bullmq'
 import { redisConnection } from '../src/config/redis.js'
 import { readStorageEnv } from '../src/config/storage-env.js'
+import { extractPdfText } from '../src/documents/pdf-text.js'
+import { runPdfParser } from '../src/documents/pdf-process.js'
 import { createStorage } from '../src/storage/storage-service.js'
 import {
   createExtractionJobs,
@@ -44,7 +46,18 @@ test('template PDF text extraction', async (t) => {
   const templates = createTemplateService(db, storage, jobs)
   // Uploads made without a queue, as before this feature or while Redis is down.
   const unqueued = createTemplateService(db, storage)
-  const service = createExtractionService(db, files)
+  let failStart = false
+  let starts = 0
+  const service = createExtractionService(db, files, (data) =>
+    extractPdfText(data, undefined, (...args) => {
+      starts++
+      if (failStart) {
+        failStart = false
+        throw Object.assign(new Error('spawn failed'), { code: 'EAGAIN' })
+      }
+      return runPdfParser(...args)
+    }),
+  )
   const start = () =>
     startExtractionWorker(connection, service, {
       ...settings,
@@ -172,6 +185,19 @@ test('template PDF text extraction', async (t) => {
     assert.match((await settled(id)).error ?? '', /could not be found/)
     missing.mock.restore()
   })
+
+  await t.test(
+    'retries a temporary parser startup failure without manual intervention',
+    async () => {
+      const before = starts
+      failStart = true
+      const { id } = await upload(textPdf(['Recovered after EAGAIN']))
+      const result = await settled(id)
+      assert.equal(result.processingStatus, 'completed')
+      assert.equal(result.pages[0]?.text, 'Recovered after EAGAIN')
+      assert.equal(starts - before, 2)
+    },
+  )
 
   await t.test('recovers from temporary storage failures', async () => {
     const getObject = storage.getObject

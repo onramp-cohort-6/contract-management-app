@@ -32,15 +32,20 @@ const limits = {
 export async function extractPdfText(
   data: Uint8Array,
   { timeoutMs, ...input } = limits,
+  run = runPdfParser,
 ): Promise<string[]> {
   let result: PdfTextResult
   try {
-    const output = await runPdfParser('pdf-text-worker', data, timeoutMs, input)
+    const output = await run('pdf-text-worker', data, timeoutMs, input)
     result = JSON.parse(output.toString('utf8'))
   } catch (error) {
-    if (error instanceof Error && error.message === 'timeout')
-      throw new ExtractionError('timeout')
-    throw new ExtractionError('unreadable')
+    if (
+      error instanceof Error &&
+      (error.message === 'timeout' || error.message === 'too_large')
+    )
+      throw new ExtractionError(error.message)
+    // A launch or pipe failure says nothing about the document. Let BullMQ retry.
+    throw error
   }
   if ('failure' in result) throw new ExtractionError(result.failure)
   return result.pages

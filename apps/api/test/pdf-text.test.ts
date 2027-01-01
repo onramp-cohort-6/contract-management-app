@@ -56,6 +56,22 @@ test('reports documents that cannot be extracted', async () => {
   )
 })
 
+test('process startup failures remain retryable and resource limits are terminal', async () => {
+  const temporary = Object.assign(new Error('spawn failed'), { code: 'EAGAIN' })
+  await assert.rejects(
+    extractPdfText(Buffer.alloc(0), limits, async () => {
+      throw temporary
+    }),
+    (error) => error === temporary,
+  )
+  await assert.rejects(
+    extractPdfText(Buffer.alloc(0), limits, async () => {
+      throw new Error('too_large')
+    }),
+    failsWith('too_large'),
+  )
+})
+
 test('stops at the page, text and time limits', async () => {
   const data = Buffer.from(textPdf(['First', 'Second']))
   await Promise.all([
