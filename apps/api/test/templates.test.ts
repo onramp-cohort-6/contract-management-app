@@ -14,7 +14,11 @@ import {
 import type { Database } from '@pactly/database'
 import { HttpError } from '../src/http-error.js'
 import { createTemplateService } from '../src/templates/service.js'
-import { qpdfDiagnostics, runPdfParser } from '../src/documents/pdf-process.js'
+import {
+  pdfParserEnvironment,
+  qpdfDiagnostics,
+  runPdfParser,
+} from '../src/documents/pdf-process.js'
 import { readPdfUpload } from '../src/documents/pdf-upload.js'
 import { malformedPdf, pdf } from './pdf-fixture.js'
 
@@ -142,6 +146,20 @@ test(
     await cleanup
   },
 )
+
+test('only the Linux QPDF child receives the glibc arena setting', () => {
+  const original = process.env.MALLOC_ARENA_MAX
+  assert.equal(pdfParserEnvironment('pdf-check', 'linux').MALLOC_ARENA_MAX, '2')
+  assert.equal(
+    'MALLOC_ARENA_MAX' in pdfParserEnvironment('pdf-text-worker', 'linux'),
+    false,
+  )
+  assert.equal(
+    'MALLOC_ARENA_MAX' in pdfParserEnvironment('pdf-check', 'win32'),
+    false,
+  )
+  assert.equal(process.env.MALLOC_ARENA_MAX, original)
+})
 
 test('QPDF diagnostics are bounded and expose only fixed categories', () => {
   for (const [message, category] of [
