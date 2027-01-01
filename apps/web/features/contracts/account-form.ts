@@ -12,6 +12,14 @@ import {
   statusLabels,
 } from './account-contracts'
 
+export function needsPdfChoice(
+  recovered: CreateContractRequest | undefined,
+  uploadId: string | undefined,
+  textOnly: boolean,
+) {
+  return Boolean(recovered && !uploadId && !textOnly)
+}
+
 export function contractDefaults(record?: ContractRecord): ContractMetadata {
   if (record) return { ...contractDetails(record), value: record.value ?? '' }
   return {

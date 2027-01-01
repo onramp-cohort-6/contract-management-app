@@ -19,6 +19,7 @@ import {
   accountFormSchema,
   contractDefaults,
   intentDefaults,
+  needsPdfChoice,
   rebaseContractDraft,
 } from '../account-form'
 import { errorMessage } from '@/lib/api-client'
@@ -76,6 +77,7 @@ export function AccountContractForm({
   const [method, setMethod] = useState<'upload' | 'write'>(
     initialDocument !== undefined || pending ? 'write' : 'upload',
   )
+  const [textOnly, setTextOnly] = useState(false)
   const [reading, setReading] = useState<string>()
   // Avoids filling details again from text that was already checked.
   const checkedText = useRef<string>(undefined)
@@ -102,6 +104,11 @@ export function AccountContractForm({
   })
   const { isDirty, isSubmitting, errors, isSubmitted, dirtyFields } = formState
   const document = watch('document')
+  const chooseSource = needsPdfChoice(
+    recovered,
+    watch('documentUploadId'),
+    textOnly,
+  )
   // A new PDF is a change even if its text matches the saved agreement.
   const agreementChanged =
     document !== undefined &&
@@ -150,6 +157,7 @@ export function AccountContractForm({
         setDocumentError(issue)
         return
       }
+      setTextOnly(false)
       setValue('documentUploadId', uploadId, { shouldDirty: true })
       setValue('document', agreement, { shouldDirty: true })
       setMethod('write')
@@ -305,7 +313,12 @@ export function AccountContractForm({
           }
           return handleSubmit(
             async (values) => {
-              if (saving.current || conflict) return
+              if (
+                saving.current ||
+                conflict ||
+                needsPdfChoice(recovered, values.documentUploadId, textOnly)
+              )
+                return
               saving.current = true
               try {
                 // An agreement that was only read must not become a new version.
@@ -430,6 +443,38 @@ export function AccountContractForm({
                   {document ? 'Review agreement' : 'Upload or write agreement'}
                 </Button>
               )}
+              {chooseSource && (
+                <div className="mb-4 space-y-2 rounded-lg border border-border bg-muted/30 p-3">
+                  <p role="status" className="text-sm">
+                    The original PDF is unavailable. Upload a replacement or
+                    keep the reviewed text without a PDF.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        changeMethod('upload')
+                        setWriting(true)
+                      }}
+                    >
+                      Upload replacement PDF
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setTextOnly(true)}
+                    >
+                      Continue with text only
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {recovered && textOnly && document && (
+                <p role="status" className="mb-4 text-sm text-muted-foreground">
+                  This agreement will be saved without a PDF.
+                </p>
+              )}
               <ContractMetadataFields
                 // The tags input keeps its own text, so remount it per version.
                 key={initial?.version}
@@ -488,7 +533,7 @@ export function AccountContractForm({
           </Button>
           {writing ? (
             <>
-              {!pending && !savedDocument && (
+              {!pending && !savedDocument && !chooseSource && (
                 <Button
                   variant="outline"
                   disabled={Boolean(reading)}
@@ -515,7 +560,9 @@ export function AccountContractForm({
           ) : (
             <Button
               type="submit"
-              disabled={isSubmitting || Boolean(initial && !isDirty)}
+              disabled={
+                isSubmitting || chooseSource || Boolean(initial && !isDirty)
+              }
             >
               {isSubmitting
                 ? 'Saving…'
