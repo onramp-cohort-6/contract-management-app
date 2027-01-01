@@ -31,11 +31,16 @@ Enum document_source {
   rich_text
 }
 
-Enum analysis_kind {
+Enum ai_analysis_kind {
   summary
-  risk_flags
-  extraction
-  comparison
+}
+
+Enum ai_analysis_status {
+  pending
+  processing
+  completed
+  failed
+  cancelled
 }
 
 Table users {
@@ -268,22 +273,46 @@ Table ai_analyses {
   id uuid [pk]
   tenant_id uuid [not null]
   contract_document_id uuid [not null]
-  template_version_id uuid
-  kind analysis_kind [not null]
-  status processing_status [not null, default: 'pending']
-  result jsonb
-  reviewed_fields jsonb
-  model varchar(150)
-  error_message text
+  kind ai_analysis_kind [not null]
+  status ai_analysis_status [not null, default: 'pending']
   requested_by uuid [not null]
   created_at timestamptz [not null, default: `now()`]
-  completed_at timestamptz
+  available_at timestamptz [not null, default: `now()`]
+  started_at timestamptz
+  finished_at timestamptz
+  attempt integer [not null, default: 0]
+  max_attempts integer [not null, default: 2]
+  run_deadline_at timestamptz
+  attempt_deadline_at timestamptz
+  execution_token uuid
+  lease_expires_at timestamptz
+  provider varchar(32)
+  model varchar(150)
+  model_digest char(64)
+  prompt_version varchar(50)
+  result jsonb
+  error_code varchar(32)
   indexes {
     (tenant_id, id) [unique]
-    (tenant_id, contract_document_id, kind, created_at)
-    (tenant_id, status)
+    (tenant_id, contract_document_id, kind, created_at, id)
+    requested_by
   }
-  Note: 'One analysis run per record. JSON result validated per kind: summary, risk flags with severity/evidence, proposed extraction fields, or comparison differences. reviewed_fields records accepted/dismissed values and actors for extraction only. Comparison requires template_version_id; other kinds must leave it null.'
+  Note: 'Implemented for summary. Contents and citations are bound to one saved agreement version. PostgreSQL enforces one active run per tenant, version and kind with a partial unique index on pending and processing rows. Separate partial indexes cover due pending work and expiring leases. Only completed runs store a result and model provenance.'
+}
+
+Table ai_analysis_requests {
+  tenant_id uuid [not null]
+  requested_by uuid [not null]
+  request_id uuid [not null]
+  analysis_id uuid [not null]
+  request_digest char(64) [not null]
+  created_at timestamptz [not null, default: `now()`]
+  indexes {
+    (tenant_id, requested_by, request_id) [pk]
+    (tenant_id, analysis_id)
+    requested_by
+  }
+  Note: 'A receipt for every accepted request, including requests that share a run. Matching requests replay the assigned run. Reusing a key with a different fingerprint conflicts.'
 }
 
 Table contract_questions {
@@ -319,7 +348,7 @@ Ref: template_versions.(tenant_id, template_id) > templates.(tenant_id, id)
 Ref: template_version_pages.(tenant_id, template_version_id) > template_versions.(tenant_id, id)
 Ref: document_chunks.(tenant_id, contract_document_id) > contract_documents.(tenant_id, id)
 Ref: ai_analyses.(tenant_id, contract_document_id) > contract_documents.(tenant_id, id)
-Ref: ai_analyses.(tenant_id, template_version_id) > template_versions.(tenant_id, id)
+Ref: ai_analysis_requests.(tenant_id, analysis_id) > ai_analyses.(tenant_id, id)
 Ref: contract_questions.(tenant_id, contract_document_id) > contract_documents.(tenant_id, id)
 Ref: contract_tags.tenant_id > organizations.id
 Ref: contract_status_history.tenant_id > organizations.id
@@ -337,6 +366,7 @@ Ref: templates.created_by > users.id
 Ref: contract_documents.created_by > users.id
 Ref: template_versions.created_by > users.id
 Ref: ai_analyses.requested_by > users.id
+Ref: ai_analysis_requests.requested_by > users.id
 Ref: contract_questions.asked_by > users.id
 
 // All deletion, retention, status and source-type checks are specified in the review notes.

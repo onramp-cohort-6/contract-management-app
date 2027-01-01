@@ -45,6 +45,22 @@ enum ContractStatus {
   @@map("contract_status")
 }
 
+enum AiAnalysisKind {
+  summary
+
+  @@map("ai_analysis_kind")
+}
+
+enum AiAnalysisStatus {
+  pending
+  processing
+  completed
+  failed
+  cancelled
+
+  @@map("ai_analysis_status")
+}
+
 model User {
   id                              String                    @id @default(uuid()) @db.Uuid
   email                           String                    @unique @db.VarChar(320)
@@ -63,6 +79,8 @@ model User {
   templateDocumentVersionsCreated TemplateDocumentVersion[]
   contractDocumentVersions        ContractDocumentVersion[]
   contractUploads                 ContractUpload[]
+  aiAnalysesRequested             AiAnalysis[]
+  aiAnalysisRequests              AiAnalysisRequest[]
 
   @@map("users")
 }
@@ -119,6 +137,7 @@ model Organization {
   templates                Template[]
   templateDocumentVersions TemplateDocumentVersion[]
   contractUploads          ContractUpload[]
+  aiAnalyses               AiAnalysis[]
 
   @@map("organizations")
 }
@@ -349,9 +368,63 @@ model ContractDocumentVersion {
   organization     Organization     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   contract         Contract         @relation(fields: [tenantId, contractId], references: [tenantId, id], onDelete: Restrict)
   createdBy        User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  aiAnalyses       AiAnalysis[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, contractId, versionNumber])
   @@index([createdById])
   @@map("contract_documents")
+}
+
+// One run per request or group of coalesced requests. The migration enforces
+// one active run per tenant, document version and kind with a partial index.
+model AiAnalysis {
+  id                 String                  @id @default(uuid()) @db.Uuid
+  tenantId           String                  @map("tenant_id") @db.Uuid
+  contractDocumentId String                  @map("contract_document_id") @db.Uuid
+  kind               AiAnalysisKind
+  status             AiAnalysisStatus        @default(pending)
+  requestedById      String                  @map("requested_by") @db.Uuid
+  createdAt          DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  availableAt        DateTime                @default(now()) @map("available_at") @db.Timestamptz(6)
+  startedAt          DateTime?               @map("started_at") @db.Timestamptz(6)
+  finishedAt         DateTime?               @map("finished_at") @db.Timestamptz(6)
+  attempt            Int                     @default(0)
+  maxAttempts        Int                     @default(2) @map("max_attempts")
+  runDeadlineAt      DateTime?               @map("run_deadline_at") @db.Timestamptz(6)
+  attemptDeadlineAt  DateTime?               @map("attempt_deadline_at") @db.Timestamptz(6)
+  executionToken     String?                 @map("execution_token") @db.Uuid
+  leaseExpiresAt     DateTime?               @map("lease_expires_at") @db.Timestamptz(6)
+  provider           String?                 @db.VarChar(32)
+  model              String?                 @db.VarChar(150)
+  modelDigest        String?                 @map("model_digest") @db.Char(64)
+  promptVersion      String?                 @map("prompt_version") @db.VarChar(50)
+  result             Json?
+  errorCode          String?                 @map("error_code") @db.VarChar(32)
+  organization       Organization            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  contractDocument   ContractDocumentVersion @relation(fields: [tenantId, contractDocumentId], references: [tenantId, id], onDelete: Restrict)
+  requestedBy        User                    @relation(fields: [requestedById], references: [id], onDelete: Restrict)
+  requests           AiAnalysisRequest[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, contractDocumentId, kind, createdAt, id], map: "ai_analyses_document_history_idx")
+  @@index([requestedById])
+  @@map("ai_analyses")
+}
+
+// Every accepted request has a receipt, including requests that reuse a run.
+model AiAnalysisRequest {
+  tenantId      String     @map("tenant_id") @db.Uuid
+  requestedById String     @map("requested_by") @db.Uuid
+  requestId     String     @map("request_id") @db.Uuid
+  analysisId    String     @map("analysis_id") @db.Uuid
+  requestDigest String     @map("request_digest") @db.Char(64)
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  analysis      AiAnalysis @relation(fields: [tenantId, analysisId], references: [tenantId, id], onDelete: Restrict)
+  requestedBy   User       @relation(fields: [requestedById], references: [id], onDelete: Restrict)
+
+  @@id([tenantId, requestedById, requestId])
+  @@index([tenantId, analysisId])
+  @@index([requestedById])
+  @@map("ai_analysis_requests")
 }
