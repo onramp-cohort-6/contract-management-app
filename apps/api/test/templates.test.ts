@@ -14,6 +14,7 @@ import {
 import type { Database } from '@pactly/database'
 import { HttpError } from '../src/http-error.js'
 import { createTemplateService } from '../src/templates/service.js'
+import { qpdfDiagnostics, runPdfParser } from '../src/documents/pdf-process.js'
 import { readPdfUpload } from '../src/documents/pdf-upload.js'
 import { malformedPdf, pdf } from './pdf-fixture.js'
 
@@ -141,6 +142,53 @@ test(
     await cleanup
   },
 )
+
+test('QPDF diagnostics are bounded and expose only fixed categories', () => {
+  for (const [message, category] of [
+    ["can't find startxref", 'cross_reference'],
+    ['unable to find /Root dictionary', 'catalog'],
+    ['std::bad_alloc', 'allocation'],
+    ['invalid password', 'password'],
+    ['unexpected EOF', 'truncated_input'],
+    ['unknown failure', 'unclassified'],
+  ]) {
+    const capture = qpdfDiagnostics()
+    const raw = Buffer.from('private.pdf token=secret ' + message)
+    capture.append(raw.subarray(0, 30))
+    capture.append(raw.subarray(30))
+    capture.append(Buffer.alloc(1024 * 1024, 65))
+    capture.append(Buffer.from('out of memory'))
+    assert.deepEqual(capture.summary(), { category, truncated: true })
+  }
+  assert.deepEqual(qpdfDiagnostics().summary(), {
+    category: 'empty',
+    truncated: false,
+  })
+})
+
+test('a real QPDF rejection emits one sanitized event', async (t) => {
+  const events: string[] = []
+  const write = process.stderr.write.bind(process.stderr)
+  t.mock.method(process.stderr, 'write', (chunk: string | Uint8Array) => {
+    if (String(chunk).includes('pdf_parser_failed')) {
+      events.push(String(chunk))
+      return true
+    }
+    return write(chunk)
+  })
+  const bytes = Buffer.from(malformedPdf)
+  await assert.rejects(runPdfParser('pdf-check', bytes, 10_000))
+  assert.equal(events.length, 1)
+  assert.deepEqual(JSON.parse(events[0]), {
+    event: 'pdf_parser_failed',
+    parser: 'pdf-check',
+    reason: 'parser_exit',
+    code: 2,
+    signal: null,
+    inputBytes: bytes.length,
+    qpdf: { category: 'cross_reference', truncated: false },
+  })
+})
 
 test('uploads must be complete PDFs with a matching name and type', async (t) => {
   const { url } = await uploadServer(t)
