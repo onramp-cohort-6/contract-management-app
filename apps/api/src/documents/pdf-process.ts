@@ -4,6 +4,22 @@ import { limitWindowsProcess } from './pdf-windows.js'
 
 const MiB = 1024 * 1024
 
+type PdfParser = 'pdf-check' | 'pdf-text-worker'
+
+export function pdfParserEnvironment(
+  parser: PdfParser,
+  platform = process.platform,
+) {
+  return {
+    SystemRoot: process.env.SystemRoot,
+    TEMP: process.env.TEMP,
+    TMP: process.env.TMP,
+    // glibc arenas reserve virtual address space under prlimit, even when idle.
+    ...(platform === 'linux' &&
+      parser === 'pdf-check' && { MALLOC_ARENA_MAX: '2' }),
+  }
+}
+
 // QPDF can echo arbitrary document data. Drain its pipe, keep only a small
 // prefix, and expose only fixed categories, never the diagnostic text.
 export function qpdfDiagnostics() {
@@ -49,7 +65,7 @@ export function qpdfDiagnostics() {
 // Never pass document bytes in arguments, logs or inherited environment variables.
 // The operating system must enforce the limit before the parser receives input.
 export function runPdfParser(
-  parser: 'pdf-check' | 'pdf-text-worker',
+  parser: PdfParser,
   data: Uint8Array,
   timeoutMs: number,
   options?: { maxPages: number; maxCharacters: number },
@@ -81,11 +97,7 @@ export function runPdfParser(
     {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: {
-        SystemRoot: process.env.SystemRoot,
-        TEMP: process.env.TEMP,
-        TMP: process.env.TMP,
-      },
+      env: pdfParserEnvironment(parser),
     },
   )
   return new Promise((resolve, reject) => {
