@@ -14,6 +14,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsx --test test/*.test.ts",
+    "test:ai": "pnpm --filter \"@pactly/api^...\" build && tsx --test test/ai-persistence.integration.ts",
     "test:auth": "pnpm --filter \"@pactly/api^...\" build && tsx --test test/auth.integration.ts test/contracts.integration.ts test/invitation-offboarding.integration.ts test/invitations.integration.ts test/onboarding.integration.ts test/organization-management.integration.ts test/registration-race.integration.ts",
     "test:templates": "pnpm --filter \"@pactly/api^...\" build && tsx --test --test-concurrency=1 test/templates.integration.ts test/template-extraction.integration.ts"
   },
