@@ -15,7 +15,7 @@ export function isHeading(line: string) {
   return heading.test(line) || numberedTitle.test(line)
 }
 const scopeHeading =
-  /^(?:\d+(?:\.\d+)*[.)]?[ \t]+)?(?:scope(?: of (?:work|services))?|services|maintenance|rights|(?:leased )?premises)[ \t]*[:.]?$/i
+  /^(?:\d+(?:\.\d+)*[.)]?[ \t]+)?(?:scope(?: of (?:work|services))?(?: (?:and|&) responsibilities)?|responsibilities|services|maintenance(?: (?:and|&) repairs)?|rights|(?:leased )?premises)[ \t]*[:.]?$/i
 
 export function clauseBody(text: string) {
   const line = text.indexOf('\n')
@@ -31,7 +31,17 @@ export function hasScopeDuty(text: string, followsDuty: boolean) {
   const headed = line >= 0 && scopeHeading.test(text.slice(0, line))
   if (!headed && !followsDuty) return false
   const duty = headed ? text.slice(line + 1).trim() : text
-  return /^(?:the )?[\p{L}][\p{L}\p{N} &'’.-]{0,70}\s+(?:shall|must|agrees to|undertakes to|grants?)\s+(?:be responsible for\s+|(?!not\b|be\b|agree\b|determine\b))\p{L}[\p{L}-]*,?\s+[\p{L}\p{N}]/iu.test(
+  if (
+    /^(?:any |the )?additional (?:work|services) [^.!?\n]*?\b(?:shall |must )?require(?:s)? prior written approval\b/i.test(
+      duty,
+    )
+  )
+    return true
+  if (
+    /\b(?:shall|must) be used (?:exclusively |only )?for\s+\p{L}/iu.test(duty)
+  )
+    return true
+  return /^(?:the )?[\p{L}][\p{L}\p{N} &'’.-]{0,70}\s+(?:(?:is|are) responsible for\s+|(?:shall|must|agrees to|undertakes to|grants?)\s+(?:be responsible for\s+|(?!not\b|be\b|agree\b|determine\b)))\p{L}[\p{L}-]*,?\s+[\p{L}\p{N}]/iu.test(
     duty,
   )
 }
