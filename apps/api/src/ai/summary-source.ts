@@ -37,7 +37,7 @@ export function hasScopeDuty(text: string, followsDuty: boolean) {
 }
 // Strip a single list marker for qualification checks only.
 const clauseLabel =
-  /^(?:[•*-]|\((?:[a-z]|[ivxlcdm]+|\d+)\)|(?:[a-z]|[ivxlcdm]+|\d+)\)|\d+(?:\.\d+)*\.?)\s+/i
+  /^(?:[•*-]|[a-z]\.|(?:[a-z]|[ivxlcdm]+|\d+)\)|\d+(?:\.\d+)*\.?|(?:\d+(?:\.\d+)*)?(?:\((?:[a-z]|[ivxlcdm]+|\d+)\))+)\s+/i
 const nextBoundary = /\n+|(?<=[.!?])[ \t]+(?=[A-Z])/g
 const linkedTerms = [
   [
@@ -98,7 +98,8 @@ export function summarySource(documentVersionId: string, text: string) {
     const nextLine = next.split('\n')[0].trim()
     const following = next.replace(clauseLabel, '')
     // A numbered heading or clause starts with a label, not a sentence.
-    if (!match[0].includes('\n') && /^\d+(?:\.\d+)*\.$/.test(before)) continue
+    if (!match[0].includes('\n') && /^(?:[a-z]|\d+(?:\.\d+)*)\.$/i.test(before))
+      continue
     if (
       !before ||
       (isHeading(before) && !isHeading(nextLine)) ||

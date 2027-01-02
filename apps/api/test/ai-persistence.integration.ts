@@ -266,7 +266,16 @@ test('AI analysis persistence with PostgreSQL', async (t) => {
     'publication requires the whole labelled liability exception',
     async () => {
       const cap = 'Liability is capped at USD 500.'
-      for (const label of ['(a)', 'a)', '(ii)', '(1)', '1.1']) {
+      for (const label of [
+        '(a)',
+        'a)',
+        '(ii)',
+        '(1)',
+        '1.1',
+        'a.',
+        '1.1(a)',
+        '2.3(b)(ii)',
+      ]) {
         const value = cap + '\n' + label + ' Except for fraud.'
         const { tenantId, owner, contract, versionId } = await fixture(
           document(value),
@@ -305,7 +314,17 @@ test('AI analysis persistence with PostgreSQL', async (t) => {
     'ordinary labelled clauses and numbered headings keep their boundaries',
     () => {
       const cap = 'Liability is capped at USD 500.'
-      for (const label of ['(a)', 'a)', '(ii)', '(1)', '1.1', '2.']) {
+      for (const label of [
+        '(a)',
+        'a)',
+        '(ii)',
+        '(1)',
+        '1.1',
+        'a.',
+        '1.1(a)',
+        '2.3(b)(ii)',
+        '2.',
+      ]) {
         const next = label + ' The client shall pay USD 100.'
         const { clauses } = summarySource(randomUUID(), cap + '\n' + next)
         assert.deepEqual(
