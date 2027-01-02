@@ -75,6 +75,10 @@ jobs:
           TEST_S3_ACCESS_KEY_ID: pactly_test
           TEST_S3_SECRET_ACCESS_KEY: pactly_test_secret
         run: pnpm --filter @pactly/api test:templates
+      - name: AI persistence integration tests
+        env:
+          TEST_DATABASE_URL: postgresql://pactly_test:pactly_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/pactly_auth_test
+        run: pnpm --filter @pactly/api test:ai
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
