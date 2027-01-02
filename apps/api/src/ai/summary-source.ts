@@ -35,6 +35,9 @@ export function hasScopeDuty(text: string, followsDuty: boolean) {
     duty,
   )
 }
+// Strip a single list marker for qualification checks only.
+const clauseLabel =
+  /^(?:[•*-]|\((?:[a-z]|[ivxlcdm]+|\d+)\)|(?:[a-z]|[ivxlcdm]+|\d+)\)|\d+(?:\.\d+)*\.?)\s+/i
 const nextBoundary = /\n+|(?<=[.!?])[ \t]+(?=[A-Z])/g
 const linkedTerms = [
   [
@@ -91,20 +94,14 @@ export function summarySource(documentVersionId: string, text: string) {
   for (const match of text.matchAll(nextBoundary)) {
     const end = match.index + match[0].length
     const before = text.slice(start, match.index).trim()
-    const following = text
-      .slice(end, end + 120)
-      .trimStart()
-      .replace(/^(?:•|[-*]|\d+[.)])\s+/, '')
-    // Keep a numbered heading together across the dot in its number.
-    if (
-      !match[0].includes('\n') &&
-      /^\d+(?:\.\d+)*\.$/.test(before) &&
-      isHeading(before + ' ' + following.split('\n')[0].trim())
-    )
-      continue
+    const next = text.slice(end, end + 120).trimStart()
+    const nextLine = next.split('\n')[0].trim()
+    const following = next.replace(clauseLabel, '')
+    // A numbered heading or clause starts with a label, not a sentence.
+    if (!match[0].includes('\n') && /^\d+(?:\.\d+)*\.$/.test(before)) continue
     if (
       !before ||
-      (isHeading(before) && !isHeading(following.split('\n')[0].trim())) ||
+      (isHeading(before) && !isHeading(nextLine)) ||
       continuation.test(following) ||
       linkedTerms.some(
         ([subject, qualifier]) =>
@@ -169,7 +166,10 @@ export function verifySummaryEvidence(
 ) {
   const { source, clauses } = summarySource(documentVersionId, text)
   const bySegment = new Map(
-    clauses.map((clause) => [clause.segments[0].id, clause]),
+    clauses.flatMap((clause) => {
+      const first = clause.segments.find((segment) => segment.text.trim())
+      return first ? [[first.id, clause] as const] : []
+    }),
   )
   const invalid = () =>
     new Error('Summary citation does not match the agreement version')

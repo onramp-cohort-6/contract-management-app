@@ -10,6 +10,11 @@ import {
 import { createDatabase } from '@pactly/database'
 import { createAnalysisExecution } from '../src/ai/analysis-execution.js'
 import { prepareAgreementSource, verifyQuotation } from '../src/ai/source.js'
+import {
+  extractClaim,
+  summarySource,
+  verifySummaryEvidence,
+} from '../src/ai/summary-source.js'
 import { createSummaryService } from '../src/ai/summary-service.js'
 import { createContractService } from '../src/contracts/service.js'
 import { withOrganizationOwner } from '../src/organizations/transactions.js'
@@ -89,7 +94,7 @@ test('AI analysis persistence with PostgreSQL', async (t) => {
     return contract
   }
 
-  async function fixture() {
+  async function fixture(value = document()) {
     const tenantId = await organization()
     const users = await Promise.all(
       ['owner', 'editor', 'viewer'].map(
@@ -113,7 +118,7 @@ test('AI analysis persistence with PostgreSQL', async (t) => {
         { tenantId, userId: viewer, role: 'viewer' },
       ],
     })
-    const contract = await createAgreement(tenantId, owner)
+    const contract = await createAgreement(tenantId, owner, value)
     const current = await summaries.get(tenantId, owner, contract.id)
     assert(current.document)
     return {
@@ -253,6 +258,97 @@ test('AI analysis persistence with PostgreSQL', async (t) => {
       assert.equal(
         await execution.complete(lease, result(versionId), provenance),
         true,
+      )
+    },
+  )
+
+  await t.test(
+    'publication requires the whole labelled liability exception',
+    async () => {
+      const cap = 'Liability is capped at USD 500.'
+      for (const label of ['(a)', 'a)', '(ii)', '(1)', '1.1']) {
+        const value = cap + '\n' + label + ' Except for fraud.'
+        const { tenantId, owner, contract, versionId } = await fixture(
+          document(value),
+        )
+        const { analysis } = await summaries.request(
+          tenantId,
+          owner,
+          contract.id,
+          input(versionId),
+        )
+        const lease = await execution.claim({
+          tenantId,
+          analysisId: analysis.id,
+        })
+        assert(lease)
+        const clipped = result(versionId, cap + '\n')
+        clipped.sections[0].key = 'liability'
+        clipped.sections[0].claims[0].text = cap
+        await assert.rejects(
+          execution.complete(lease, clipped, provenance),
+          /citation does not match/,
+          label,
+        )
+        const full = result(versionId, value)
+        full.sections[0].key = 'liability'
+        assert.equal(
+          await execution.complete(lease, full, provenance),
+          true,
+          label,
+        )
+      }
+    },
+  )
+
+  await t.test(
+    'ordinary labelled clauses and numbered headings keep their boundaries',
+    () => {
+      const cap = 'Liability is capped at USD 500.'
+      for (const label of ['(a)', 'a)', '(ii)', '(1)', '1.1', '2.']) {
+        const next = label + ' The client shall pay USD 100.'
+        const { clauses } = summarySource(randomUUID(), cap + '\n' + next)
+        assert.deepEqual(
+          clauses.map((c) => c.text.trim()),
+          [cap, next],
+        )
+      }
+      const heading = '1.1 Payment Terms'
+      const { clauses } = summarySource(
+        randomUUID(),
+        cap + '\n' + heading + '\nPayment is due on receipt.',
+      )
+      assert.equal(clauses[1].section?.title, heading)
+      assert.equal(clauses[1].text, heading + '\nPayment is due on receipt.')
+    },
+  )
+
+  await t.test(
+    'verification starts at the first cited fragment and checks every UTF-16 range',
+    () => {
+      const id = randomUUID()
+      const value =
+        ' '.repeat(900) + 'Liability for ' + '漢'.repeat(600) + ' is capped.'
+      const { source, clauses } = summarySource(id, value)
+      const claim = extractClaim(source, clauses)
+      assert.equal(source.segments[0].text.trim(), '')
+      assert.equal(claim.citations[0].segmentId, 's-2')
+      assert.ok(claim.citations.length > 1)
+      for (const citation of claim.citations) {
+        assert.equal(
+          value.slice(citation.startOffset, citation.endOffset),
+          citation.quote,
+        )
+      }
+      const evidence: AISummaryResult = {
+        schemaVersion: 1,
+        sections: [{ key: 'liability', status: 'supported', claims: [claim] }],
+      }
+      verifySummaryEvidence(id, value, evidence)
+      claim.citations[1].startOffset++
+      assert.throws(
+        () => verifySummaryEvidence(id, value, evidence),
+        /citation does not match/,
       )
     },
   )
